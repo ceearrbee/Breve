@@ -12,6 +12,8 @@ set -euo pipefail
 
 SOURCE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HERE="$SOURCE_ROOT/build-aux/macos"
+# shellcheck source=build-aux/macos/app-shell.sh
+. "$HERE/app-shell.sh"
 APP_ID="io.github.ceearrbee.Breve"
 ARCH="$(uname -m)"
 PREFIX="${BREVE_MACOS_PREFIX:-/opt/local}"
@@ -93,7 +95,8 @@ dylibbundler -of -b -cd -s "$PREFIX/lib" "${fix_args[@]}" \
 # breve-bin holds the one rpath; its shortened names free the room for it. dyld searches the
 # main program's rpaths for plugins too.
 while IFS= read -r -d '' file; do
-    file -b "$file" | grep -q '^Mach-O' || continue
+    # Not a pipe into grep -q: grep can exit before file writes, and pipefail then skips the file.
+    [[ "$(file -b "$file")" == Mach-O* ]] || continue
     # One delete per copy: a file can carry the same rpath twice.
     # awk reads to the end: an early exit would stop otool with SIGPIPE under pipefail.
     while rpath="$(otool -l "$file" | awk '/cmd LC_RPATH$/ && !n++ { getline; getline;
@@ -122,37 +125,11 @@ cat >"$RES/etc/fonts/fonts.conf" <<'EOF'
 EOF
 
 # The icon, from the app's SVG.
-ICONSET="$STAGE/Breve.iconset"
-mkdir -p "$ICONSET"
-SVG="$SOURCE_ROOT/data/icons/hicolor/scalable/apps/$APP_ID.svg"
-for size in 16 32 128 256 512; do
-    rsvg-convert -w "$size" -h "$size" "$SVG" -o "$ICONSET/icon_${size}x${size}.png"
-    rsvg-convert -w $((size * 2)) -h $((size * 2)) "$SVG" -o "$ICONSET/icon_${size}x${size}@2x.png"
-done
-iconutil -c icns "$ICONSET" -o "$RES/Breve.icns"
-rm -rf "$ICONSET"
+make_icns "$SOURCE_ROOT/data/icons/hicolor/scalable/apps/$APP_ID.svg" "$RES/Breve.icns"
 
 # MacPorts builds for this Mac's release; an older macOS can't run the bundle.
 MIN_OS="$(sw_vers -productVersion | cut -d. -f1).0"
-cat >"$APP/Contents/Info.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleIdentifier</key><string>$APP_ID</string>
-  <key>CFBundleName</key><string>Breve</string>
-  <key>CFBundleDisplayName</key><string>Breve</string>
-  <key>CFBundleExecutable</key><string>Breve</string>
-  <key>CFBundleIconFile</key><string>Breve</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
-  <key>LSMinimumSystemVersion</key><string>$MIN_OS</string>
-  <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Breve records voice messages with the microphone.</string>
-</dict>
-</plist>
-EOF
+write_info_plist "$APP/Contents/Info.plist" "$APP_ID" Breve "$VERSION" "$MIN_OS"
 
 # install_name_tool breaks each library's signature. An ad hoc one is enough to run; Gatekeeper
 # still asks on the first open.

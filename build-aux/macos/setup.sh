@@ -94,7 +94,8 @@ install_overlay() {
 }
 
 # Installs or switches a port to the variants given after its name. These build from source.
-is_active() { port -q installed "$1" | grep -q active; }
+# Not a pipe into grep -q: grep can exit before port writes all, and pipefail then fails the test.
+is_active() { [[ "$(port -q installed "$1")" == *active* ]]; }
 
 install_variant() {
     if is_active "$1"; then
@@ -228,6 +229,8 @@ case "$MODE" in
         ;;
     --run)
         build_dev
+        # Application Support exists, so -m sets the mode of the one folder that -p makes.
+        # shellcheck disable=SC2174
         mkdir -p -m 700 "$(dirname "$KEYRING")"
         # Each rebuild is a new program to the keychain, which would ask every time. This file has
         # a fixed password: its tokens are plain text.

@@ -558,6 +558,11 @@ macos-setup:
 macos-build:
     build-aux/macos/setup.sh --build
 
+# On a Mac: wrap the development build in _macos/Breve.app, for the Dock's icon and name, then
+# start it. MacPorts or Homebrew, Intel or Apple silicon. For this Mac only; see dev-app.sh.
+macos-app: build
+    build-aux/macos/dev-app.sh --open {{build_dir}}
+
 # On a Mac: a testing Breve.app with its libraries inside, in a .dmg for another Mac.
 macos-bundle:
     build-aux/macos/bundle.sh

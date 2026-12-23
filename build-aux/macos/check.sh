@@ -41,7 +41,8 @@ while IFS= read -r -d '' link; do
     fi
 done < <(find "$APP" -type l -print0)
 while IFS= read -r -d '' file; do
-    file -b "$file" | grep -q '^Mach-O' || continue
+    # Not a pipe into grep -q: grep can exit before file writes, and pipefail then skips the file.
+    [[ "$(file -b "$file")" == Mach-O* ]] || continue
     # Only the load commands count: a library's own id names where it was built, which is harmless.
     loads="$(otool -l "$file" \
         | awk '/cmd LC_(LOAD|LOAD_WEAK|REEXPORT|LOAD_UPWARD|LAZY_LOAD)_DYLIB$/ { getline; getline; '"$NAME"' }')"
