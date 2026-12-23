@@ -1,12 +1,10 @@
-//! Kick, ban and unban form. Collects the reason and whether to redact the user's messages.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::{Action, Target};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Choice {
-    /// Empty text means no reason.
     pub reason: Option<String>,
     pub redact: bool,
 }
@@ -28,12 +26,11 @@ pub(crate) fn confirm(
 ) -> Confirm {
     let form = crate::support::dialog::Form::new(&action.heading(), name, &action.verb());
     let body = action.body(name, rejoin);
-    let redact = gettextrs::gettext("Also delete this person's messages");
+    let redact = gettext("Also delete this person's messages");
     let redact = (allow_redact && action.can_redact_with()).then_some(redact);
     present_form(parent, action, form, &body, reason, redact, None, done)
 }
 
-/// Kick or ban of several people. The form lists everyone it acts on.
 pub(crate) fn confirm_group(
     parent: &impl IsA<gtk::Widget>,
     action: Action,
@@ -42,7 +39,7 @@ pub(crate) fn confirm_group(
     allow_redact: bool,
     done: impl Fn(Choice) + 'static,
 ) -> Confirm {
-    let verb = gettextrs::gettext("{action} ({count})")
+    let verb = gettext("{action} ({count})")
         .replace("{action}", &action.verb())
         .replace("{count}", &people.len().to_string());
     let form = crate::support::dialog::Form::new(
@@ -51,15 +48,14 @@ pub(crate) fn confirm_group(
         &verb,
     );
     let body = if action == Action::Ban {
-        gettextrs::gettext("They can't join the room again.")
+        gettext("They can't join the room again.")
     } else {
         rejoin.words_for_group()
     };
-    let redact = allow_redact.then(|| gettextrs::gettext("Also delete their messages"));
+    let redact = allow_redact.then(|| gettext("Also delete their messages"));
     present_form(parent, action, form, &body, "", redact, Some(people), done)
 }
 
-/// The people that one action is for, with the user ID of each: two people can share a name.
 pub(crate) fn people_list(people: &[Target]) -> gtk::ScrolledWindow {
     let list = crate::support::widgets::boxed_list();
     for person in people {
@@ -95,7 +91,7 @@ fn present_form(
     }
     // Enter in the reason field runs only an action that loses nothing.
     let reason = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Reason (optional)"))
+        .title(gettext("Reason (optional)"))
         .text(reason)
         .input_hints(crate::support::widgets::PROSE)
         .activates_default(form.enter_runs())
@@ -142,8 +138,7 @@ fn present_form(
     confirm
 }
 
-/// Presents `dialog` over the window of `parent`. A button in a closing popover is a bad
-/// anchor. This waits one main-loop turn until the popover releases its input grab.
+/// Waits one main-loop turn until a closing popover releases its input grab.
 pub(crate) fn present_over(dialog: &adw::Dialog, parent: &impl IsA<gtk::Widget>) {
     let anchor = parent
         .as_ref()
@@ -152,7 +147,6 @@ pub(crate) fn present_over(dialog: &adw::Dialog, parent: &impl IsA<gtk::Widget>)
         .map_or_else(|| parent.as_ref().clone(), Cast::upcast);
     let (dialog, anchor) = (dialog.clone(), anchor.downgrade());
     glib::idle_add_local_once(move || {
-        // If the window closed during the turn, fall back to the active window.
         let anchor = anchor.upgrade().filter(gtk::Widget::is_mapped).or_else(|| {
             gtk::gio::Application::default()
                 .and_downcast::<gtk::Application>()

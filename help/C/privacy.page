@@ -20,6 +20,15 @@
     startup (migrated stores can't be opened by older versions).</p>
   </section>
 
+  <section id="system-files">
+    <title>System files</title>
+    <p>The Flatpak can read the <file>/etc</file> folder of this computer, but
+    not change it. Breve reads the time zone and the system's name there, and
+    <file>/etc/breve/parental.json</file>, which holds the administrator
+    protection of <link xref="parental-controls#protection">Parental
+    Controls</link>.</p>
+  </section>
+
   <section id="log">
     <title>Logs</title>
     <p>Logs never include message content or credentials, so they're safe to
@@ -35,7 +44,8 @@
       <item><p>Unsent message drafts.</p></item>
       <item><p>Per-room color, skin, and background picture overrides.</p></item>
       <item><p>Manual or automatic account links in the member list.</p></item>
-      <item><p>KLIPY and GIPHY API keys (stored in your keyring).</p></item>
+      <item><p>KLIPY and GIPHY API keys (stored in your keyring, and sent only to
+      that service).</p></item>
     </list>
 
     <p>Private account data is hidden from other users, though your homeserver
@@ -56,7 +66,7 @@
     sends your query, language, and country with the API key (no user ID, though
     the provider sees your IP address).</p>
 
-    <p>Other network requests to be aware of:</p>
+    <p>Other network requests:</p>
     <list>
       <item><p>Link previews: your homeserver fetches linked pages (disabled in
       encrypted rooms unless <gui>Show link previews in encrypted rooms</gui>
@@ -69,6 +79,9 @@
       <item><p>Clipboard room links: when Join a Room opens, Breve checks if the
       clipboard holds a Matrix room address and looks up only that room. All
       other clipboard text stays local.</p></item>
+      <item><p>Finding a homeserver: <gui>Find a Homeserver</gui> on the sign-in
+      page opens servers.joinmatrix.org in your browser. That site isn't run by
+      Breve, and it sees your IP address.</p></item>
       <item><p>Problem reports: Breve copies the report and opens the issue
       tracker in your browser. Nothing is sent until you paste and submit.</p></item>
       <item><p>Image reactions: sent unencrypted even in encrypted rooms (off

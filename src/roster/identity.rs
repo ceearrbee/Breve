@@ -1,11 +1,9 @@
-//! Identity card, with the presence popover, the profile fetch and the prompt for the recovery key
-//! that unlocks encrypted history.
+use gettextrs::gettext;
 
 use super::*;
 
-// Presence options as `(stored value, English label, orb CSS class)`. Hidden publishes
-// `offline`, sends no typing notice and only private read receipts (`settings::activity`).
-// The status line (`m.status`) covers the rest.
+// `(stored value, English label, orb CSS class)`. Hidden publishes `offline`, sends no typing
+// notice and only private read receipts (`settings::activity`).
 const PRESENCE_OPTIONS: [(&str, &str, &str); 3] = [
     ("online", crate::support::i18n::N_("Available"), "online"),
     ("away", crate::support::i18n::N_("Away"), "away"),
@@ -19,11 +17,10 @@ const PRESENCE_OPTIONS: [(&str, &str, &str); 3] = [
 pub(super) const NO_STATUS_EMOJI: &str = "🙂";
 
 impl RosterView {
-    /// Uses the chosen size in the full list and the small size in a narrow stage. A large
-    /// avatar would widen the narrow minimum width.
+    /// A large avatar would widen the narrow minimum width.
     pub(super) fn size_identity_avatar(&self) {
         let choice = if self.collapse() == crate::domain::layout::Collapse::List {
-            crate::settings::avatar_size_choice()
+            crate::settings::AVATAR_SIZE_KEY.get()
         } else {
             crate::settings::AvatarSize::Small
         };
@@ -32,8 +29,6 @@ impl RosterView {
             .set_size(crate::appearance::avatar_sizes(choice).identity);
     }
 
-    /// The presence pill publishes classic presence, while the status line and its emoji publish
-    /// `m.status`.
     pub(super) fn setup_self_card(&self) {
         let imp = self.imp();
         self.size_identity_avatar();
@@ -49,15 +44,20 @@ impl RosterView {
             weak!(self as roster, move || roster.size_identity_avatar()),
         );
 
-        // The local copy shows immediately. `load_published_status` replaces it.
         let entry = imp.personal_message.get();
         entry.set_text(&crate::settings::PERSONAL_MESSAGE.get());
         entry.connect_activate(weak!(self as view, move |_| view.publish_status()));
         let leave = gtk::EventControllerFocus::new();
-        leave.connect_leave(weak!(self as view, move |_| view.publish_status()));
+        // Focus can leave while a parent's one allowed action runs, so only Enter asks then.
+        leave.connect_leave(weak!(self as view, move |_| {
+            use crate::support::parent_lock::{blocks, is_unlocked};
+            if !blocks(crate::domain::parental::Limit::Profile) || is_unlocked() {
+                view.publish_status();
+            }
+        }));
         entry.add_controller(leave);
 
-        // Build the `EmojiChooser` on the first click. It is a heavy GTK widget.
+        // `EmojiChooser` is heavy, so build it on the first click.
         imp.status_emoji_button
             .set_create_popup_func(weak!(self as view, move |button| {
                 if button.popover().is_some() {
@@ -75,11 +75,10 @@ impl RosterView {
                 button.set_popover(Some(&chooser));
             }));
 
-        self.apply_presence(&crate::settings::PRESENCE.get());
         self.install_presence_menu();
     }
 
-    // The choice is stored and sent as the presence on every later sync request.
+    // The stored value is sent as the presence on every later sync request.
     fn install_presence_menu(&self) {
         let action = gtk::gio::SimpleAction::new_stateful(
             "presence",
@@ -97,17 +96,25 @@ impl RosterView {
         }));
         let group = gtk::gio::SimpleActionGroup::new();
         group.add_action(&action);
+        crate::support::advanced::follow(self, move |view| {
+            let choice = crate::settings::PRESENCE.get();
+            let shown = crate::settings::shown_presence(&choice);
+            action.set_state(&shown.to_variant());
+            action.set_enabled(!crate::support::parent_lock::blocks(
+                crate::domain::parental::Limit::StayHidden,
+            ));
+            view.apply_presence(shown);
+        });
         self.insert_action_group("header", Some(&group));
         let states = gtk::gio::Menu::new();
         for (value, label, _) in PRESENCE_OPTIONS {
-            let item = gtk::gio::MenuItem::new(Some(&gettextrs::gettext(label)), None);
+            let item = gtk::gio::MenuItem::new(Some(&gettext(label)), None);
             item.set_action_and_target_value(Some("header.presence"), Some(&value.to_variant()));
             states.append_item(&item);
         }
         let menu = gtk::gio::Menu::new();
         menu.append_section(None, &states);
         let imp = self.imp();
-        // Template sections: Account and Saved Messages (identity), Mark All as Read (sort, second).
         let section = |model: &gtk::gio::MenuModel, index| {
             model.item_link(index, gtk::gio::MENU_LINK_SECTION)
         };
@@ -130,17 +137,16 @@ impl RosterView {
             .iter()
             .find(|(v, _, _)| *v == value)
             .map_or(("Available", "online"), |(_, l, o)| (*l, *o));
-        let label = gettextrs::gettext(label);
+        let label = gettext(label);
         imp.presence_label.set_label(&label);
         imp.presence_button
             .update_property(&[gtk::accessible::Property::Label(
-                &gettextrs::gettext("State: {state}").replace("{state}", &label),
+                &gettext("State: {state}").replace("{state}", &label),
             )]);
         imp.presence_orb
             .set_css_classes(&["presence", "self-orb", orb]);
     }
 
-    // Sends no request of its own, and `value` goes out with every later sync request.
     fn publish_presence(&self, value: &str) {
         let Some(client) = self.imp().client.borrow().clone() else {
             return;
@@ -155,21 +161,31 @@ impl RosterView {
         });
     }
 
-    // Writes the status line and emoji to the profile and keeps the local copy in sync. If
-    // both are empty, the field is removed.
+    // Removes the profile field if both are empty.
     fn publish_status(&self) {
         let imp = self.imp();
         let text = imp.personal_message.text().to_string();
-        crate::settings::PERSONAL_MESSAGE.set(&text);
-        let Some(client) = imp.client.borrow().clone() else {
-            return;
-        };
         let emoji = imp.status_emoji_button.label().map_or_else(
             || NO_STATUS_EMOJI.to_owned(),
             |label| label.as_str().to_owned(),
         );
         let Some(status) = status_to_publish(&emoji, &text, imp.published_status.borrow().as_ref())
         else {
+            crate::settings::PERSONAL_MESSAGE.set(&text);
+            return;
+        };
+        let limit = crate::domain::parental::Limit::Profile;
+        if left_empty(&status, imp.published_status.borrow().as_ref())
+            && crate::support::parent_lock::blocks(limit)
+        {
+            return;
+        }
+        let again = weak!(self as view, move || view.publish_status());
+        if crate::support::parent_prompt::refuses(Some(self.upcast_ref()), limit, again) {
+            return;
+        }
+        crate::settings::PERSONAL_MESSAGE.set(&text);
+        let Some(client) = imp.client.borrow().clone() else {
             return;
         };
         let sent = status.clone();
@@ -184,20 +200,19 @@ impl RosterView {
                     view.imp().published_status.replace(Some(sent));
                 }
                 Err(error) => {
-                    // The line keeps the typed text. A silent failure would look like a
+                    // The entry keeps the typed text, so a silent failure would look like a
                     // published status.
                     tracing::warn!(%error, "failed to publish status");
                     crate::support::widgets::toast_near(
                         view,
-                        &gettextrs::gettext("Couldn't publish the status"),
+                        &gettext("Couldn't publish the status"),
                     );
                 }
             },
         );
     }
 
-    /// The next account must not show the old name, avatars or status line, or publish the
-    /// line as its own.
+    /// The next account must not show or publish the old name, avatars or status line.
     pub(super) fn reset_identity(&self) {
         let imp = self.imp();
         imp.identity_name.set_label("");
@@ -212,7 +227,6 @@ impl RosterView {
         crate::onboarding::checklist_card::forget_account_has_avatar();
     }
 
-    // Hides the controls if the homeserver accepts no profile field at all.
     fn load_published_status(&self, client: &Client) {
         let client = client.clone();
         let generation = crate::matrix::current_session_generation();
@@ -235,7 +249,6 @@ impl RosterView {
         );
     }
 
-    /// An answer from a session that has ended changes nothing.
     pub(super) fn show_published_status(
         &self,
         generation: u64,
@@ -260,7 +273,6 @@ impl RosterView {
         imp.published_status.replace(Some((emoji, text)));
     }
 
-    /// An answer from a session that has ended changes nothing, and neither does its avatar.
     pub(super) fn show_account_profile(
         &self,
         generation: u64,
@@ -273,8 +285,6 @@ impl RosterView {
         let imp = self.imp();
         let profile = match profile {
             Ok(profile) => profile,
-            // Use the user ID as the name. The avatar and the first-steps card wait for the
-            // next load.
             Err(error) => {
                 tracing::warn!(%error, "failed to load profile");
                 if imp.identity_name.label().is_empty() {
@@ -285,12 +295,11 @@ impl RosterView {
         };
         imp.identity_name.set_label(&profile.display_name);
         crate::onboarding::checklist_card::set_account_has_avatar(profile.avatar.is_some());
-        // The icon strip shows the same avatar while the identity header is collapsed.
         for avatar in [&imp.identity_avatar, &imp.icon_strip_identity_avatar] {
             avatar.set_text(Some(&profile.display_name));
         }
         if let Some(bytes) = profile.avatar {
-            // Decoded off the GTK thread and capped. The avatar comes from a server.
+            // Decoded off the GTK thread and capped, as the avatar comes from a server.
             let decode = crate::models::decode_avatar(bytes);
             crate::support::widgets::when_ready(self, decode, move |view, picture| {
                 if !crate::matrix::session_is(generation) {
@@ -304,8 +313,6 @@ impl RosterView {
         }
     }
 
-    /// Makes the header the top of the sidebar, with `menu` at its end and the window
-    /// buttons on the side at the edge of the window. `None` restores both.
     pub(crate) fn set_header_bar(&self, menu: Option<&gtk::MenuButton>, at_end: bool) {
         let imp = self.imp();
         imp.header_menu_slot.set_child(menu);
@@ -324,7 +331,6 @@ impl RosterView {
         self.imp().day_label.set_visible(!line.is_empty());
     }
 
-    // Refreshes the date on the hour, with one timer per view.
     fn start_day_clock(&self) {
         if self.imp().day_clock.replace(true) {
             return;
@@ -345,8 +351,7 @@ impl RosterView {
         );
     }
 
-    // Reloads the profile after each name or avatar write. Registered once, as the handler lives
-    // on the application.
+    // Registered once, as the handler lives on the application.
     fn watch_profile_changes(&self) {
         if self.imp().profile_watch.get() {
             return;
@@ -369,11 +374,9 @@ impl RosterView {
 
     pub(crate) fn set_account(&self, client: &Client) {
         self.imp().client.replace(Some(client.clone()));
-        // `reset_for_new_session` made the list unresponsive to the pointer.
         self.set_sensitive(true);
         self.watch_profile_changes();
         self.load_published_status(client);
-        // The icon strip needs the client to resolve sub-spaces, which might sync first.
         self.rebuild_spaces();
         self.refresh_day_line();
         self.start_day_clock();
@@ -386,8 +389,7 @@ impl RosterView {
             move |view, profile| view.show_account_profile(generation, profile, &bare),
         );
 
-        // Watches the recovery state, which is `Checking` after login until sync settles. `Unlock`
-        // asks for the key, and `Create` offers to turn recovery on, once.
+        // The recovery state is `Checking` after login until sync settles.
         let user_id = client
             .user_id()
             .map(ToString::to_string)
@@ -427,9 +429,8 @@ impl RosterView {
         self.imp().recovery_task.replace(Some(task));
     }
 
-    // Asks only when no onboarding is on screen, as a dialog would cover it.
+    // Waits while onboarding is on screen, as the dialog would cover it.
     fn prompt_recovery_when_free(&self, generation: u64) {
-        // A sign-out ends the wait. The prompt belongs to that account.
         if !crate::matrix::session_is(generation) {
             return;
         }
@@ -444,12 +445,10 @@ impl RosterView {
         );
     }
 
-    /// The recovery key restores key backup and cross-signing.
-    pub(super) fn prompt_recovery(&self) {
+    pub(crate) fn prompt_recovery(&self) {
         self.present_recovery_dialog("", None);
     }
 
-    // A failed attempt shows the dialog again with the `prefill` key and the `error`.
     fn present_recovery_dialog(&self, prefill: &str, error: Option<&str>) {
         let Some(client) = self.imp().client.borrow().clone() else {
             return;
@@ -457,23 +456,19 @@ impl RosterView {
         let entry = recovery_key_entry(prefill);
         let subtitle = error.map_or_else(
             || {
-                gettextrs::gettext(
+                gettext(
                     "Enter your recovery key to unlock encrypted messages from before you signed in on this device.",
                 )
             },
             ToOwned::to_owned,
         );
-        let dialog = adw::AlertDialog::new(
-            Some(&gettextrs::gettext("Unlock encrypted history")),
-            Some(&subtitle),
-        );
+        let dialog =
+            adw::AlertDialog::new(Some(&gettext("Unlock encrypted history")), Some(&subtitle));
         dialog.set_extra_child(Some(&entry));
-        dialog.add_response("cancel", &gettextrs::gettext("Cancel"));
-        // Without the key, a signed-in device can verify this one.
-        dialog.add_response("device", &gettextrs::gettext("Use Another Device"));
-        // Without the key and any other device, a reset is the way back in.
-        dialog.add_response("reset", &gettextrs::gettext("Reset Identity…"));
-        dialog.add_response("unlock", &gettextrs::gettext("Unlock"));
+        dialog.add_response("cancel", &gettext("Cancel"));
+        dialog.add_response("device", &gettext("Use Another Device"));
+        dialog.add_response("reset", &gettext("Reset Identity…"));
+        dialog.add_response("unlock", &gettext("Unlock"));
         dialog.set_response_appearance("unlock", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("unlock"));
         dialog.set_close_response("cancel");
@@ -487,7 +482,7 @@ impl RosterView {
                 entry,
                 move |_, response| {
                     if response == "device" {
-                        view.verify_with_another_device();
+                        view.verify_with_another_device(|| ());
                         return;
                     }
                     if response == "reset" {
@@ -513,12 +508,22 @@ impl RosterView {
                             return;
                         }
                         match result {
-                            Ok(()) => view.imp().recovery_note.set_revealed(false),
+                            Ok(()) => {
+                                view.imp().recovery_note.set_revealed(false);
+                                crate::logging::warn_err(
+                                    "failed to start decryption retry",
+                                    gtk::prelude::WidgetExt::activate_action(
+                                        view,
+                                        "app.retry-decryption",
+                                        None,
+                                    ),
+                                );
+                            }
                             Err(error) => {
                                 tracing::warn!(%error, "recovery failed");
                                 view.present_recovery_dialog(
                                     &key,
-                                    Some(&gettextrs::gettext(
+                                    Some(&gettext(
                                         "That key didn't work. Check the key, then try again.",
                                     )),
                                 );
@@ -533,10 +538,10 @@ impl RosterView {
         dialog.present(Some(self));
     }
 
-    // Asks another signed-in device to verify this one, and shows the emoji to
-    // compare. A failure returns to the unlock dialog with the reason.
-    fn verify_with_another_device(&self) {
+    // `answered` runs before the request, so the control that asked can wait and send only one.
+    pub(crate) fn verify_with_another_device(&self, answered: impl FnOnce() + 'static) {
         let Some(client) = self.imp().client.borrow().clone() else {
+            answered();
             return;
         };
         let session = crate::matrix::current_session_generation();
@@ -546,6 +551,7 @@ impl RosterView {
                 crate::matrix::start_self_verification(client).await
             }),
             move |view, started| {
+                answered();
                 // No dialog for an ended session or over a closed window.
                 if !crate::matrix::session_is(session) || !crate::support::widgets::shown(view) {
                     return;
@@ -560,7 +566,7 @@ impl RosterView {
                         tracing::warn!(%error, "self-verification failed to start");
                         view.present_recovery_dialog(
                             "",
-                            Some(&gettextrs::gettext(
+                            Some(&gettext(
                                 "No other device answered. Sign in on another device first, or use the recovery key.",
                             )),
                         );
@@ -594,9 +600,22 @@ fn status_to_publish(
     (published != Some(&status)).then_some(status)
 }
 
+fn left_empty(status: &(String, String), published: Option<&(String, String)>) -> bool {
+    published.is_none() && status.0.is_empty() && status.1.is_empty()
+}
+
 #[cfg(test)]
 mod header_tests {
-    use super::{status_to_publish, NO_STATUS_EMOJI};
+    use super::{left_empty, status_to_publish, NO_STATUS_EMOJI};
+
+    #[test]
+    fn cleared_status_asks_parent() {
+        let empty = (String::new(), String::new());
+        let held = ("☕".to_owned(), "lunch".to_owned());
+        assert!(left_empty(&empty, None));
+        assert!(!left_empty(&held, None));
+        assert!(!left_empty(&empty, Some(&held)), "clearing is a change");
+    }
 
     #[test]
     fn unchanged_status_not_resent() {
@@ -637,6 +656,21 @@ mod presence_tests {
         view.apply_presence("away");
         assert_eq!(imp.presence_label.label(), "Away");
         assert!(!imp.presence_orb.has_css_class("offline"));
+    }
+
+    #[test]
+    fn stay_hidden_shows_hidden() {
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        skip_without_gtk!();
+        crate::settings::PRESENCE.set("online");
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        let view = RosterView::default();
+        assert_eq!(view.imp().presence_label.label(), "Hidden");
+        crate::support::parent_lock::hold(None);
+        let view = RosterView::default();
+        assert_eq!(view.imp().presence_label.label(), "Available");
     }
 
     #[test]
@@ -750,7 +784,6 @@ mod session_tests {
 }
 
 thread_local! {
-    // Session whose recovery banner the user closed. The next session shows it again.
     static DISMISSED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
@@ -763,7 +796,6 @@ fn banner_dismissed(generation: u64) -> bool {
 }
 
 thread_local! {
-    // Session whose recovery prompt was shown. A new window in it does not ask again.
     static PROMPTED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 

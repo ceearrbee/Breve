@@ -1,5 +1,5 @@
-//! Rooms whose threads the user expanded in the buddy list. A room change replaces its store
-//! item and `GtkTreeListModel` gives the new row no expansion. The choice is applied again.
+//! A room change replaces its store item and `GtkTreeListModel` gives the new row no expansion, so
+//! the choice is applied again.
 
 use gtk::prelude::*;
 use std::collections::HashSet;
@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use crate::support::session_scope::{LocalScoped, LocalScopedKey};
 
 thread_local! {
-    // This session's rooms, keyed by room ID alone.
     static OPEN: LocalScoped<HashSet<String>> = const { LocalScoped::new(HashSet::new) };
 }
 
@@ -21,7 +20,7 @@ pub(super) fn remember(room_id: &str, open: bool) {
     });
 }
 
-/// A bind must not change the model. The expansion waits for an idle callback.
+/// A bind must not change the model, so the expansion waits for an idle callback.
 pub(super) fn restore(list_row: &gtk::TreeListRow, room_id: &str) {
     let open = OPEN.with_borrow(|set| set.contains(room_id));
     if !open || list_row.is_expanded() {

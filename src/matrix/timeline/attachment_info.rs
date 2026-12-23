@@ -1,6 +1,3 @@
-//! Info for outgoing images, which receiving clients use to reserve height and show a preview.
-//! A video gets its own info (`video_info`).
-
 use std::path::Path;
 
 use gdk_pixbuf::prelude::*;
@@ -13,7 +10,6 @@ const THUMBNAIL_SIDE: u32 = 800;
 
 const SMALL_SIDE: u32 = THUMBNAIL_SIDE;
 
-/// Fits `width` by `height` in `side`, keeping the ratio. `None` if the image already fits.
 pub(super) fn thumbnail_size(width: u32, height: u32, side: u32) -> Option<(u32, u32)> {
     if width == 0 || height == 0 || (width <= side && height <= side) {
         return None;
@@ -24,7 +20,7 @@ pub(super) fn thumbnail_size(width: u32, height: u32, side: u32) -> Option<(u32,
     Some((fit(width), fit(height)))
 }
 
-/// A file that isn't an image gets its byte size alone. This blocks, so run it off the main thread.
+/// This blocks, so run it off the main thread.
 pub(super) fn describe(
     path: &Path,
     mime: &mime::Mime,
@@ -63,7 +59,6 @@ pub(super) fn describe(
         blurhash: None,
         is_animated: Some(is_animated),
     });
-    // The first frame of an animated image doesn't show what it is.
     let thumbnail = if is_animated || width.max(height) <= SMALL_SIDE {
         None
     } else {
@@ -74,8 +69,8 @@ pub(super) fn describe(
     (Some(info), thumbnail)
 }
 
-// True if the header declares a size under the decode cap. A loader allocates the declared canvas
-// before any callback can stop it.
+// A loader allocates the declared canvas before any callback can stop it, so check the header size
+// first.
 fn decodable(path: &Path) -> bool {
     matches!(
         crate::support::image_size::file_size(path),

@@ -1,37 +1,42 @@
-//! The Start a Conversation step of Welcome Setup: pending invites or ready state, plus actions.
-
 use adw::prelude::*;
-use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
-use super::ui::{clamp, column, heading};
+use super::ui::{clamp, column, heading, task_row};
 use super::OnboardingSetup;
 
-fn launcher_row(
-    setup: &OnboardingSetup,
-    title: &str,
-    subtitle: &str,
-    icon: &str,
-    action: &'static str,
-) -> adw::ActionRow {
-    let row = adw::ActionRow::builder()
-        .title(title)
-        .subtitle(subtitle)
-        .activatable(true)
-        .build();
+fn launcher_row(title: &str, subtitle: &str, icon: &str, action: &'static str) -> adw::ActionRow {
+    let row = task_row(title, subtitle, move |row| {
+        let Ok((name, target)) = gtk::gio::Action::parse_detailed_name(action) else {
+            return;
+        };
+        crate::logging::warn_err(
+            "setup action not found",
+            gtk::prelude::WidgetExt::activate_action(row, &name, target.as_ref()),
+        );
+    });
     row.add_prefix(&gtk::Image::from_icon_name(icon));
-    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    row.connect_activated(weak!(setup, move |_| setup.finish_and_run_action(action)));
+    if let Some(limit) = crate::support::advanced::launcher_limit(action) {
+        crate::support::advanced::hide_while_blocked(&row, limit);
+    }
+    row
+}
+
+fn share_row(user_id: matrix_sdk::ruma::OwnedUserId) -> adw::ActionRow {
+    let row = task_row(
+        &gettext("Share your link"),
+        &gettext("People with a Matrix account can use it to message you"),
+        move |row| crate::dialogs::share_link::present_own(row, &user_id),
+    );
+    row.add_prefix(&gtk::Image::from_icon_name("insert-link-symbolic"));
     row
 }
 
 impl OnboardingSetup {
     pub(super) fn conversation_page(&self) -> gtk::Widget {
         let page = column(16);
-        page.append(&heading(&gettextrs::gettext(
-            "Start or join a conversation",
-        )));
+        page.append(&heading(&gettext("Start or join a conversation")));
 
-        let client = self.imp().client.borrow().clone();
+        let client = self.client();
         let invites = client.as_ref().map(super::invites_of).unwrap_or_default();
 
         if let (Some(client), false) = (client.as_ref(), invites.is_empty()) {
@@ -41,52 +46,46 @@ impl OnboardingSetup {
             }
             if invites.len() > 3 {
                 let overflow = launcher_row(
-                    self,
                     &crate::support::i18n::fill(
-                        &gettextrs::gettext("View all {count} invites in Requests"),
+                        &gettext("View all {count} invites in Requests"),
                         &[("{count}", &invites.len().to_string())],
                     ),
-                    &gettextrs::gettext("Review pending invites and requests to join"),
+                    &gettext("Review pending invites and requests to join"),
                     "breve-requests-symbolic",
                     "app.requests",
                 );
                 list.append(&overflow);
             }
             page.append(&list);
-        } else {
-            let ready = adw::ActionRow::builder()
-                .title(gettextrs::gettext("You are all set"))
-                .subtitle(gettextrs::gettext(
-                    "Start a direct message or browse rooms to join.",
-                ))
-                .build();
-            ready.add_prefix(
-                &gtk::Image::builder()
-                    .icon_name("object-select-symbolic")
-                    .css_classes(["success"])
-                    .build(),
-            );
-            let card = crate::support::widgets::boxed_list();
-            card.append(&ready);
-            page.append(&card);
         }
 
         let start = crate::support::widgets::boxed_list();
         start.append(&launcher_row(
-            self,
-            &gettextrs::gettext("New Direct Message"),
-            &gettextrs::gettext("Start a one-on-one conversation"),
+            &gettext("New Direct Message"),
+            &gettext("Start a one-on-one conversation"),
             "chat-message-new-symbolic",
             "app.new-dm",
         ));
         start.append(&launcher_row(
-            self,
-            &gettextrs::gettext("Join a Room"),
-            &gettextrs::gettext("Browse public rooms or enter a room address"),
+            &gettext("Join a Room"),
+            &gettext("Browse public rooms or enter a room address"),
             "system-search-symbolic",
             "app.join-room",
         ));
+        if let Some(user_id) = client.as_ref().and_then(matrix_sdk::Client::user_id) {
+            start.append(&share_row(user_id.to_owned()));
+        }
         page.append(&start);
+
+        let parents = crate::support::widgets::boxed_list();
+        parents.append(&launcher_row(
+            &gettext("Setting this up for a child?"),
+            &gettext("Set a parent password and limits in Parental Controls"),
+            "system-lock-screen-symbolic",
+            "app.preferences-page::parental",
+        ));
+        crate::support::advanced::track(&parents, || !crate::support::parent_lock::is_set());
+        page.append(&parents);
         clamp(&page, 560)
     }
 }

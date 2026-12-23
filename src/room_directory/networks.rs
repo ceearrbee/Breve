@@ -1,8 +1,6 @@
-//! Bridged networks of the user's homeserver in the server menu. Each network is its own directory.
-//! Other servers show none, as the request names no server.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
 use super::RoomDirectoryDialog;
@@ -25,8 +23,10 @@ impl RoomDirectoryDialog {
         group.add_action(&network);
     }
 
-    /// One read when the window opens. A homeserver with no bridges adds nothing to the menu.
     pub(super) fn load_networks(&self) {
+        if crate::support::parent_lock::blocks(crate::domain::parental::Limit::Bridges) {
+            return;
+        }
         let Some(client) = self.client() else {
             return;
         };
@@ -45,14 +45,13 @@ impl RoomDirectoryDialog {
         );
     }
 
-    /// The menu section under the user's homeserver: Matrix, then each network.
     pub(super) fn network_section(&self) -> Option<gio::Menu> {
         let networks = self.imp().networks.borrow();
         if networks.is_empty() {
             return None;
         }
         let section = gio::Menu::new();
-        let matrix = gio::MenuItem::new(Some(&gettextrs::gettext("Matrix Rooms")), None);
+        let matrix = gio::MenuItem::new(Some(&gettext("Matrix Rooms")), None);
         matrix.set_action_and_target_value(Some("directory.network"), Some(&"".to_variant()));
         section.append_item(&matrix);
         for network in networks.iter() {
@@ -67,7 +66,6 @@ impl RoomDirectoryDialog {
         Some(section)
     }
 
-    /// The label of the server button: the network while one is chosen.
     pub(super) fn network_button_label(&self) -> Option<String> {
         let state = self.imp().state.borrow();
         let id = state.network.as_ref()?;
@@ -104,7 +102,6 @@ impl RoomDirectoryDialog {
             .unwrap_or(0)
     }
 
-    // A network belongs to the user's homeserver. Selecting one also selects that server.
     fn network_chosen(&self, id: &str) {
         let network = (!id.is_empty()).then(|| id.to_owned());
         let label = {
@@ -117,7 +114,6 @@ impl RoomDirectoryDialog {
                 .map_or(own, |known| network_label(&known.desc, &known.protocol))
         };
         self.imp().server_button.set_label(&label);
-        // The menu marks the user's homeserver, which holds the network.
         if let Some(own) = self.imp().state.borrow().servers.first() {
             self.set_server_mark(own);
         }
@@ -133,7 +129,6 @@ impl RoomDirectoryDialog {
     }
 }
 
-/// `Libera (irc)`: the name the bridge gives, then its protocol.
 pub(super) fn network_label(desc: &str, protocol: &str) -> String {
     if desc.is_empty() {
         protocol.to_owned()

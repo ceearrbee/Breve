@@ -1,6 +1,3 @@
-//! Resolves `matrix.to` link targets to display names, synchronously on the main thread.
-//! Room names come from joined rooms. User names come from a cache that members and senders fill.
-
 use indexmap::IndexMap;
 use matrix_sdk::ruma::{OwnedUserId, RoomAliasId, RoomId, UserId};
 use matrix_sdk::Client;
@@ -8,9 +5,9 @@ use matrix_sdk::Client;
 use crate::support::session_scope::{LocalScoped, LocalScopedKey};
 
 thread_local! {
-    // Dropped at session end so a link doesn't keep the dead client alive.
+    // Cleared at session end, or a link keeps the dead client alive.
     static CLIENT: LocalScoped<Option<Client>> = const { LocalScoped::new(|| None) };
-    // These names are session-scoped, so the next account never sees them.
+    // Session-scoped, so the next account never sees these names.
     static USER_NAMES: LocalScoped<IndexMap<OwnedUserId, String>> =
         const { LocalScoped::new(IndexMap::new) };
 }
@@ -19,10 +16,9 @@ pub(crate) fn set_client(client: Client) {
     CLIENT.with_borrow_mut(|c| *c = Some(client));
 }
 
-// A full cache drops the oldest name for each new one. An uncached name shows the user ID.
 const USER_NAMES_LIMIT: usize = 4096;
 
-/// Skips a name equal to the user ID. Called for every message row, and a known name costs no copy.
+/// Called for every message row, so a known name must cost no copy.
 pub(crate) fn remember_user(user_id: &UserId, name: &str) {
     if name.is_empty() || name == user_id.as_str() {
         return;
@@ -43,23 +39,18 @@ pub(crate) fn user_display_name(user_id: &str) -> Option<String> {
     USER_NAMES.with_borrow(|names| names.get(&uid).cloned())
 }
 
-/// Strips control characters, bidirectional overrides and isolates, and zero-width characters,
-/// which let a member take `\u{202E}ecilA` or `Ali\u{200B}ce` and look like `Alice`. A joiner stays
-/// between two non-ASCII characters, where Persian words and emoji sequences need it.
+/// Strips control, bidirectional and zero-width characters, so no member can pose as `Alice`. A
+/// joiner stays between two non-ASCII characters, as Persian words and emoji need it.
 pub(crate) fn clean_name(name: &str) -> String {
-    clean(name, false)
+    crate::support::chars::visible_with_breaks(name, false)
 }
 
 pub(crate) fn clean_topic(topic: &str) -> String {
-    clean(topic, true)
+    crate::support::chars::visible_with_breaks(topic, true)
 }
 
 pub(crate) fn room_name_or(name: &str, fallback: &str) -> String {
     shown_name(Some(name)).unwrap_or_else(|| fallback.to_owned())
-}
-
-fn clean(text: &str, keep_breaks: bool) -> String {
-    crate::support::chars::visible_with_breaks(text, keep_breaks)
 }
 
 pub(crate) fn shown_name(display_name: Option<&str>) -> Option<String> {
@@ -68,13 +59,11 @@ pub(crate) fn shown_name(display_name: Option<&str>) -> Option<String> {
         .filter(|name| !name.trim().is_empty())
 }
 
-/// Falls back to the user ID for a missing or blank name. The nickname is applied in the layer
-/// above ([`crate::models::member_display_name`]).
 pub(crate) fn name_or_id(display_name: Option<&str>, user_id: &str) -> String {
     shown_name(display_name).unwrap_or_else(|| user_id.to_owned())
 }
 
-/// Appends the user ID when another member holds the same name. Two members don't look alike.
+/// Appends the user ID when another member holds the same name, so two members don't look alike.
 pub(crate) fn mark_ambiguous(name: String, ambiguous: bool, user_id: &str) -> String {
     if ambiguous && name != user_id {
         format!("{name} ({user_id})")

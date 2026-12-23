@@ -70,7 +70,7 @@ fn earlier_rows_no_read_marker() {
 fn older_request_pages_earlier_room() {
     skip_without_gtk!();
     let (view, mut own, mut earlier) = joined_above();
-    view.request_older();
+    view.page_older();
     assert!(matches!(earlier.try_recv(), Ok(TimelineCommand::Paginate)));
     assert!(own.try_recv().is_err(), "new room at start");
     assert!(!view.history_reached_start(), "more history remains");
@@ -89,7 +89,7 @@ fn older_request_pages_earlier_room() {
 fn single_room_pages_itself() {
     skip_without_gtk!();
     let (view, mut own) = view_with_command();
-    view.request_older();
+    view.page_older();
     assert!(matches!(own.try_recv(), Ok(TimelineCommand::Paginate)));
 }
 

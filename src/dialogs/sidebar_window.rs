@@ -1,12 +1,9 @@
-//! Shared Settings window with a page sidebar, used by Settings, Room Settings, profiles and About.
-//! A surface with markup declares the same shell in Blueprint and takes behavior from here.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 pub(crate) const WIDTH: i32 = 960;
 pub(crate) const HEIGHT: i32 = 720;
 
-// Below this width the split collapses and the sidebar becomes a page you navigate back to.
 const BREAK_WIDTH: f64 = 700.0;
 
 pub(crate) struct SidebarWindow {
@@ -14,12 +11,9 @@ pub(crate) struct SidebarWindow {
     pub split: adw::NavigationSplitView,
     pub sidebar_list: gtk::ListBox,
     pub stack: adw::ViewStack,
-    /// The "?" button in the sidebar header. Hidden until a tour needs it.
     pub walk_button: gtk::Button,
 }
 
-/// Builds the shell for a surface without markup. Add pages with [`SidebarWindow::add_page`], then
-/// call [`SidebarWindow::refresh_sidebar`].
 pub(crate) fn build(title: &str) -> SidebarWindow {
     let stack = adw::ViewStack::new();
     let sidebar_list = gtk::ListBox::new();
@@ -31,10 +25,10 @@ pub(crate) fn build(title: &str) -> SidebarWindow {
     sidebar_scroller.set_child(Some(&sidebar_list));
     let walk_button = gtk::Button::builder()
         .icon_name("dialog-question-symbolic")
-        .tooltip_text(gettextrs::gettext("Walkthrough of this window"))
+        .tooltip_text(gettext("Walkthrough of this window"))
         .visible(false)
         .build();
-    walk_button.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+    walk_button.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Walkthrough of this window",
     ))]);
     let sidebar_header = adw::HeaderBar::new();
@@ -79,7 +73,6 @@ pub(crate) fn build(title: &str) -> SidebarWindow {
     }
 }
 
-// The same breakpoint that the markup declares.
 fn collapse_breakpoint(split: &adw::NavigationSplitView) -> adw::Breakpoint {
     let condition = adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
@@ -92,7 +85,6 @@ fn collapse_breakpoint(split: &adw::NavigationSplitView) -> adw::Breakpoint {
 }
 
 impl SidebarWindow {
-    /// Also sets the title and icon that its sidebar row shows.
     pub(crate) fn add_page(
         &self,
         child: &impl IsA<gtk::Widget>,
@@ -104,7 +96,7 @@ impl SidebarWindow {
         page
     }
 
-    /// Holds weak references only. A handler on a widget in this window must not keep it alive.
+    /// A handler on a widget in this window must hold only weak references.
     pub(crate) fn refresher(&self) -> impl Fn() + 'static {
         let list = self.sidebar_list.downgrade();
         let stack = self.stack.downgrade();
@@ -119,8 +111,6 @@ impl SidebarWindow {
         refresh_sidebar(&self.sidebar_list, &self.stack, 0);
     }
 
-    /// Falls back to the first row if `child` has no row. Selecting the row shows the page, which
-    /// opens the window on that page.
     pub(crate) fn refresh_sidebar_on(&self, child: &impl IsA<gtk::Widget>) {
         self.sidebar_list.unselect_all();
         refresh_sidebar(
@@ -130,14 +120,12 @@ impl SidebarWindow {
         );
     }
 
-    /// Shows the window as transient for `parent`, but not modal.
     pub(crate) fn present_for(&self, parent: &impl IsA<gtk::Widget>) {
         let root = parent.as_ref().root().and_downcast::<gtk::Window>();
         if let Some(root) = &root {
             self.window.set_transient_for(Some(root));
         }
-        // The rows use `app.*` actions and the window must join the application. That call also
-        // fits the window on screen.
+        // The rows use `app.*` actions, so the window must join the application.
         crate::support::platform::join_application(&self.window, root.as_ref());
         self.window.set_modal(false);
         self.window.present();
@@ -145,8 +133,8 @@ impl SidebarWindow {
 }
 
 thread_local! {
-    // Set while [`refresh_sidebar`] rebuilds a list that had a selection. Restoring that selection
-    // must not switch the view, so a collapsed window that shows its list stays on the list.
+    // Restoring the selection during a rebuild must not switch the view, so a collapsed window
+    // stays on its list.
     static REBUILDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -182,16 +170,13 @@ pub(crate) fn connect_sidebar(
             on_select(row);
         }
     });
-    // When collapsed, clicking the row that's already selected shows its page again.
     list.connect_row_activated(move |_, row| show(row));
 }
 
-/// `initial` is the row to select, counted among the visible pages.
 pub(crate) fn refresh_sidebar(list: &gtk::ListBox, stack: &adw::ViewStack, initial: i32) {
     let rebuild = list.selected_row().is_some();
     let selected = list.selected_row().map_or(initial, |row| row.index());
-    // Keep the page across a rebuild, not the row index. A page that appears earlier shifts the
-    // rows.
+    // Keep the page, not the row index, as a page that appears earlier shifts the rows.
     let kept = stack
         .visible_child()
         .filter(|_| rebuild)
@@ -200,7 +185,6 @@ pub(crate) fn refresh_sidebar(list: &gtk::ListBox, stack: &adw::ViewStack, initi
     for row in sidebar_rows(stack) {
         list.append(&row);
     }
-    // A page that disappeared takes its row with it. Clamp the index.
     let highest = i32::try_from(list.observe_children().n_items().saturating_sub(1)).unwrap_or(0);
     let wanted = kept.unwrap_or_else(|| selected.clamp(0, highest));
     if let Some(row) = list.row_at_index(wanted) {
@@ -215,8 +199,7 @@ pub(crate) fn visible_pages(stack: &adw::ViewStack) -> Vec<adw::ViewStackPage> {
     (0..pages.n_items())
         .filter_map(|index| pages.item(index))
         .filter_map(|page| page.downcast::<adw::ViewStackPage>().ok())
-        // Either `AdwViewStackPage:visible` or the child's `GtkWidget:visible` can hide a page.
-        // Read the properties directly. `is_visible()` also needs every ancestor to be visible and
+        // Read the `visible` properties directly. `is_visible()` also needs visible ancestors and
         // is false before the window shows.
         .filter(|page| {
             page.property::<bool>("visible") && page.child().property::<bool>("visible")

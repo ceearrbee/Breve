@@ -1,9 +1,5 @@
-//! Installed fonts, and the emoji fonts among them. An emoji font the system lacks draws nothing.
-//! The text font is a chooser family or an old named stack (see [`super::sheets::font_css`]).
-
 use gtk::prelude::*;
 
-/// `"Cantarell 11"` gives `"Cantarell"`. The result is empty if Pango finds no family.
 pub(crate) fn family_of(font_name: &str) -> String {
     gtk::pango::FontDescription::from_string(font_name)
         .family()
@@ -11,8 +7,7 @@ pub(crate) fn family_of(font_name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Family the font chooser shows for the stored `family`. The platform default shows `system`
-/// (the desktop family), and an old stack shows the font or generic family it stands for.
+/// `system` is the desktop family.
 pub(crate) fn shown_family(family: &str, system: &str) -> String {
     match family {
         "" | "system" => system.to_owned(),
@@ -24,8 +19,6 @@ pub(crate) fn shown_family(family: &str, system: &str) -> String {
     }
 }
 
-/// Emoji family the chooser shows for the stored `family`, from the `installed` emoji fonts. The
-/// system choice shows the font fontconfig picks on most desktops, if it is installed.
 pub(crate) fn shown_emoji_family(family: &str, installed: &[String]) -> Option<String> {
     if !family.is_empty() {
         return Some(family.to_owned());
@@ -37,7 +30,7 @@ pub(crate) fn shown_emoji_family(family: &str, installed: &[String]) -> Option<S
         .cloned()
 }
 
-/// Matches by name: Pango reports no emoji flag, and every common emoji font says "emoji".
+/// Matches by name: Pango reports no emoji flag.
 pub(crate) fn is_emoji_family(name: &str) -> bool {
     name.to_lowercase().contains("emoji")
 }

@@ -1,8 +1,6 @@
-//! Account, Devices and Encryption pages of Settings.
-//! Profile reads and writes run on the tokio runtime.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::{gdk, gio};
 use matrix_sdk::Client;
 
@@ -32,6 +30,8 @@ mod imp {
         #[template_child]
         pub user_id_row: TemplateChild<adw::ActionRow>,
         #[template_child]
+        pub share_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
         pub time_zone_row: TemplateChild<adw::SwitchRow>,
         /// True while the switch is seeded from stored state. That write isn't a user choice.
         pub(crate) seeding_time_zone: std::cell::Cell<bool>,
@@ -49,8 +49,8 @@ mod imp {
         pub(crate) sessions_load: crate::support::generation::Generation,
         pub(crate) contacts_load: crate::support::generation::Generation,
         pub(crate) profile_load: crate::support::generation::Generation,
-        /// Stamp of the profile read on screen. A read draws only if it's newer, but an older
-        /// success still shows when the newest read fails.
+        /// Stamp of the profile read on screen. Only a newer read draws, but an older success still
+        /// shows if the newest fails.
         pub(crate) profile_shown: std::cell::Cell<u64>,
         pub(crate) device_busy: std::cell::RefCell<std::collections::HashSet<String>>,
         #[template_child]
@@ -125,10 +125,19 @@ mod imp {
             self.parent_constructed();
             let obj = self.obj();
             crate::support::widgets::add_copy_suffix(&self.user_id_row);
+            self.share_row.connect_activated(weak!(obj, move |row| {
+                if let Some(user_id) = obj.client().as_ref().and_then(Client::user_id) {
+                    crate::dialogs::share_link::present_own(row, user_id);
+                }
+            }));
+            let learn = crate::dialogs::encryption_explained::learn_button(
+                crate::domain::trust_text::Topic::Devices,
+            );
+            learn.set_halign(gtk::Align::Start);
+            learn.set_margin_top(6);
+            self.sessions_group.add(&learn);
             obj.connect_add_buttons();
             obj.connect_block_button();
-            // Follow every profile write so two windows show one name. The signal lives on the
-            // application, and the handler disconnects when this window closes.
             crate::application::listen(
                 &*obj,
                 crate::application::Signal::Profile,
@@ -173,7 +182,6 @@ impl AccountPages {
         self.imp().loaded.set(false);
     }
 
-    /// Reads the account on the first show of an account page. Later calls do nothing.
     pub(crate) fn load(&self) {
         let Some(client) = self.client() else {
             return;
@@ -200,7 +208,6 @@ impl AccountPages {
         self.imp().security_page.get()
     }
 
-    /// Reloads the devices when the window regains focus after a sign-out in the browser.
     pub(crate) fn window_active(&self, active: bool) {
         if active && self.imp().awaiting_browser.replace(false) {
             self.refresh_sessions();
@@ -220,16 +227,14 @@ impl AccountPages {
         self.refresh_contacts();
     }
 
-    // Leaves a name the user is editing alone.
     fn refresh_profile(&self) {
         let Some(client) = self.client() else {
             return;
         };
-        // Show the user ID from the session, so a failed profile read doesn't leave it blank.
+        // Set from the session, so a failed profile read doesn't leave the user ID blank.
         if let Some(user_id) = client.user_id() {
             self.imp().user_id_row.set_subtitle(user_id.as_str());
         }
-        // A new account name or avatar changes which rooms have their own profile.
         self.refresh_room_profiles();
         let stamp = self.imp().profile_load.bump();
         crate::support::widgets::on_tokio_ok(
@@ -286,7 +291,6 @@ impl AccountPages {
         crate::support::widgets::toast_near(self, message);
     }
 
-    // Greyed out unless the homeserver accepts extended-profile writes (MSC4133).
     fn refresh_time_zone(&self) {
         let Some(client) = self.client() else {
             return;
@@ -320,7 +324,21 @@ impl AccountPages {
     }
 
     fn apply_time_zone(&self, share: bool) {
-        if self.imp().seeding_time_zone.get() {
+        let imp = self.imp();
+        if imp.seeding_time_zone.get() {
+            return;
+        }
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::Profile,
+            weak!(self as window, move || window
+                .imp()
+                .time_zone_row
+                .set_active(share)),
+        ) {
+            imp.seeding_time_zone.set(true);
+            imp.time_zone_row.set_active(!share);
+            imp.seeding_time_zone.set(false);
             return;
         }
         let Some(client) = self.client() else {
@@ -338,24 +356,30 @@ impl AccountPages {
             },
             move |window, result| match result {
                 Ok(()) => window.toast(&if share {
-                    gettextrs::gettext("Your time zone is shown on your profile")
+                    gettext("Your time zone is shown on your profile")
                 } else {
-                    gettextrs::gettext("Your time zone is hidden from your profile")
+                    gettext("Your time zone is hidden from your profile")
                 }),
                 Err(error) => {
                     tracing::warn!(%error, share, "time-zone write failed");
-                    window.toast(&gettextrs::gettext(
-                        "The homeserver didn't accept the change",
-                    ));
+                    window.toast(&gettext("The homeserver didn't accept the change"));
                     window.refresh_time_zone();
                 }
             },
         );
     }
 
-    // This asks before renaming: the new name applies in every room on every device.
     fn apply_display_name(&self, name: &str) {
         use crate::domain::profile_scope::ProfileChange;
+
+        let typed = name.to_owned();
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::Profile,
+            weak!(self as window, move || window.apply_display_name(&typed)),
+        ) {
+            return;
+        }
 
         let name = name.trim().to_owned();
         let change = if name.is_empty() {
@@ -387,15 +411,14 @@ impl AccountPages {
                 if result.is_ok() {
                     window.mark_profile_reads_stale();
                 }
-                // No `refresh`: `report` raises `profile-changed`, which reloads this window. A
-                // second reload would race the text in the name row.
+                // No `refresh`: `report` raises `profile-changed`, and a second reload would race
+                // the text in the name row.
                 window.report(result.map_err(|error| error.to_string()), &change);
             },
             |result| changed_apart(result.is_ok()),
         );
     }
 
-    // Reports `result` and notifies other windows. Silence would look like a change that landed.
     fn report(
         &self,
         result: Result<(), String>,
@@ -449,7 +472,7 @@ impl AccountPages {
             Err(error) => {
                 tracing::warn!(%error, "failed to load blocked list");
                 let row = adw::ActionRow::builder()
-                    .title(gettextrs::gettext("Couldn't Load the Blocked Users"))
+                    .title(gettext("Couldn't Load the Blocked Users"))
                     .build();
                 list.append(&row);
                 return;
@@ -457,7 +480,7 @@ impl AccountPages {
         };
         if users.is_empty() {
             let row = adw::ActionRow::builder()
-                .title(gettextrs::gettext("No blocked users"))
+                .title(gettext("No blocked users"))
                 .build();
             list.append(&row);
             return;
@@ -467,7 +490,7 @@ impl AccountPages {
         crate::support::paged::append_paged(
             list,
             std::rc::Rc::new(users),
-            &gettextrs::gettext("Show More People"),
+            &gettext("Show More People"),
             std::rc::Rc::new(move |user_id: &String| blocked_row(&weak, user_id).upcast()),
         );
     }
@@ -484,17 +507,24 @@ impl AccountPages {
                 if ok {
                     window.refresh_blocked();
                 } else {
-                    window.toast(&gettextrs::gettext("Breve couldn't unblock this person"));
+                    window.toast(&gettext("Breve couldn't unblock this person"));
                 }
             },
         );
     }
 
     fn pick_avatar(&self) {
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::Profile,
+            weak!(self as window, move || window.pick_avatar()),
+        ) {
+            return;
+        }
         let parent = self.root().and_downcast::<gtk::Window>();
         crate::support::files::ask_one(
             parent.as_ref(),
-            &gettextrs::gettext("Select a picture"),
+            &gettext("Select a picture"),
             &crate::support::files::Kinds::images(),
             weak!(self as window, move |chosen| {
                 let then = glib::clone!(
@@ -535,7 +565,7 @@ impl AccountPages {
             self,
             async move {
                 let Some((data, mime)) = crate::support::files::read_image(&file).await else {
-                    return Err(gettextrs::gettext("Breve couldn't read that file"));
+                    return Err(gettext("Breve couldn't read that file"));
                 };
                 crate::support::runtime::spawn_tokio_try(async move {
                     crate::matrix::set_account_avatar(&client, &mime, data)
@@ -545,21 +575,18 @@ impl AccountPages {
                 })
                 .await
             },
-            |window, result| {
-                // `profile-changed` reloads this window.
-                match result {
-                    Ok((receipt, missed)) => {
-                        crate::application::emit(crate::application::Signal::Profile);
-                        window.toast(&receipt);
-                        if let Some(missed) = missed {
-                            window.toast(&missed);
-                        }
+            |window, result| match result {
+                Ok((receipt, missed)) => {
+                    crate::application::emit(crate::application::Signal::Profile);
+                    window.toast(&receipt);
+                    if let Some(missed) = missed {
+                        window.toast(&missed);
                     }
-                    Err(error) => window.report(
-                        Err(error),
-                        &crate::domain::profile_scope::ProfileChange::AccountAvatar,
-                    ),
                 }
+                Err(error) => window.report(
+                    Err(error),
+                    &crate::domain::profile_scope::ProfileChange::AccountAvatar,
+                ),
             },
             |result| changed_apart(result.is_ok()),
         );
@@ -569,13 +596,11 @@ impl AccountPages {
 fn blocked_row(window: &glib::WeakRef<AccountPages>, user_id: &str) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(&glib::markup_escape_text(user_id));
-    let unblock = gtk::Button::with_label(&gettextrs::gettext("Unblock"));
+    let unblock = gtk::Button::with_label(&gettext("Unblock"));
     unblock.set_valign(gtk::Align::Center);
     unblock.add_css_class("flat");
-    // The label says who it applies to, for a screen reader that reads the button alone.
     unblock.update_property(&[gtk::accessible::Property::Label(
-        &gettextrs::gettext("Unblock {user}")
-            .replace("{user}", crate::support::chars::prefix(user_id, 255)),
+        &gettext("Unblock {user}").replace("{user}", crate::support::chars::prefix(user_id, 255)),
     )]);
     let (window, user_id) = (window.clone(), user_id.to_owned());
     unblock.connect_clicked(move |_| {
@@ -594,22 +619,19 @@ fn changed_apart(landed: bool) {
     }
 }
 
-// A zone that failed to load isn't "off". A switch from that state could overwrite the profile,
-// so the row waits for a new read. `supported` is `None` when `/versions` failed.
+// A zone that failed to load isn't "off": a switch from that state could overwrite the profile.
+// `supported` is `None` when `/versions` failed.
 fn time_zone_row_state(supported: Option<bool>, read_ok: bool) -> (bool, String) {
-    if supported == Some(false) {
-        return (
+    match supported {
+        Some(false) => (
             false,
-            gettextrs::gettext("Your homeserver doesn't support this feature."),
-        );
-    }
-    if supported.is_some() && read_ok {
-        (
+            gettext("Your homeserver doesn't support this feature."),
+        ),
+        Some(true) if read_ok => (
             true,
-            gettextrs::gettext("Share this device's time zone on your profile"),
-        )
-    } else {
-        (false, gettextrs::gettext("Couldn't get your time zone."))
+            gettext("Share this device's time zone on your profile"),
+        ),
+        _ => (false, gettext("Couldn't get your time zone.")),
     }
 }
 
@@ -795,8 +817,7 @@ mod profile_tests {
         skip_without_gtk!();
         let (_server, client) =
             glib::MainContext::new().block_on(crate::test_support::on_runtime(async {
-                let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-                let client = server.client_builder().build().await;
+                let (server, client) = crate::test_support::mock_client().await;
                 (server, client)
             }));
         let expected = client.user_id().expect("a signed-in mock").to_string();

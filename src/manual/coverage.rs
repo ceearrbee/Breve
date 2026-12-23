@@ -10,6 +10,16 @@ const FEATURES: &[(&str, &str, &str)] = &[
     ("a recovery key", "encryption#recovery", "recovery key"),
     ("device verification", "encryption#verify", "verify"),
     (
+        "the encryption badge and shields",
+        "encryption#see",
+        "green shield",
+    ),
+    (
+        "Encryption Explained",
+        "encryption#see",
+        "Encryption Explained",
+    ),
+    (
         "a trust warning under a message",
         "encryption#trust",
         "red line",
@@ -299,11 +309,21 @@ const FEATURES: &[(&str, &str, &str)] = &[
         "appearance#performance",
         "Low performance mode",
     ),
-    ("the recency tint", "buddy-list#rows", "recency tint"),
+    ("the recency tint", "buddy-list#marks", "recency tint"),
     ("the thread mark of a row", "buddy-list#rows", "thread icon"),
     (
+        "the switches of the buddy-list marks",
+        "buddy-list#marks",
+        "Buddy list marks",
+    ),
+    (
+        "the space color of a row",
+        "buddy-list#marks",
+        "Space color dot",
+    ),
+    (
         "the typing dots of a row",
-        "buddy-list#rows",
+        "buddy-list#marks",
         "Three dots after the name",
     ),
     (
@@ -625,6 +645,7 @@ const FEATURES: &[(&str, &str, &str)] = &[
         "a picture of the window",
     ),
     ("group the member list", "settings#layout", "Group by role"),
+    ("turn off every mark", "settings#buddy-list", "Turn All Off"),
     (
         "mentions in muted rooms",
         "settings#notifications",
@@ -646,6 +667,16 @@ const FEATURES: &[(&str, &str, &str)] = &[
         "Send image reactions",
     ),
     ("read receipts", "settings#privacy", "Send read receipts"),
+    (
+        "parental controls",
+        "parental-controls#limits",
+        "parent password",
+    ),
+    (
+        "the invite allowlist",
+        "parental-controls#allowlist",
+        "MSC4155",
+    ),
     ("typing notices", "settings#privacy", "Send typing notices"),
     ("the tips", "window-tour#walks", "tips"),
     (

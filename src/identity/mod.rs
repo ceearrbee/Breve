@@ -1,6 +1,3 @@
-//! One person with several accounts. It collapses a room's accounts into identities. This file
-//! and `store` hold no GTK types or client.
-
 use std::collections::{HashMap, HashSet};
 
 use matrix_sdk::deserialized_responses::DisplayName;
@@ -19,20 +16,17 @@ pub(crate) struct Account {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Identity {
-    /// The anchor's bare user ID. Surfaces hash it for a color. A one-account user keeps theirs.
     pub key: String,
-    /// The anchor's homeserver name. The caller applies the nickname and name-or-ID rule.
     pub display_name: Option<String>,
     /// Sorted and never empty.
     pub accounts: Vec<String>,
-    /// Highest level among hand-linked parts, then the lowest among parts joined by name. A name
-    /// proves nothing.
+    /// The highest level among hand-linked parts, then the lowest among parts joined by name,
+    /// as a name proves nothing.
     pub power_level: i64,
 }
 
-/// Collapses `accounts` into identities. Manual links always hold and are transitive.
-/// `auto_by_name` joins equal trimmed display names, and `keep_apart` accounts join nobody. Names
-/// the SDK finds ambiguous are refused, and normalized forms never match.
+/// `keep_apart` accounts join nobody. Names the SDK finds ambiguous are refused, and normalized
+/// forms never match.
 pub(crate) fn group_accounts(
     accounts: &[Account],
     manual: &[Vec<String>],
@@ -54,7 +48,6 @@ pub(crate) fn group_accounts(
     identities
 }
 
-// The account named first anchors, and the user keeps the name they were opened under.
 fn link_manual(
     accounts: &[Account],
     manual: &[Vec<String>],
@@ -83,7 +76,6 @@ fn link_manual(
     anchors
 }
 
-// Joins accounts that share a trimmed display name the SDK finds unambiguous.
 fn link_by_name(accounts: &[Account], apart: &impl Fn(&str) -> bool, union: &mut Union) {
     let mut by_name: HashMap<&str, usize> = HashMap::new();
     for (at, account) in accounts.iter().enumerate() {
@@ -161,9 +153,7 @@ pub(crate) fn distinguisher(accounts: &[String], user_id: &str) -> String {
         .unwrap_or_default()
 }
 
-// The shortest mark telling a user's accounts apart: the server name if localparts match, else
-// the localpart. A shared mark becomes the whole user ID, and one account has none. A raid of
-// same-named accounts is one huge identity, so this makes fixed passes on the GTK thread.
+// A raid of same-named accounts is one huge identity, so this makes fixed passes on the GTK thread.
 fn account_marks(accounts: &[String]) -> Vec<String> {
     if accounts.len() < 2 {
         return vec![String::new(); accounts.len()];
@@ -191,8 +181,6 @@ fn account_marks(accounts: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Marks for each account of `groups` (one account list per user). A mark shared by two users
-/// becomes the whole user ID, so name plus mark then tells accounts apart. A lone account has none.
 pub(crate) fn room_marks(groups: &[Vec<String>]) -> std::collections::HashMap<String, String> {
     let mut marks: std::collections::HashMap<String, String> = groups
         .iter()
@@ -216,8 +204,7 @@ pub(crate) fn room_marks(groups: &[Vec<String>]) -> std::collections::HashMap<St
     marks
 }
 
-/// The name over a message. The SDK appends the user ID to a name another member also holds.
-/// With the mark beside the name the ID is redundant and dropped. The hover keeps the ID.
+/// The name over a message. Beside the mark, the SDK's appended user ID is redundant and dropped.
 pub(crate) fn header_name<'a>(sender: &'a str, user_id: &str, mark_beside: bool) -> &'a str {
     if !mark_beside {
         return sender;
@@ -227,8 +214,6 @@ pub(crate) fn header_name<'a>(sender: &'a str, user_id: &str, mark_beside: bool)
         .unwrap_or(sender)
 }
 
-/// Each account's name and mark, like "Alice (matrix.org) · Alice (evil.example)", so a group
-/// still shows who each account claims to be. `accounts` is `(name, user ID)`. One has no line.
 pub(crate) fn account_line(accounts: &[(String, String)]) -> String {
     if accounts.len() < 2 {
         return String::new();
@@ -242,13 +227,10 @@ pub(crate) fn account_line(accounts: &[(String, String)]) -> String {
         .join(" · ")
 }
 
-/// A run holds for one user and one account. `above` is the previous message's (key, user ID).
 pub(crate) fn continues_run(above: Option<(&str, &str)>, key: &str, user_id: &str) -> bool {
     above == Some((key, user_id))
 }
 
-/// One entry per identity, keeping order. `key_of` maps an ID to its identity. The first ID
-/// stands.
 pub(crate) fn group_by_identity(
     user_ids: &[String],
     key_of: impl Fn(&str) -> String,
@@ -269,12 +251,10 @@ pub(crate) fn group_by_identity(
 
 pub(crate) use crate::domain::matrix_uri::localpart;
 
-/// The server name of a user ID, port included. It is empty for a string without a colon.
 pub(crate) fn server_name(mxid: &str) -> &str {
     mxid.split_once(':').map_or("", |(_, server)| server)
 }
 
-// Disjoint sets over account positions make a link transitive without a second pass.
 struct Union {
     parent: Vec<usize>,
 }
@@ -294,7 +274,7 @@ impl Union {
         at
     }
 
-    // Joins two sets. The lower position wins, and the result doesn't depend on link order.
+    // The lower position wins, so the result doesn't depend on link order.
     fn join(&mut self, a: usize, b: usize) {
         let (a, b) = (self.root(a), self.root(b));
         if a != b {

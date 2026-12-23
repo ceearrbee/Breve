@@ -1,45 +1,33 @@
-//! Table and Grid views of Manage. The table starts with three columns and a heading menu adds
-//! the others. The grid has a row per user and a column per room.
-
+use gettextrs::gettext;
 use std::collections::BTreeMap;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::gio;
 
-use super::manage_tab::ManageData;
 use super::SpaceView;
 use crate::domain::space_manage::{self, Mark, RoomFacts};
 
 type Text = fn(&RoomFacts) -> String;
 
-// Columns as `(title, text, shown by default)`.
 fn table_columns() -> Vec<(String, Text, bool)> {
     vec![
-        (gettextrs::gettext("Room"), |r| r.name.clone(), true),
+        (gettext("Room"), |r| r.name.clone(), true),
+        (gettext("People"), |r| r.member_total.to_string(), true),
+        (gettext("Who can join"), |r| join_words(r), true),
         (
-            gettextrs::gettext("People"),
-            |r| r.member_total.to_string(),
-            true,
-        ),
-        (gettextrs::gettext("Who can join"), |r| join_words(r), true),
-        (
-            gettextrs::gettext("Encrypted"),
+            gettext("Encrypted"),
             |r| match r.encrypted {
-                Some(true) => gettextrs::gettext("Yes"),
-                Some(false) => gettextrs::gettext("No"),
-                None => gettextrs::gettext("Unknown"),
+                Some(true) => gettext("Yes"),
+                Some(false) => gettext("No"),
+                None => gettext("Unknown"),
             },
             false,
         ),
-        (gettextrs::gettext("Admins"), admins, false),
+        (gettext("Admins"), admins, false),
+        (gettext("Bans"), |r| r.bans.len().to_string(), false),
         (
-            gettextrs::gettext("Bans"),
-            |r| r.bans.len().to_string(),
-            false,
-        ),
-        (
-            gettextrs::gettext("Version"),
+            gettext("Version"),
             |r| r.version.clone().unwrap_or_default(),
             false,
         ),
@@ -49,12 +37,12 @@ fn table_columns() -> Vec<(String, Text, bool)> {
 fn join_words(room: &RoomFacts) -> String {
     use crate::domain::directory::JoinRule;
     match room.join {
-        JoinRule::Public => gettextrs::gettext("Anyone"),
-        JoinRule::Invite => gettextrs::gettext("Invite only"),
-        JoinRule::Knock => gettextrs::gettext("Ask to join"),
-        JoinRule::Restricted => gettextrs::gettext("Members of a space"),
-        JoinRule::KnockRestricted => gettextrs::gettext("Space members, or ask to join"),
-        JoinRule::Unknown => gettextrs::gettext("Unknown"),
+        JoinRule::Public => gettext("Anyone"),
+        JoinRule::Invite => gettext("Invite only"),
+        JoinRule::Knock => gettext("Ask to join"),
+        JoinRule::Restricted => gettext("Members of a space"),
+        JoinRule::KnockRestricted => gettext("Space members, or ask to join"),
+        JoinRule::Unknown => gettext("Unknown"),
     }
 }
 
@@ -67,7 +55,6 @@ fn admins(room: &RoomFacts) -> String {
         .join(", ")
 }
 
-/// Users of all rooms, each with a mark per room, by name.
 pub(super) fn grid_rows(rooms: &[RoomFacts]) -> Vec<(String, String, Vec<Option<Mark>>)> {
     let mut people: BTreeMap<String, String> = BTreeMap::new();
     for room in rooms {
@@ -113,13 +100,8 @@ fn text_factory(text: impl Fn(&glib::Object) -> String + 'static) -> gtk::Signal
 }
 
 impl SpaceView {
-    pub(super) fn fill_tables(&self, data: &ManageData) {
-        self.fill_rooms_table(&data.rooms);
-        self.fill_member_grid(&data.rooms);
-    }
-
     #[expect(clippy::expect_used, reason = "build invariant")]
-    fn fill_rooms_table(&self, rooms: &[RoomFacts]) {
+    pub(super) fn fill_rooms_table(&self, rooms: &[RoomFacts]) {
         let table = self.imp().rooms_table.get();
         for column in table
             .columns()
@@ -146,7 +128,6 @@ impl SpaceView {
             column.set_visible(shown);
             column.set_resizable(true);
             column.set_expand(index == 0);
-            // The menu of a heading shows and hides the columns after the first.
             if index > 0 {
                 let name = format!("column-{index}");
                 let action = gio::PropertyAction::new(&name, &column, "visible");
@@ -161,7 +142,7 @@ impl SpaceView {
     }
 
     #[expect(clippy::expect_used, reason = "build invariant")]
-    fn fill_member_grid(&self, rooms: &[RoomFacts]) {
+    pub(super) fn fill_member_grid(&self, rooms: &[RoomFacts]) {
         let grid = self.imp().member_grid.get();
         for column in grid
             .columns()
@@ -184,7 +165,7 @@ impl SpaceView {
                 .1
                 .clone()
         });
-        let column = gtk::ColumnViewColumn::new(Some(&gettextrs::gettext("Person")), Some(person));
+        let column = gtk::ColumnViewColumn::new(Some(&gettext("Person")), Some(person));
         column.set_expand(true);
         grid.append_column(&column);
         for (index, room) in rooms.iter().enumerate() {

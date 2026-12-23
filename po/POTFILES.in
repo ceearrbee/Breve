@@ -31,6 +31,7 @@ src/application/notify.rs
 src/application/open/mod.rs
 src/application/platform_notice.rs
 src/application/present.rs
+src/application/resting.rs
 src/application/route.rs
 src/application/switcher.rs
 src/application/updates.rs
@@ -63,6 +64,7 @@ src/chat/forget.rs
 src/chat/helpers.rs
 src/chat/identity_note.rs
 src/chat/image_viewer.rs
+src/chat/invite_note.rs
 src/chat/invitees.rs
 src/chat/jump.rs
 src/chat/live.rs
@@ -91,6 +93,7 @@ src/chat/row/name_card.rs
 src/chat/row/sender_menu.rs
 src/chat/row/reactions.rs
 src/chat/row/refresh.rs
+src/chat/row/trust.rs
 src/chat/row/upload.rs
 src/chat/row/video.rs
 src/chat/row/voice.rs
@@ -126,6 +129,7 @@ src/dialogs/chip.rs
 src/dialogs/crop/area.rs
 src/dialogs/crop/mod.rs
 src/dialogs/earlier_room.rs
+src/dialogs/encryption_explained.rs
 src/dialogs/forward_message/choice.rs
 src/dialogs/forward_message/crop_row.rs
 src/dialogs/forward_message/mod.rs
@@ -188,6 +192,7 @@ src/domain/server_notice.rs
 src/domain/shortcuts.rs
 src/domain/space_manage.rs
 src/domain/state_change.rs
+src/domain/trust_text.rs
 src/domain/undecryptable.rs
 src/domain/user_trust.rs
 src/domain/widen.rs
@@ -287,6 +292,7 @@ src/onboarding/examples/chat.rs
 src/onboarding/examples/list.rs
 src/onboarding/examples/other.rs
 src/onboarding/examples/panels.rs
+src/onboarding/examples/trust.rs
 src/onboarding/layouts.rs
 src/onboarding/setup/appearance.rs
 src/onboarding/setup/conversation.rs
@@ -312,6 +318,7 @@ src/preferences/gif_key.rs
 src/preferences/homeserver_row.rs
 src/preferences/imp.rs
 src/preferences/keyring_row.rs
+src/preferences/buddy_list_page.rs
 src/preferences/layout_page.rs
 src/preferences/listings.rs
 src/preferences/mapping.rs
@@ -321,8 +328,11 @@ src/preferences/notify_check.rs
 src/preferences/notify_layout.rs
 src/preferences/notify_rules.rs
 src/preferences/page_previews.rs
+src/preferences/parental_anchor.rs
+src/preferences/parental_dialogs.rs
 src/preferences/parental_figures.rs
 src/preferences/parental_page.rs
+src/preferences/parental_rows.rs
 src/preferences/performance_row.rs
 src/preferences/preview.rs
 src/preferences/proxy_rows.rs
@@ -472,6 +482,7 @@ src/shell/leave.rs
 src/shell/leave_space.rs
 src/shell/login.rs
 src/shell/login_reset.rs
+src/shell/login_start.rs
 src/shell/mutual_rooms.rs
 src/shell/room_copy.rs
 src/shell/room_prefs.rs
@@ -482,6 +493,7 @@ src/shell/tray.rs
 src/shell/updates.rs
 src/space_view.blp
 src/support/account_data.rs
+src/support/advanced.rs
 src/support/dialog.rs
 src/support/files.rs
 src/support/i18n.rs
@@ -489,6 +501,7 @@ src/support/instance.rs
 src/support/location.rs
 src/support/net/proxy.rs
 src/support/notice.rs
+src/support/parent_prompt.rs
 src/support/password_dialog.rs
 src/support/runtime.rs
 src/support/time.rs

@@ -1,7 +1,6 @@
-//! Context menu of a file: Show in Conversation, Open in Another App, Save As… and Copy Link to Message.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::{gdk, gio};
 
 use super::item::FileObject;
@@ -11,7 +10,6 @@ const GROUP: &str = "file";
 
 const ACTIONS: [&str; 4] = ["open-in-log", "open-elsewhere", "save", "copy-link"];
 
-// Show in Conversation and Copy Link to Message need the event. A file still uploading has none.
 fn enables(name: &str, has_event: bool) -> bool {
     match name {
         "open-in-log" | "copy-link" => has_event,
@@ -24,27 +22,26 @@ fn model() -> gio::Menu {
     let menu = gio::Menu::new();
     let log = gio::Menu::new();
     log.append(
-        Some(&gettextrs::gettext("S_how in Conversation")),
+        Some(&gettext("S_how in Conversation")),
         Some("file.open-in-log"),
     );
     menu.append_section(None, &log);
     let file = gio::Menu::new();
     file.append(
-        Some(&gettextrs::gettext("Open in _Another App")),
+        Some(&gettext("Open in _Another App")),
         Some("file.open-elsewhere"),
     );
-    file.append(Some(&gettextrs::gettext("_Save As…")), Some("file.save"));
+    file.append(Some(&gettext("_Save As…")), Some("file.save"));
     menu.append_section(None, &file);
     let copy = gio::Menu::new();
     copy.append(
-        Some(&gettextrs::gettext("Copy _Link to Message")),
+        Some(&gettext("Copy _Link to Message")),
         Some("file.copy-link"),
     );
     menu.append_section(None, &copy);
     menu
 }
 
-/// Returns whether the menu showed. A widget with no root shows nothing.
 pub(crate) fn pop_menu(widget: &gtk::Widget, menu: &gio::Menu, at: Option<(f64, f64)>) -> bool {
     // A popup on a parent with no root crashes, and a recycled row can have no root.
     if widget.root().is_none() {
@@ -58,7 +55,6 @@ pub(crate) fn pop_menu(widget: &gtk::Widget, menu: &gio::Menu, at: Option<(f64, 
         f64::from(widget.width()) / 2.0,
         f64::from(widget.height()) / 2.0,
     ));
-    // Converts a point in `f64` to a whole-pixel rectangle.
     #[expect(clippy::cast_possible_truncation)]
     popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     crate::support::widgets::unparent_when_closed(&popover);
@@ -105,7 +101,6 @@ pub(super) fn attach(view: &RoomFilesView, cell: &gtk::Widget, item: &gtk::ListI
     });
 }
 
-/// True for the Menu key or Shift+F10, unless Ctrl or Alt is held.
 pub(super) fn opens_menu(key: gdk::Key, state: gdk::ModifierType) -> bool {
     let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
     let others = state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK);
@@ -140,28 +135,9 @@ fn run(view: &RoomFilesView, name: &str, file: &FileObject, event_id: Option<&st
 }
 
 fn copy_link(view: &RoomFilesView, event_id: &str) {
-    let Some(room) = view.imp().room.borrow().clone() else {
-        return;
-    };
-    let Ok(event_id) = matrix_sdk::ruma::OwnedEventId::try_from(event_id) else {
-        return;
-    };
-    crate::support::widgets::on_tokio_ok(
-        view,
-        async move {
-            match room.matrix_to_event_permalink(event_id.clone()).await {
-                Ok(link) => link.to_string(),
-                Err(error) => {
-                    tracing::warn!(%error, "no route to room; link has no server");
-                    room.room_id().matrix_to_event_uri(event_id).to_string()
-                }
-            }
-        },
-        |view, link| {
-            view.clipboard().set_text(&link);
-            crate::support::widgets::toast_near(view, &gettextrs::gettext("Link copied"));
-        },
-    );
+    if let Some(room) = view.imp().room.borrow().as_ref() {
+        crate::search_history::copy_event_link(room, event_id, view.upcast_ref());
+    }
 }
 
 #[cfg(test)]

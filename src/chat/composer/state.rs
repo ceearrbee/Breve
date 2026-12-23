@@ -1,5 +1,3 @@
-//! Composer state of one `ChatView`: edit and reply targets, draft flags, completion, link card.
-
 use std::cell::{Cell, OnceCell, RefCell};
 
 use matrix_sdk::ruma::OwnedEventId;
@@ -12,39 +10,34 @@ use crate::models::RoomObject;
 pub(crate) struct ComposerState {
     pub(crate) editing: RefCell<Option<TimelineEventItemId>>,
     pub(crate) pre_edit: RefCell<String>,
-    /// Text the edit started from, to tell on leaving whether it changed.
     pub(crate) edit_start: RefCell<String>,
-    /// Event being replied to inline. It's never set while editing.
+    /// Never set while editing.
     pub(crate) replying: RefCell<Option<OwnedEventId>>,
     pub(crate) reply_target: RefCell<Option<glib::WeakRef<crate::models::TimelineItemObject>>>,
     pub(crate) preview_link: RefCell<String>,
-    /// Link whose card was closed, kept until the link changes so the next key doesn't reopen it.
+    /// Kept until the link changes, so the next key doesn't reopen the closed card.
     pub(crate) preview_dismissed: RefCell<String>,
-    /// Bumped per preview fetch, so a fetch finishing after the link changed drops its result.
     pub(crate) preview_generation: crate::support::generation::Generation,
     pub(crate) preview_trigger: OnceCell<Box<dyn Fn()>>,
     pub(crate) avatar_pool: RefCell<Vec<adw::Avatar>>,
     pub(crate) avatars_idle: RefCell<Option<glib::SourceId>>,
-    /// Off until a room opens. A thread's draft has its own key (`drafts::key`).
     pub(crate) save_drafts: Cell<bool>,
-    /// Set while the composer shows a saved draft, which isn't typing.
     pub(crate) restoring_draft: Cell<bool>,
     pub(crate) focus_on_show: Cell<bool>,
     pub(crate) complete: CompletionData,
     pub(crate) mention_popover: OnceCell<gtk::Popover>,
     pub(crate) spell_adapter: RefCell<Option<spelling::TextBufferAdapter>>,
     pub(crate) scheduled_button: RefCell<Option<gtk::MenuButton>>,
-    /// Member, room and pack loads only serve the composer, so they wait for the map signal.
+    /// Member, room and pack loads wait for the map signal.
     pub(crate) pending_loads: RefCell<Option<RoomObject>>,
 }
 
 impl ComposerState {
-    /// An edit or a reply is in progress.
     pub(crate) fn in_context(&self) -> bool {
         self.is_editing() || self.replying.borrow().is_some()
     }
 
-    /// Ending restores the text from before the first edit of a run, and a second edit keeps it.
+    /// Ending an edit restores the text from before the first edit of a run.
     pub(crate) fn begin_edit(&self, id: TimelineEventItemId, current: &str, body: &str) {
         if self.editing.replace(Some(id)).is_none() {
             self.pre_edit.replace(current.to_owned());
@@ -56,7 +49,6 @@ impl ComposerState {
         self.editing.borrow().is_some()
     }
 
-    /// Sets what ending the edit restores. Returns whether an edit was active.
     pub(crate) fn park_under_edit(&self, text: String) -> bool {
         let editing = self.is_editing();
         if editing {
@@ -65,27 +57,22 @@ impl ComposerState {
         editing
     }
 
-    /// Returns the text from before the edit, or `None` if no edit was active.
     pub(crate) fn finish_edit(&self) -> Option<String> {
         self.editing.take()?;
         self.edit_start.take();
         Some(self.pre_edit.take())
     }
 
-    /// Drops the edit and the text from before it, for a view leaving its room.
     pub(crate) fn leave_edit(&self) {
         self.editing.take();
         self.pre_edit.take();
         self.edit_start.take();
     }
 
-    /// Leading and trailing whitespace doesn't count, as send trims it.
     pub(crate) fn edit_changed(&self, now: &str) -> bool {
         self.is_editing() && self.edit_start.borrow().trim() != now.trim()
     }
 
-    /// Joins the text from before the edit with the edit's new text. Neither is lost.
-    /// `None` if nothing changed or nothing is typed.
     pub(crate) fn draft_after_leaving_edit(&self, now: &str) -> Option<String> {
         if !self.edit_changed(now) || now.trim().is_empty() {
             return None;
@@ -100,17 +87,15 @@ impl ComposerState {
         })
     }
 
-    /// Drafts are on and no edit is active, as an edit's text is an old message, not a draft.
+    /// An edit's text is an old message and must not be saved as a draft.
     pub(crate) fn drafts_active(&self) -> bool {
         self.save_drafts.get() && !self.is_editing()
     }
 
-    /// Restores only show a saved draft, but any other field change is a user edit to save.
     pub(crate) fn saves_draft_now(&self) -> bool {
         self.drafts_active() && !self.restoring_draft.get()
     }
 
-    /// Blank text and no edit or reply, so a restored message can go in.
     pub(crate) fn field_free(&self, text: &str) -> bool {
         text.trim().is_empty() && !self.in_context()
     }

@@ -1,6 +1,4 @@
-//! Jump to a date (`/jumptodate`, Go to Date). The homeserver returns the first event of that
-//! day ([`crate::matrix::event_at`]), and the jump pages back until its row loads, up to a limit.
-
+use gettextrs::gettext;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
@@ -16,7 +14,6 @@ const MESSAGE_PAGES: u8 = 40;
 const PAGE_WAIT_MS: u64 = 700;
 
 impl ChatView {
-    /// Jumps to the first event of the local day `date` (`YYYY-MM-DD`), and failures show a toast.
     pub(super) fn jump_to_date(&self, date: &str) {
         let now_ms = u64::try_from(glib::DateTime::now_utc().map_or(0, |now| now.to_unix()))
             .unwrap_or(0)
@@ -31,7 +28,6 @@ impl ChatView {
         self.jump_to_moment(ts_ms, shown_date(date));
     }
 
-    /// Opens at the first event at or after `ts_ms`, and `shown` names the moment in the notice.
     pub(crate) fn jump_to_moment(&self, ts_ms: u64, shown: String) {
         let Some(room) = self
             .imp()
@@ -54,7 +50,6 @@ impl ChatView {
         );
     }
 
-    // Returns whether it acted. A newer open or another timeline makes the answer stale.
     fn date_found(&self, result: JumpResult, shown: String, generation: u64, stamp: u64) -> bool {
         if !self.imp().timeline_generation.is_current(generation)
             || !crate::support::generation::is_latest_open(stamp)
@@ -69,28 +64,24 @@ impl ChatView {
             JumpResult::Event(event_id) => {
                 self.walk_back_to_event(event_id, MAX_PAGES, Landing::Date(shown), stamp);
             }
-            JumpResult::NoEvent => self.toast(
-                &gettextrs::gettext("No message on {date} or after it").replace("{date}", &shown),
-            ),
+            JumpResult::NoEvent => {
+                self.toast(&gettext("No message on {date} or after it").replace("{date}", &shown));
+            }
             JumpResult::Unsupported => {
-                self.toast(&gettextrs::gettext("Your homeserver can't look up a date"));
+                self.toast(&gettext("Your homeserver can't look up a date"));
             }
             JumpResult::Failed => {
-                self.toast(&gettextrs::gettext(
-                    "Breve can't look up the date now. Try again",
-                ));
+                self.toast(&gettext("Breve can't look up the date now. Try again"));
             }
         }
         true
     }
 
-    /// Scrolls to `event_id`, walking back through history if needed. Returns whether the row is on
-    /// screen. Retries get `false` until the walk ends. Expands a collapsed leader.
+    /// Returns `false` on retries until the walk ends.
     pub(crate) fn jump_to_event_walking(&self, event_id: &str) -> bool {
         self.jump_walking(event_id, Landing::Message)
     }
 
-    /// Like [`Self::jump_to_event_walking`], but a collapsed leader stays collapsed.
     pub(crate) fn walk_to_place(&self, event_id: &str) -> bool {
         self.jump_walking(event_id, Landing::Place)
     }
@@ -125,7 +116,6 @@ impl ChatView {
 
     fn jump_walking(&self, event_id: &str, landing: Landing) -> bool {
         if self.scroll_to_event(event_id, landing.expands_leader()) {
-            // A walk to an older target doesn't move the timeline away from it.
             self.stop_walk();
             self.landed_at(event_id);
             return true;
@@ -148,8 +138,8 @@ impl ChatView {
         false
     }
 
-    // Loads one older page per miss and gives up after `remaining`. It ends with its timeline,
-    // an open newer than `stamp` or a new target. A repeat target keeps the larger budget.
+    // Gives up after `remaining` pages, or with its timeline, a newer open than `stamp` or a new
+    // target. A repeat target keeps the larger budget.
     fn walk_back_to_event(&self, event_id: String, remaining: u8, landing: Landing, stamp: u64) {
         let replaced = {
             let mut walking = self.imp().scroll.event_walk.borrow_mut();
@@ -164,8 +154,6 @@ impl ChatView {
             }
             walking.take()
         };
-        // A date names no message. The trip to the message the old walk looked for ends
-        // where the timeline goes, and Back hides at the bottom.
         if let Some(old) = replaced.filter(|old| replaces_trip(&old.landing, &landing)) {
             self.settle_trip_to(&old.event_id);
         }
@@ -197,7 +185,6 @@ impl ChatView {
         }
     }
 
-    // A saved place (`Landing::Place`) stays silent when the target is missing or hidden.
     fn handle_step(&self, step: Step, event_id: &str, landing: &Landing) -> bool {
         match step {
             Step::Land => {
@@ -229,8 +216,7 @@ impl ChatView {
     }
 
     fn walk_back_step(&self, serial: u64) {
-        // A new timeline clears the old walk (`drop_log`), so this step does nothing. A walk to
-        // a newer target, or a new walk to the same one, has its own serial.
+        // A new timeline clears the old walk, and a newer walk has its own serial.
         let Some(walk) = self.walk_of(serial) else {
             return;
         };
@@ -302,8 +288,7 @@ impl ChatView {
         true
     }
 
-    /// Scrolls to the collapsed leader of the hidden row `event_id`, else the next visible row.
-    /// With `before` (saved positions), the nearest visible row before it, else after.
+    /// `before` is for saved positions: nearest visible row before the hidden one, else after.
     pub(super) fn scroll_near_hidden(&self, event_id: &str, before: bool) -> bool {
         let (Some(log), Some(list)) = (self.imp().log.get(), self.imp().timeline_list.model())
         else {
@@ -345,8 +330,7 @@ impl ChatView {
     }
 }
 
-// Index into `shown` (store indices of visible rows) where a jump to the hidden row `at` stops.
-// `leader` hides it. With `before`, stops on the nearest row before `at`, else after it.
+// `shown` holds store indices of visible rows.
 fn landing_in(shown: &[usize], at: usize, leader: Option<usize>, before: bool) -> Option<usize> {
     let after = |from: usize| shown.iter().position(|&index| index >= from);
     if before {
@@ -363,12 +347,9 @@ enum Step {
     Land,
     Walk,
     Hidden(ItemKind),
-    // Timeline reached its first row without the target, so no older page has it.
     Missing,
 }
 
-// `shown`: the target is on screen now. `hidden`: it's loaded with a kind the timeline doesn't
-// show. `reached_start`: the timeline has its first row.
 fn step_for(shown: bool, hidden: Option<ItemKind>, reached_start: bool) -> Step {
     match (shown, hidden, reached_start) {
         (true, _, _) => Step::Land,
@@ -380,11 +361,11 @@ fn step_for(shown: bool, hidden: Option<ItemKind>, reached_start: bool) -> Step 
 
 fn kind_hidden_notice(kind: ItemKind) -> String {
     if kind == ItemKind::Technical {
-        gettextrs::gettext(
+        gettext(
             "This room hides that type of event. Show it under Look and Reading in Room Settings.",
         )
     } else {
-        gettextrs::gettext("That event isn't shown in this conversation.")
+        gettext("That event isn't shown in this conversation.")
     }
 }
 
@@ -396,36 +377,33 @@ enum Landing {
 }
 
 impl Landing {
-    // A date names no event and a saved place keeps its collapse. Only `Message` expands.
     fn expands_leader(&self) -> bool {
         matches!(self, Self::Message)
     }
 
     fn too_old(&self) -> String {
         match self {
-            Self::Date(_) => gettextrs::gettext(
+            Self::Date(_) => gettext(
                 "Messages from that date aren't loaded yet. Scroll up to load older history.",
             ),
-            Self::Message | Self::Place => gettextrs::gettext(
-                "Breve couldn't reach that message. Scroll up to get older messages.",
-            ),
+            Self::Message | Self::Place => {
+                gettext("Breve couldn't reach that message. Scroll up to get older messages.")
+            }
         }
     }
 
     fn not_found(&self) -> String {
         match self {
-            Self::Date(_) => gettextrs::gettext("Breve couldn't find a message for that date."),
+            Self::Date(_) => gettext("Breve couldn't find a message for that date."),
             Self::Message | Self::Place => {
-                gettextrs::gettext("Breve couldn't find that message in this conversation.")
+                gettext("Breve couldn't find that message in this conversation.")
             }
         }
     }
 
     fn not_shown_notice(&self, kind: ItemKind) -> String {
         match self {
-            Self::Date(shown) => {
-                gettextrs::gettext("No messages on or after {date}").replace("{date}", shown)
-            }
+            Self::Date(shown) => gettext("No messages on or after {date}").replace("{date}", shown),
             Self::Message | Self::Place => kind_hidden_notice(kind),
         }
     }
@@ -452,7 +430,6 @@ pub(crate) struct Walk {
     remaining: u8,
 }
 
-// A date walk ends the trip of the message walk it replaces.
 fn replaces_trip(old: &Landing, new: &Landing) -> bool {
     matches!(old, Landing::Message) && matches!(new, Landing::Date(_))
 }

@@ -19,11 +19,18 @@ impl Roster {
             .collect()
     }
 
-    /// Excludes invites and spaces.
     pub(crate) fn joined_rooms_among(&self, ids: &HashSet<String>) -> usize {
         crate::support::list_model::items::<RoomObject>(&self.store)
             .filter(|room| !room.is_invite() && !room.is_space() && ids.contains(&room.room_id()))
             .count()
+    }
+
+    /// Any space admin can list a direct message, so it isn't counted as a room of the space.
+    pub(crate) fn rooms_listed(&self, ids: &HashSet<String>) -> usize {
+        let direct = crate::support::list_model::items::<RoomObject>(&self.store)
+            .filter(|room| room.is_direct() && ids.contains(&room.room_id()))
+            .count();
+        ids.len() - direct
     }
 }
 
@@ -71,6 +78,25 @@ mod tests {
             0
         );
         assert_eq!(roster.joined_rooms_among(&HashSet::new()), 0);
+    }
+
+    #[test]
+    fn listed_rooms_skip_direct_messages() {
+        skip_without_gtk!();
+        let roster = roster_of(&[
+            ("!group:example.org", false, false),
+            ("!direct:example.org", false, false),
+        ]);
+        let direct = set(&["!direct:example.org"]);
+        for room in roster.objects_among(&direct).values() {
+            room.set_is_direct(true);
+        }
+        let listed = set(&[
+            "!group:example.org",
+            "!direct:example.org",
+            "!not-here:example.org",
+        ]);
+        assert_eq!(roster.rooms_listed(&listed), 2, "one isn't joined");
     }
 
     #[test]

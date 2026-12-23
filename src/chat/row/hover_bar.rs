@@ -1,6 +1,3 @@
-//! Hover bar over the top edge of its message, left of the seen-by column. It covers no image, text
-//! or avatar. At the top of the view it moves into its row, as the view clips above.
-
 use adw::subclass::prelude::*;
 use gtk::gdk;
 use gtk::prelude::*;
@@ -12,8 +9,7 @@ use crate::support::widgets::SetClass;
 const OVERLAP: i32 = 6;
 const GAP: i32 = 4;
 
-/// Top of the bar. It sits over the message top edge, or inside the row when that edge is above the
-/// view. `row_in_view` is the row's top in view coordinates.
+/// `row_in_view` is the row's top in view coordinates.
 pub(crate) fn bar_y(message_top: i32, bar_height: i32, row_in_view: i32) -> i32 {
     let above = message_top - bar_height + OVERLAP;
     if row_in_view + above < 0 {
@@ -49,7 +45,6 @@ impl super::imp::ChatRow {
 }
 
 impl ChatRow {
-    /// `widget` is the row or its list item. Removes the controller from the previous widget.
     pub(super) fn watch_focus_on(&self, widget: &gtk::Widget) {
         let old = self.imp().focus_watch.take();
         if let Some(old) = old {
@@ -68,21 +63,17 @@ impl ChatRow {
         self.imp().focus_watch.replace(Some(focus));
     }
 
-    /// `.focused` reveals the time of a continuation, like hover.
     pub(super) fn set_focused(&self, focused: bool) {
         self.imp().focused.set(focused);
         self.set_class("focused", focused);
         self.update_actions();
     }
 
-    /// The bar stays in the tree; `.revealed` drives the CSS fade, and `can-target` stops a hidden
-    /// bar from taking clicks. A shown bar follows scrolling.
     pub(crate) fn update_actions(&self) {
         let imp = self.imp();
         let open = self
             .built_action_bar()
             .is_some_and(|bar| bar.react.is_active() || bar.menu.is_active());
-        // A technical row's menu opens by right-click or the menu key only.
         let shown = self.offers().any()
             && !self.is_technical()
             && actions_visible(imp.hovered.get() || imp.focused.get(), open);
@@ -120,8 +111,7 @@ impl ChatRow {
         )
     }
 
-    // Repositions the bar on each scroll while shown. A scroll doesn't lay out the row, and the
-    // top of the view can reach the bar.
+    // A scroll doesn't lay out the row, yet the top of the view can reach the bar.
     fn follow_scroll(&self) {
         if self.imp().bar_scroll_watch.borrow().is_some() {
             return;

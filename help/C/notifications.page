@@ -30,13 +30,14 @@
 
     <p>Below the main switches, individual toggles control invites, calls,
     edits, and messages from bots (turning off <gui>Invites</gui> or
-    <gui>Calls</gui> also hides those notices in Breve). <gui>Server rules</gui>
+    <gui>Calls</gui> also hides those notices in Breve). With <gui>Show
+    advanced options</gui> on in Settings, Advanced, <gui>Server rules</gui>
     exposes every push rule stored on your homeserver.</p>
   </section>
 
   <section id="buttons">
     <title>Notification buttons</title>
-    <p>Message notifications offer two quick actions:</p>
+    <p>Message notifications have two buttons:</p>
 
     <terms>
       <item>
@@ -51,7 +52,7 @@
     </terms>
 
     <p>Desktops with inline notification replies, such as KDE Plasma, let you
-    type and send a reply straight from the notification banner (sending an
+    type and send a reply from the notification banner (sending an
     empty reply opens the conversation). Clicking the notification body opens
     the conversation or invite.</p>
   </section>
@@ -59,7 +60,7 @@
   <section id="keywords">
     <title>Notification keywords</title>
     <p>Add words under <gui>Notification keywords</gui> in Settings to get
-    notified whenever they appear, just like a mention. For room-specific
+    notified whenever they appear, like a mention. For room-specific
     keywords, use <gui>Keywords in this room</gui> on the room's
     <gui>Notifications</gui> page (<gui>Mute</gui> silences them too).</p>
   </section>

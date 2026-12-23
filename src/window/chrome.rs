@@ -1,6 +1,3 @@
-//! The bars of the main window: a split header while a conversation is docked beside the full buddy
-//! list, and the window bar in every other layout.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
@@ -9,15 +6,10 @@ use crate::domain::layout::Collapse;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Chrome {
     pub(crate) session_bar: bool,
-    /// The identity header is the top of the sidebar and holds the main menu and the window
-    /// buttons of its side.
     pub(crate) header_is_bar: bool,
     pub(crate) pane_buttons: bool,
 }
 
-// The bars for a layout. The split header needs the full buddy list (so the identity header is on
-// screen) and a docked conversation. `strip_in_corner` is true where the icon strip would push the
-// window buttons out of the corner.
 fn chrome_for(docked: bool, collapse: Collapse, strip_in_corner: bool) -> Chrome {
     let split = docked && collapse == Collapse::List && !strip_in_corner;
     Chrome {
@@ -64,8 +56,6 @@ impl super::MatrixClientWindow {
         }
     }
 
-    // The header packs from the edge inward: the button for a hidden list, the menu, the chip. The
-    // menu stays out while the buddy list's header has it.
     pub(super) fn pack_session_header(&self, roster_at_end: bool) {
         let imp = self.imp();
         let header = imp.session_header.get();
@@ -92,8 +82,7 @@ impl super::MatrixClientWindow {
         }
     }
 
-    /// F10 opens the main menu of the visible page. GTK uses one primary menu per window and the
-    /// other pages give theirs up.
+    /// GTK uses one primary menu per window, so other pages give theirs up.
     pub(super) fn sync_primary_menu(&self) {
         let imp = self.imp();
         let menus = [

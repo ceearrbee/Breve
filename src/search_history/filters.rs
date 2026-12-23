@@ -1,5 +1,4 @@
-//! Filters at the left of Search and History: dates, one user, kinds, and Go to Date.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -15,7 +14,6 @@ pub(super) struct Panel {
     pub(super) from: DateButton,
     pub(super) to: DateButton,
     pub(super) user_field: Rc<super::sender_filter::UserField>,
-    /// Keeps only the picked user's room events, such as each join and leave.
     pub(super) only_room_events: gtk::Button,
     kinds: [gtk::CheckButton; 5],
     pub(super) goto_date: DateButton,
@@ -43,8 +41,8 @@ impl Panel {
         let (chips, from, to) = date_section(&column);
         let user_field = super::sender_filter::UserField::new();
         let only_room_events = gtk::Button::builder()
-            .label(gettextrs::gettext("Show Only Room Events"))
-            .tooltip_text(gettextrs::gettext(
+            .label(gettext("Show Only Room Events"))
+            .tooltip_text(gettext(
                 "Find when this person joined, left, or was removed or banned",
             ))
             .visible(false)
@@ -54,20 +52,20 @@ impl Panel {
         let user_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
         user_box.append(&user_field.root);
         user_box.append(&only_room_events);
-        column.append(&section(&gettextrs::gettext("Sender"), &user_box));
+        column.append(&section(&gettext("Sender"), &user_box));
         let kinds = [
-            gettextrs::gettext("Messages"),
-            gettextrs::gettext("Pictures and videos"),
-            gettextrs::gettext("Files"),
-            gettextrs::gettext("Links"),
-            gettextrs::gettext("Room events"),
+            gettext("Messages"),
+            gettext("Pictures and videos"),
+            gettext("Files"),
+            gettext("Links"),
+            gettext("Room events"),
         ]
         .map(|label| gtk::CheckButton::with_label(&label));
         let checks = gtk::Box::new(gtk::Orientation::Vertical, 2);
         for check in &kinds {
             checks.append(check);
         }
-        column.append(&section(&gettextrs::gettext("Kind"), &checks));
+        column.append(&section(&gettext("Kind"), &checks));
         let (goto_date, goto_time, goto) = goto_section(&column);
         let root = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -109,7 +107,6 @@ impl Panel {
         });
     }
 
-    /// Initial state: any time, anyone, every message.
     pub(super) fn reset(&self) {
         self.chips.set_active_name(Some("any"));
         self.from.set_day(None);
@@ -121,7 +118,6 @@ impl Panel {
         }
     }
 
-    /// `None` if a custom date is set.
     pub(super) fn chip(&self) -> Option<Chip> {
         let name = self.chips.active_name()?;
         CHIPS
@@ -130,7 +126,6 @@ impl Panel {
             .map(|(chip, _)| *chip)
     }
 
-    /// The dates are in local time.
     pub(super) fn filters(&self) -> Filters {
         let now = glib::DateTime::now_local().ok();
         let (from_ms, until_ms) = match (self.chip(), &now) {
@@ -156,7 +151,6 @@ impl Panel {
         self.chip().is_none() && (self.from.day().is_some() || self.to.day().is_some())
     }
 
-    /// `None` is anyone.
     pub(super) fn picked_user_id(&self) -> Option<String> {
         self.user_field.picked_user_id()
     }
@@ -165,7 +159,6 @@ impl Panel {
         self.user_field.picked_user_name()
     }
 
-    /// Each is a user ID and a name.
     pub(super) fn set_users(&self, users: &[(String, String)]) {
         self.user_field.set_users(users);
     }
@@ -226,39 +219,26 @@ fn date_section(column: &gtk::Box) -> (adw::ToggleGroup, DateButton, DateButton)
     let chips = adw::ToggleGroup::new();
     for (chip, name) in CHIPS {
         let label = match chip {
-            Chip::Today => gettextrs::gettext("Today"),
-            Chip::Week => gettextrs::gettext("7 days"),
-            Chip::Month => gettextrs::gettext("30 days"),
-            Chip::AnyTime => gettextrs::gettext("Any time"),
+            Chip::Today => gettext("Today"),
+            Chip::Week => gettext("7 days"),
+            Chip::Month => gettext("30 days"),
+            Chip::AnyTime => gettext("Any time"),
         };
         chips.add(adw::Toggle::builder().name(name).label(label).build());
     }
     // `adw::ToggleGroup` is a widget, but its binding doesn't declare `Accessible`.
     chips
         .upcast_ref::<gtk::Widget>()
-        .update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Date",
-        ))]);
-    let from = DateButton::new(
-        &gettextrs::gettext("From"),
-        &gettextrs::gettext("Any day"),
-        true,
-    );
-    let to = DateButton::new(
-        &gettextrs::gettext("To"),
-        &gettextrs::gettext("Any day"),
-        true,
-    );
+        .update_property(&[gtk::accessible::Property::Label(&gettext("Date"))]);
+    let from = DateButton::new(&gettext("From"), &gettext("Any day"), true);
+    let to = DateButton::new(&gettext("To"), &gettext("Any day"), true);
     let grid = gtk::Grid::builder()
         .row_spacing(6)
         .column_spacing(8)
         .build();
-    for (row, (label, date)) in [
-        (gettextrs::gettext("From"), &from),
-        (gettextrs::gettext("To"), &to),
-    ]
-    .into_iter()
-    .enumerate()
+    for (row, (label, date)) in [(gettext("From"), &from), (gettext("To"), &to)]
+        .into_iter()
+        .enumerate()
     {
         let row = i32::try_from(row).unwrap_or(0);
         grid.attach(
@@ -273,16 +253,12 @@ fn date_section(column: &gtk::Box) -> (adw::ToggleGroup, DateButton, DateButton)
     let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
     body.append(&chips);
     body.append(&grid);
-    column.append(&section(&gettextrs::gettext("Date"), &body));
+    column.append(&section(&gettext("Date"), &body));
     (chips, from, to)
 }
 
 fn goto_section(column: &gtk::Box) -> (DateButton, gtk::Entry, gtk::Button) {
-    let date = DateButton::new(
-        &gettextrs::gettext("Date"),
-        &gettextrs::gettext("Today"),
-        false,
-    );
+    let date = DateButton::new(&gettext("Date"), &gettext("Today"), false);
     if let Ok(now) = glib::DateTime::now_local() {
         date.set_day(Some(Day::of(&now)));
     }
@@ -292,19 +268,16 @@ fn goto_section(column: &gtk::Box) -> (DateButton, gtk::Entry, gtk::Button) {
         .width_chars(5)
         .input_purpose(gtk::InputPurpose::Digits)
         .build();
-    crate::support::widgets::name_control(&time, &gettextrs::gettext("Time"));
-    time.set_tooltip_text(Some(&gettextrs::gettext("Time (HH:MM)")));
+    crate::support::widgets::name_control(&time, &gettext("Time"));
+    time.set_tooltip_text(Some(&gettext("Time (HH:MM)")));
     let fields = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     fields.append(&date.button);
     fields.append(&time);
-    let go = gtk::Button::with_label(&gettextrs::gettext("Go to Date"));
+    let go = gtk::Button::with_label(&gettext("Go to Date"));
     let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
     body.append(&fields);
     body.append(&go);
-    let section = section(
-        &gettextrs::gettext("Jump to a date in the conversation"),
-        &body,
-    );
+    let section = section(&gettext("Jump to a date in the conversation"), &body);
     column.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     column.append(&section);
     (date, time, go)

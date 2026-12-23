@@ -1,10 +1,7 @@
-//! Enables the `row.*` actions a bound row offers: delete, moderation bot, mute, pin.
-
 use super::*;
 use crate::chat::helpers::{can_bot_ban, can_delete_message, mute_offer, pin_offer};
 
 impl ChatRow {
-    /// Offered for a message the user can redact, and a moderator also gets it on others' messages.
     pub(super) fn refresh_delete_action(&self, item: &TimelineItemObject) {
         let delete = can_delete_message(
             item.kind(),
@@ -18,7 +15,7 @@ impl ChatRow {
         }
         if item.kind() == crate::models::ItemKind::Technical {
             self.set_offers(super::Offers::technical(
-                crate::settings::SHOW_MESSAGE_SOURCE.get(),
+                crate::settings::SHOW_MESSAGE_SOURCE.get() && crate::support::advanced::shown(),
                 item.tech_group_count(),
                 item.tech_expanded(),
             ));
@@ -27,9 +24,6 @@ impl ChatRow {
         self.set_offers(super::Offers::of(item.kind(), item.can_edit(), delete));
     }
 
-    /// Enables the Moderation Bot submenu for other users' messages. It needs ban power and a bot
-    /// that accepts the command. The switch can change while the row shows, so each menu open
-    /// rechecks.
     pub(in crate::chat) fn refresh_bot_ban_action(&self, item: &TimelineItemObject) {
         use crate::moderation::bot::{list, offers, BotAction};
         let imp = self.imp();
@@ -62,7 +56,6 @@ impl ChatRow {
         self.set_row_action("unmute-sender", unmute);
     }
 
-    /// The pin list is room state read from this device.
     pub(in crate::chat) fn refresh_pin_action(&self, item: &TimelineItemObject) {
         let event_id = item.event_id();
         let can_pin = self.imp().power.can_pin();
@@ -77,7 +70,7 @@ impl ChatRow {
         self.set_row_action("unpin", unpin);
     }
 
-    /// A menu hides items whose action is off. `action_set_enabled` skips the inserted `row` group.
+    /// `action_set_enabled` skips the inserted `row` group.
     pub(in crate::chat) fn set_row_action(&self, name: &str, enabled: bool) {
         if let Some(action) = self
             .imp()

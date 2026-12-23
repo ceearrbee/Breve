@@ -1,4 +1,4 @@
-//! Composer completion: member and room caches, and the popover for `/command`, `@user`, `#room`.
+use gettextrs::gettext;
 
 use super::*;
 use crate::support::widgets::SetClass;
@@ -8,20 +8,17 @@ pub(super) fn move_completion(selected: usize, len: usize, delta: i32) -> usize 
         return 0;
     }
     let len_i64 = i64::try_from(len).unwrap_or(i64::MAX);
-    // Clamp a stale index to the last row, and Up from it then moves next to the end.
     let from = i64::try_from(selected).unwrap_or(0).min(len_i64 - 1);
     usize::try_from((from + i64::from(delta)).rem_euclid(len_i64)).unwrap_or(0)
 }
 
-/// Age in ms after which `@` reloads members, and a large room still costs a store read per load.
 pub(super) const MEMBER_SNAPSHOT_MS: i64 = 30_000;
 
 pub(super) const ROOM_SNAPSHOT_MS: i64 = 10_000;
 
-// About eight rows. GTK 4.20 pops down a list whose minimum height doesn't fit on screen.
+// GTK 4.20 pops down a list whose minimum height doesn't fit on screen.
 const LIST_MAX_HEIGHT: i32 = 320;
 
-/// Stale when it never arrived or is older than `window_ms`, but a read in progress isn't.
 pub(super) fn snapshot_is_stale(
     loaded_at_ms: i64,
     now_ms: i64,
@@ -39,7 +36,6 @@ pub(super) fn candidate_matches(name: &str, id: &str, query: &str) -> bool {
     crate::support::casefold::any_contains([name, id], query)
 }
 
-/// Offered while casefolded `typed` prefixes `room`, outside direct rooms, if the user may notify.
 pub(super) fn room_mention_offered(typed: &str, can_notify: bool, direct: bool) -> bool {
     can_notify && !direct && "room".starts_with(typed)
 }
@@ -53,8 +49,6 @@ fn now_ms() -> i64 {
 }
 
 impl super::ChatView {
-    /// Caches members for `@`. It loads on the first `@` and reloads when stale
-    /// ([`snapshot_is_stale`]).
     pub(super) fn load_members(&self, sdk_room: Room) {
         self.imp().composer.complete.members_loading.set(true);
         let stamp = self.imp().compose_generation.current();
@@ -147,7 +141,6 @@ impl super::ChatView {
         self.load_rooms(sdk_room.client());
     }
 
-    // Created on first use so headless tests never build it.
     fn mention_popover(&self) -> gtk::Popover {
         self.imp()
             .composer
@@ -175,7 +168,7 @@ impl super::ChatView {
         }
     }
 
-    // Members, then `@room` if allowed. It goes last to keep Tab on a partial name from notifying everyone.
+    // `@room` goes last, so Tab on a partial name doesn't notify everyone.
     fn user_candidates(&self, query: &str) -> Vec<(String, TopCompletion)> {
         let imp = self.imp();
         self.refresh_members_if_stale();
@@ -202,10 +195,7 @@ impl super::ChatView {
         );
         if room_mention_offered(query, imp.composer.complete.can_notify_room.get(), direct) {
             found.push((
-                format!(
-                    "@room  -  {}",
-                    gettextrs::gettext("Notify everyone in the room")
-                ),
+                format!("@room  -  {}", gettext("Notify everyone in the room")),
                 TopCompletion::RoomMention,
             ));
         }
@@ -216,7 +206,6 @@ impl super::ChatView {
         let imp = self.imp();
         let buffer = imp.message_entry.buffer();
         let caret = buffer.iter_at_offset(buffer.cursor_position());
-        // Most keys type a plain word, so skip copying the whole text.
         if !super::may_complete(buffer.start_iter().char(), word_before(&caret)) {
             self.hide_mention_popover();
             return false;
@@ -231,11 +220,13 @@ impl super::ChatView {
             CompletionKind::Command => COMMANDS
                 .iter()
                 .filter(|c: &&CommandSpec| {
-                    c.name.starts_with(&query) || c.aliases.iter().any(|a| a.starts_with(&query))
+                    c.is_listed()
+                        && (c.name.starts_with(&query)
+                            || c.aliases.iter().any(|a| a.starts_with(&query)))
                 })
                 .map(|c| {
                     (
-                        format!("{}  -  {}", c.usage, gettextrs::gettext(c.help)),
+                        format!("{}  -  {}", c.usage, gettext(c.help)),
                         TopCompletion::Command(c.name.to_owned()),
                     )
                 })
@@ -294,8 +285,6 @@ impl super::ChatView {
             .build();
         self.mention_popover().set_child(Some(&scroller));
         self.mark_completion_selection();
-        // The list opens with no focus change, and a screen reader hears its first row. A
-        // list that was already open stays quiet on each key.
         if !was_open {
             self.announce_completion();
         }
@@ -313,7 +302,7 @@ impl super::ChatView {
         let count = self.imp().composer.complete.completions.borrow().len();
         let place = self.imp().composer.complete.completion_selected.get() + 1;
         // Fill the numbers first, as a remote name can contain `{n}`.
-        let line = gettextrs::gettext("{row}. {place} of {n}.")
+        let line = gettext("{row}. {place} of {n}.")
             .replace("{place}", &place.to_string())
             .replace("{n}", &count.to_string())
             .replace("{row}", crate::support::chars::prefix(&words, 160));
@@ -360,9 +349,8 @@ impl super::ChatView {
         row.upcast()
     }
 
-    // Fetches and caches one user's avatar for the completion list, which rebuilds per keystroke.
-    // [`crate::models::sender_avatar`] merges repeat fetches, and missing and deferred avatars
-    // cache as `None`. The avatar holds no reference to its parent and keeps no popover alive.
+    // `sender_avatar` merges repeat fetches. Missing and deferred avatars cache as `None`. The
+    // avatar must hold no reference that keeps the popover alive.
     fn fetch_completion_avatar(&self, avatar: &adw::Avatar, user_id: &str) {
         let Some(sdk_room) = self.imp().room.borrow().as_ref().and_then(RoomObject::room) else {
             return;
@@ -384,8 +372,6 @@ impl super::ChatView {
                 return;
             };
             let mut avatars = view.imp().composer.complete.member_avatars.borrow_mut();
-            // Capped for a large room. The bytes stay in the media store, so a removed avatar
-            // costs a decode and no request.
             if avatars.len() >= COMPLETION_AVATAR_CAP {
                 avatars.clear();
             }
@@ -433,7 +419,6 @@ impl super::ChatView {
         true
     }
 
-    // Popover > ScrolledWindow > Viewport > Box of rows.
     fn completion_viewport(&self) -> Option<gtk::Viewport> {
         self.imp()
             .composer
@@ -470,7 +455,7 @@ impl super::ChatView {
     }
 
     pub(super) fn accept_tab_completion(&self) -> bool {
-        // Release the borrow before `accept_completion`, as its buffer change re-enters
+        // Release the borrow before `accept_completion`: its buffer change re-enters
         // `update_mention_popover`, which borrows `completions` mutably.
         let imp = self.imp();
         let selected = {
@@ -549,7 +534,7 @@ impl super::ChatView {
                 .into_iter()
                 .map(|emoticon| {
                     (
-                        gettextrs::gettext("{body}  :{code}:  (a picture)")
+                        gettext("{body}  :{code}:  (a picture)")
                             .replace("{body}", &emoticon.body)
                             .replace("{code}", &emoticon.shortcode),
                         TopCompletion::Emoticon(emoticon.shortcode.clone()),
@@ -637,7 +622,6 @@ impl super::ChatView {
     }
 }
 
-// First character of the word that ends at `caret`, if a word does.
 fn word_before(caret: &gtk::TextIter) -> Option<char> {
     let mut iter = *caret;
     while iter.backward_char() {

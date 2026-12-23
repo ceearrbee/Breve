@@ -1,18 +1,13 @@
-//! Upload progress of a media echo, from the send queue (`enable_upload_progress`). The unit is
-//! per mille, which keeps floats out of `GObject` properties.
-
+use gettextrs::gettext;
 use matrix_sdk::send_queue::AbstractProgress;
 use matrix_sdk_ui::timeline::EventSendState;
 
-/// Value for an echo with no upload progress: a text message, or a media echo that is waiting for
-/// its first update.
 pub(crate) const NO_UPLOAD: i32 = -1;
 
 const FULL: i32 = 1000;
 const WIDE_FULL: u128 = 1000;
 
-/// A total of 0 means the size isn't known yet. The bar starts empty. The value
-/// rounds down. 100% means done.
+/// A total of 0 means the size isn't known yet.
 pub(crate) fn permille(progress: &AbstractProgress) -> i32 {
     if progress.total == 0 {
         return 0;
@@ -31,7 +26,6 @@ pub(crate) fn upload_permille(state: Option<&EventSendState>) -> i32 {
     }
 }
 
-/// A full bar means the upload is done and the row is waiting for the event.
 pub(crate) fn is_uploading(permille: i32) -> bool {
     (0..FULL).contains(&permille)
 }
@@ -48,10 +42,9 @@ pub(crate) fn percent(permille: i32) -> i32 {
     permille.clamp(0, FULL) / 10
 }
 
-/// The text beside the bar, such as "Sending 42%".
 pub(crate) fn upload_label(permille: i32) -> String {
-    // Keep the percent sign out of the string. A lone `%` fails the xgettext format check.
-    gettextrs::gettext("Sending {percent}").replace("{percent}", &format!("{}%", percent(permille)))
+    // A lone `%` in the translatable string fails the xgettext format check.
+    gettext("Sending {percent}").replace("{percent}", &format!("{}%", percent(permille)))
 }
 
 #[cfg(test)]

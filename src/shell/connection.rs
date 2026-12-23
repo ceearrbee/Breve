@@ -1,6 +1,3 @@
-//! Connection chip in each window's header bar for offline, lost or failed-to-start sync, with a
-//! Try Now button (`app.reconnect`). The state is application-wide.
-
 use std::cell::{Cell, RefCell};
 
 use adw::prelude::*;
@@ -22,22 +19,19 @@ thread_local! {
     static CHIPS: RefCell<Vec<glib::WeakRef<gtk::Box>>> = const { RefCell::new(Vec::new()) };
 }
 
-// Only the start of a failure is announced and a flapping network doesn't talk over the user.
+// Only the start of a failure is announced, so a flapping network doesn't talk over the user.
 fn announces(before: &Shown, after: &Shown) -> bool {
     before.is_none() && after.is_some()
 }
 
-/// `None` until sync reports. Follows each report immediately, without the chip's grace period.
 pub(crate) fn current() -> Option<Connection> {
     CONNECTION.with(Cell::get)
 }
 
-/// Controls that need the homeserver follow it through [`crate::application::Signal::Connection`].
 pub(crate) fn record(connection: Connection) {
     set(Some(connection));
 }
 
-/// Clears the state when a new sync starts, before it has reported.
 pub(crate) fn forget() {
     set(None);
 }
@@ -48,7 +42,6 @@ fn set(connection: Option<Connection>) {
     }
 }
 
-/// Starts from the current state.
 pub(crate) fn chip() -> gtk::Box {
     let chip = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     chip.add_css_class("connection-chip");
@@ -71,7 +64,6 @@ pub(crate) fn chip() -> gtk::Box {
     chip
 }
 
-/// `None` hides every chip.
 pub(crate) fn show(copy: Shown) {
     let before = STATE.with(|state| state.replace(copy.clone()));
     let chips: Vec<gtk::Box> = CHIPS.with(|chips| {
@@ -90,8 +82,7 @@ pub(crate) fn show(copy: Shown) {
     let Some(status) = copy else {
         return;
     };
-    // Announce once, from a chip that is on screen. A hidden window stays silent and shows the
-    // chip when it next appears.
+    // Announce once, from a chip that is on screen.
     if let Some(speaker) = chips.iter().find(|chip| chip.is_mapped()) {
         crate::support::announce::announce(
             speaker.upcast_ref::<gtk::Widget>(),
@@ -164,10 +155,7 @@ mod tests {
     #[test]
     fn connection_change_reaches_listener() {
         skip_without_gtk!();
-        let app = crate::application::MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gtk::gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         app.set_default();
         let owner = gtk::Label::new(None);
         let heard = std::rc::Rc::new(Cell::new(0));

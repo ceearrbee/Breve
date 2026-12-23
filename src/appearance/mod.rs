@@ -1,6 +1,3 @@
-//! Skin, accent, font, text zoom and density settings. Each owns a `CssProvider` at its own
-//! priority (see `providers`) and reloads alone. `zoom` drives `gtk-xft-dpi` and has no CSS.
-
 mod accent;
 mod background;
 #[cfg(test)]
@@ -59,7 +56,6 @@ fn markup_look() -> crate::models::Look {
 
 pub(crate) fn apply() {
     crate::models::set_look_source(markup_look);
-    // The reload runs first and installs the skin, density and dark sheets.
     reload_sheets();
     apply_accent(&crate::settings::ACCENT.get());
     apply_text_scale(crate::settings::TEXT_SCALE.get());
@@ -72,23 +68,21 @@ pub(crate) fn apply() {
     apply_room_backgrounds();
 }
 
-/// Reapplies everything after many settings changed at once, such as an import or a sync.
 pub(crate) fn apply_all_live() {
-    crate::application::apply_color_scheme(crate::settings::color_scheme());
+    crate::application::apply_color_scheme(crate::settings::COLOR_SCHEME.get());
     apply();
     apply_room_looks();
 }
 
-// Reloads the skin, density and dark sheets, which change with high contrast.
+// These sheets change with high contrast.
 fn reload_sheets() {
-    // A themed key with no user value reads its default from the metrics again.
+    // Forget first: a themed key with no user value reads its default from the metrics again.
     crate::settings::forget_themed_values();
     apply_skin(&crate::settings::skin());
     apply_density(crate::settings::ui_density());
 }
 
-/// Every bundled skin under its class, then the colors. A room's look change only swaps its class.
-/// Skins and colors share one provider. Source order breaks ties, which makes the colors win.
+/// Skins and colors share one provider, and source order breaks ties, so the colors must come last.
 pub(crate) fn apply_room_looks() {
     let css = format!(
         "{}{}",
@@ -105,7 +99,6 @@ fn apply_high_contrast(high_contrast: bool) {
 pub(crate) fn watch_high_contrast() {
     adw::StyleManager::default().connect_high_contrast_notify(|manager| {
         apply_high_contrast(manager.is_high_contrast());
-        // A glass skin leaves the per-room sheet under high contrast too.
         apply_room_looks();
         reload_sheets();
         crate::application::emit(crate::application::Signal::Look);
@@ -136,12 +129,8 @@ fn look_skin(stored: &str) -> String {
     }
 }
 
-// Skin of low-performance mode: no image, no glass, no shadow.
 const LOW_PERFORMANCE_SKIN: &str = PLAIN_SKIN;
 
-/// Loads the chrome part of the application skin. [`PLAIN_SKIN`] or an unknown name emits nothing.
-/// The conversation part goes through [`apply_room_looks`]. The dark sheet and avatar reload too.
-/// Low-performance mode loads [`PLAIN_SKIN`] instead of `name`.
 pub(crate) fn apply_skin(name: &str) {
     let name = &look_skin(name);
     let manager = adw::StyleManager::default();
@@ -158,10 +147,8 @@ pub(crate) fn apply_skin(name: &str) {
     apply_accent(&crate::settings::ACCENT.get());
 }
 
-/// `"auto"` emits nothing and the system accent shows. A named hue or a `#hex` redefines the three
-/// `accent_*` tokens. The GNOME skin always takes the desktop accent.
+/// The GNOME skin always takes the desktop accent.
 pub(crate) fn apply_accent(spec: &str) {
-    // Reads the stored skin even in low-performance mode. An accent costs nothing.
     let skin = crate::settings::skin();
     install(
         Layer::Accent,
@@ -177,9 +164,8 @@ fn effective_accent<'a>(skin: &str, spec: &'a str) -> &'a str {
     }
 }
 
-/// Loads the font sheet. `system` with no emoji font emits nothing. The desktop family from
-/// `GtkSettings` comes first to keep the user's font. The emoji font follows the text fonts
-/// (Pango reads the list per character). A skin font applies until the user selects one.
+/// The desktop family from `GtkSettings` comes first to keep the user's font. The emoji font
+/// follows the text fonts, as Pango reads the list per character.
 pub(crate) fn apply_font(family: &str, emoji: &str) {
     let family = sheets::effective_font(&app_skin(), family, crate::settings::font_family_chosen());
     install(
@@ -195,15 +181,13 @@ pub(crate) fn system_font_family() -> String {
         .unwrap_or_default()
 }
 
-// Needs `user_enabled`, the desktop's animation and reduced-motion settings, and low-performance
-// mode off.
 fn motion_allowed_with(user_enabled: bool) -> bool {
     let desktop_allows = gtk::Settings::default()
         .is_none_or(|settings| settings.is_gtk_enable_animations() && !reduced_motion(&settings));
     user_enabled && desktop_allows && !crate::support::performance::active()
 }
 
-// GTK 4.22 and later. The crate builds against an older GTK, so the property is read by name.
+// The property exists from GTK 4.22. The crate builds against an older GTK, so it is read by name.
 const REDUCED_MOTION: &str = "gtk-interface-reduced-motion";
 
 fn reduced_motion(settings: &gtk::Settings) -> bool {
@@ -213,7 +197,6 @@ fn reduced_motion(settings: &gtk::Settings) -> bool {
     })
 }
 
-/// Whether motion runs now. Widgets that animate in code check this. The motion sheet covers CSS.
 pub(crate) fn motion_allowed() -> bool {
     motion_allowed_with(crate::settings::MOTION_ENABLED.get())
 }
@@ -244,8 +227,7 @@ thread_local! {
     static NEXT_WAITER: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Runs `then` with `widget` once, the next time [`apply_motion`] allows motion, if `widget` still
-/// exists. Disposing `widget` drops `then` and what it holds.
+/// Disposing `widget` drops `then` and what it holds.
 pub(crate) fn when_motion_allowed(widget: &gtk::Widget, then: impl FnOnce(gtk::Widget) + 'static) {
     use gtk::prelude::ObjectExt as _;
     let id = NEXT_WAITER.replace(NEXT_WAITER.get().wrapping_add(1));
@@ -256,11 +238,10 @@ pub(crate) fn when_motion_allowed(widget: &gtk::Widget, then: impl FnOnce(gtk::W
             then: Box::new(then),
         });
     });
-    // No handle is kept. The callback runs once, when the widget is disposed.
     let _ = widget.add_weak_ref_notify_local(move || drop_waiter(id));
 }
 
-// Drops waiter `id` outside the borrow. Freeing its closure can dispose a widget that waits too.
+// Drop outside the borrow: freeing the closure can dispose a widget that waits too.
 fn drop_waiter(id: u64) {
     let gone = MOTION_WAITERS.with_borrow_mut(|waiters| {
         waiters
@@ -271,7 +252,6 @@ fn drop_waiter(id: u64) {
     drop(gone);
 }
 
-/// Follows the desktop's reduced-motion preference live. Call once at startup.
 pub(crate) fn watch_reduced_motion() {
     if let Some(settings) = gtk::Settings::default() {
         settings.connect_gtk_enable_animations_notify(|_| {

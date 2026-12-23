@@ -1,11 +1,9 @@
-//! Tour examples for the parts of a conversation. Most are interactive.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::{autoplay, autoplay_steps, heading, padded, sized, text, with_hint};
 use crate::shell::samples;
 
-/// Three tabs with their own conversations. They switch automatically until the user selects one.
 pub(crate) fn tabs() -> gtk::Widget {
     let view = adw::TabView::new();
     for (room, lines) in samples::ROOMS.iter().zip([
@@ -13,14 +11,13 @@ pub(crate) fn tabs() -> gtk::Widget {
         &samples::THREAD[..],
         &samples::FAMILY[..],
     ]) {
-        let title = gettextrs::gettext(room.name);
+        let title = gettext(room.name);
         let page = view.append(&samples::still_messages(lines));
         page.set_title(&title);
     }
     let bar = adw::TabBar::new();
     bar.set_view(Some(&view));
     bar.set_autohide(false);
-    // The tabs sit in the conversation's bar, beside its tools.
     bar.add_css_class("inline");
     bar.set_hexpand(true);
     let header = adw::HeaderBar::new();
@@ -39,7 +36,6 @@ pub(crate) fn tabs() -> gtk::Widget {
         row.append(&button);
     }
     header.set_title_widget(Some(&row));
-    // A tab in an example can't be dragged out: there is no second window.
     view.connect_create_window(|_| None);
     view.connect_close_page(|view, page| {
         view.close_page_finish(page, false);
@@ -54,27 +50,23 @@ pub(crate) fn tabs() -> gtk::Widget {
         let index = i32::try_from((step + 1) % 3).unwrap_or(0);
         auto.set_selected_page(&auto.nth_page(index));
     });
-    with_hint(&frame, &gettextrs::gettext("Try it: select a tab."))
+    with_hint(&frame, &gettext("Try it: select a tab."))
 }
 
-/// A conversation with a working composer. The example first types one message by itself.
 pub(crate) fn composer() -> gtk::Widget {
     let list = samples::still_messages(&samples::CONVERSATION[..2]);
     let entry = gtk::Entry::builder()
-        .placeholder_text(gettextrs::gettext("Write a message…"))
+        .placeholder_text(gettext("Write a message…"))
         .hexpand(true)
         .build();
     entry.add_css_class("flat");
     let send = gtk::Button::from_icon_name("breve-send-symbolic");
     send.add_css_class("suggested-action");
     send.add_css_class("composer-send");
-    crate::support::widgets::name_control(&send, &gettextrs::gettext("Send"));
+    crate::support::widgets::name_control(&send, &gettext("Send"));
     let emoji = gtk::Button::from_icon_name("face-smile-symbolic");
     emoji.add_css_class("flat");
-    crate::support::widgets::name_control(
-        &emoji,
-        &gettextrs::gettext("Emoji, GIFs, stickers and search"),
-    );
+    crate::support::widgets::name_control(&emoji, &gettext("Emoji, GIFs, stickers and search"));
     let field = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     field.add_css_class("composer-box");
     field.append(&entry);
@@ -83,8 +75,7 @@ pub(crate) fn composer() -> gtk::Widget {
     let bar = gtk::Box::new(gtk::Orientation::Vertical, 0);
     bar.add_css_class("composer");
     bar.append(&field);
-    // Weak references: the entry and the button hold this closure, and a strong
-    // reference to the entry would keep the example alive after the tour.
+    // A strong reference to the entry would keep the example alive after the tour.
     let deliver = {
         let (list, entry) = (list.downgrade(), entry.downgrade());
         move || {
@@ -95,7 +86,7 @@ pub(crate) fn composer() -> gtk::Widget {
             if body.is_empty() {
                 return;
             }
-            let row = samples::message_line(&gettextrs::gettext("You"), &body, true);
+            let row = samples::message_line(&gettext("You"), &body, true);
             list.append(&row);
             entry.set_text("");
         }
@@ -104,7 +95,6 @@ pub(crate) fn composer() -> gtk::Widget {
     entry.connect_activate(move |_| on_enter());
     let on_send = deliver.clone();
     send.connect_clicked(move |_| on_send());
-    // The button is insensitive while the entry is blank.
     send.set_sensitive(false);
     let waits = send.downgrade();
     entry.connect_changed(move |entry| {
@@ -121,8 +111,7 @@ pub(crate) fn composer() -> gtk::Widget {
     column.append(&list);
     column.append(&bar);
     let frame = samples::framed_live(&column);
-    let demo: Vec<char> = gettextrs::gettext("See you on Thursday!").chars().collect();
-    // One step per letter, then the send. The timer ends with the demo.
+    let demo: Vec<char> = gettext("See you on Thursday!").chars().collect();
     let steps = demo.len() + 1;
     autoplay_steps(&frame, 140, steps, move |step| {
         if let Some(typed) = demo.get(..=step) {
@@ -131,17 +120,13 @@ pub(crate) fn composer() -> gtk::Widget {
             deliver();
         }
     });
-    with_hint(
-        &frame,
-        &gettextrs::gettext("Try it: type a message and press Enter."),
-    )
+    with_hint(&frame, &gettext("Try it: type a message and press Enter."))
 }
 
 pub(crate) fn threads() -> gtk::Widget {
     sized(&samples::conversation(&samples::THREAD))
 }
 
-/// Picker opened by the expression button. A selected emoji appears in the line below.
 pub(crate) fn expression() -> gtk::Widget {
     let column = padded(gtk::Orientation::Vertical, 10);
     let stack = gtk::Stack::builder()
@@ -155,10 +140,10 @@ pub(crate) fn expression() -> gtk::Widget {
     stack.add_named(&tiles("face-laugh-symbolic", ""), Some("2"));
     let search = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let entry = gtk::SearchEntry::new();
-    entry.set_text(&gettextrs::gettext("book club"));
+    entry.set_text(&gettext("book club"));
     search.append(&entry);
     search.append(&text(
-        &gettextrs::gettext("Web and image results from DuckDuckGo, Wikipedia and Openverse"),
+        &gettext("Web and image results from DuckDuckGo, Wikipedia and Openverse"),
         &["caption", "dimmed"],
     ));
     stack.add_named(&search, Some("3"));
@@ -167,10 +152,10 @@ pub(crate) fn expression() -> gtk::Widget {
     tabs.set_halign(gtk::Align::Center);
     let mut buttons: Vec<gtk::ToggleButton> = Vec::new();
     for (index, name) in [
-        gettextrs::gettext("Emoji"),
-        gettextrs::gettext("GIFs"),
-        gettextrs::gettext("Stickers"),
-        gettextrs::gettext("Search"),
+        gettext("Emoji"),
+        gettext("GIFs"),
+        gettext("Stickers"),
+        gettext("Search"),
     ]
     .iter()
     .enumerate()
@@ -198,10 +183,7 @@ pub(crate) fn expression() -> gtk::Widget {
             tab.set_active(true);
         }
     });
-    with_hint(
-        &frame,
-        &gettextrs::gettext("Try it: select a tab, then an emoji."),
-    )
+    with_hint(&frame, &gettext("Try it: select a tab, then an emoji."))
 }
 
 fn emoji_grid(chosen: &gtk::Label) -> gtk::Grid {
@@ -250,7 +232,7 @@ fn tiles(icon: &str, caption: &str) -> gtk::Grid {
 
 pub(crate) fn attachments() -> gtk::Widget {
     let column = padded(gtk::Orientation::Vertical, 10);
-    column.append(&text(&gettextrs::gettext("Send 1 Picture?"), &["heading"]));
+    column.append(&text(&gettext("Send 1 Picture?"), &["heading"]));
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let thumb = gtk::Box::new(gtk::Orientation::Vertical, 0);
     thumb.add_css_class("card");
@@ -268,8 +250,8 @@ pub(crate) fn attachments() -> gtk::Widget {
     column.append(&row);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     buttons.set_halign(gtk::Align::End);
-    buttons.append(&gtk::Button::with_label(&gettextrs::gettext("Cancel")));
-    let send = gtk::Button::with_label(&gettextrs::gettext("Send"));
+    buttons.append(&gtk::Button::with_label(&gettext("Cancel")));
+    let send = gtk::Button::with_label(&gettext("Send"));
     send.add_css_class("suggested-action");
     buttons.append(&send);
     column.append(&buttons);
@@ -299,9 +281,9 @@ pub(crate) fn reactions() -> gtk::Widget {
     }
     column.append(&chips);
     let reply = samples::reply(
-        &gettextrs::gettext(first.sender),
-        &gettextrs::gettext(first.body),
-        &gettextrs::gettext("Yes, I'll send my notes in an hour."),
+        &gettext(first.sender),
+        &gettext(first.body),
+        &gettext("Yes, I'll send my notes in an hour."),
     );
     samples::make_static(reply.upcast_ref());
     column.append(&reply);
@@ -311,38 +293,28 @@ pub(crate) fn reactions() -> gtk::Widget {
             pill.set_active(step % 2 == 0);
         }
     });
-    with_hint(
-        &frame,
-        &gettextrs::gettext("Try it: select a reaction to add yours."),
-    )
+    with_hint(&frame, &gettext("Try it: select a reaction to add yours."))
 }
 
 pub(crate) fn find() -> gtk::Widget {
     let column = padded(gtk::Orientation::Vertical, 8);
     let entry = gtk::SearchEntry::new();
-    entry.set_text(&gettextrs::gettext("slides"));
+    entry.set_text(&gettext("slides"));
     column.append(&entry);
-    column.append(&heading(&gettextrs::gettext("2 results")));
+    column.append(&heading(&gettext("2 results")));
     for line in &samples::CONVERSATION[..1] {
         column.append(&text(
-            &format!(
-                "{} · {}",
-                gettextrs::gettext(line.sender),
-                gettextrs::gettext(line.body)
-            ),
+            &format!("{} · {}", gettext(line.sender), gettext(line.body)),
             &["caption"],
         ));
     }
     column.append(&text(
-        &gettextrs::gettext("Priya Shah · The slides are ready."),
+        &gettext("Priya Shah · The slides are ready."),
         &["caption"],
     ));
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     tools.set_margin_top(6);
-    for label in [
-        gettextrs::gettext("Go to a Date"),
-        gettextrs::gettext("Files and Widgets"),
-    ] {
+    for label in [gettext("Go to a Date"), gettext("Files and Widgets")] {
         tools.append(&gtk::Button::with_label(&label));
     }
     column.append(&tools);

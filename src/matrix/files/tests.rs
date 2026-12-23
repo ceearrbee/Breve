@@ -6,17 +6,11 @@ fn file(name: &str, sender: &str, ts: u64, size: Option<u64>) -> RoomFile {
         sender: sender.to_owned(),
         sender_id: format!("@{}:example.org", sender.to_lowercase()),
         timestamp_ms: ts,
-        kind: FileKind::Image,
         file_name: name.to_owned(),
         mime: Some("image/png".to_owned()),
         size,
-        caption: None,
         source: MediaSource::Plain(matrix_sdk::ruma::OwnedMxcUri::from("mxc://hs/abc")),
-        thumbnail_source: None,
-        dimensions: None,
-        duration: None,
-        voice: false,
-        sticker: false,
+        ..crate::test_support::room_file(FileKind::Image)
     }
 }
 

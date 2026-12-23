@@ -1,6 +1,3 @@
-//! Joined rooms whose aliases or join rule the user can change, for Manage Rooms. Values are owned
-//! and read from the store with no request, but the directory state costs one request per room.
-
 use matrix_sdk::ruma::api::client::room::Visibility;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::{Client, Room};
@@ -13,11 +10,9 @@ pub(crate) struct ManagedRoom {
     pub join: crate::domain::join_rule::JoinKind,
     pub is_space: bool,
     pub is_direct: bool,
-    /// The user can send `m.room.canonical_alias`, which the directory switch also asks for.
     pub can_addresses: bool,
 }
 
-/// Sorted by name, ignoring case.
 pub(crate) async fn managed_rooms(client: &Client) -> Vec<ManagedRoom> {
     let mut out = Vec::new();
     for room in client.joined_rooms() {
@@ -54,7 +49,6 @@ async fn managed(room: &Room) -> Option<ManagedRoom> {
     })
 }
 
-/// `None` when the homeserver did not answer.
 pub(crate) async fn in_directory(room: &Room) -> Option<bool> {
     room.privacy_settings()
         .get_room_visibility()
@@ -66,15 +60,14 @@ pub(crate) async fn in_directory(room: &Room) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use matrix_sdk::ruma::{int, room_id, user_id, RoomVersionId};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::{async_test, JoinedRoomBuilder};
     use std::collections::BTreeMap;
 
     #[async_test]
     async fn test_only_powered_rooms_listed() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let me = client.user_id().expect("signed in").to_owned();
         let other = user_id!("@boss:localhost");
         let mine = room_id!("!mine:localhost");

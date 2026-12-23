@@ -1,6 +1,3 @@
-//! Consent for a widget: what it can do in the room, whether it can know who the user is, and the
-//! personal placeholders of its URL. An answer can be kept on this device.
-
 #![cfg_attr(not(feature = "web-embed"), allow(dead_code))]
 
 pub(crate) mod memory;
@@ -14,12 +11,9 @@ pub(super) use flow::{ask_capabilities, ask_identity, ask_sticker};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Identity {
-    /// Allow, and keep the answer.
     Allow,
     Once,
-    /// Refuse, and keep the answer.
     Deny,
-    /// The dialog closed without an answer. Refuse this request only.
     Dismiss,
 }
 
@@ -39,7 +33,6 @@ impl Identity {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Plan {
-    /// Granted without a question: kept earlier, or silent.
     pub(crate) granted: Vec<String>,
     pub(crate) ask: Vec<String>,
 }
@@ -62,8 +55,6 @@ mod flow {
     use super::dialog::{self, ConsentResponse};
     use super::{memory, plan, text};
 
-    /// The granted part of `asked` for the widget `key`. Asks the user about the part no kept
-    /// answer covers. Runs on the GTK thread.
     pub(in crate::widgets_embed) async fn ask_capabilities(
         parent: &gtk::Widget,
         name: &str,
@@ -137,7 +128,6 @@ mod flow {
         answer.allows()
     }
 
-    // Marker of the personal line. It is not a capability.
     const PERSONAL: &str = "breve.personal_placeholders";
 
     fn without_personal(selected: &[String]) -> Vec<String> {

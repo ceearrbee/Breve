@@ -1,10 +1,8 @@
-//! Forward Message dialog. Conversations that failed stay selected so the user can retry. Open it
-//! with [`present`].
-
 mod choice;
 mod crop_row;
 mod parts;
 
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
@@ -16,7 +14,6 @@ use crate::dialogs::choice_set::ChoiceSet;
 use crate::support::dialog::Form;
 use choice::Target;
 
-/// Adds a Crop row when `picture` is true, meaning the message is a still image.
 pub(crate) fn present(
     parent: &impl IsA<gtk::Widget>,
     client: Client,
@@ -43,8 +40,8 @@ pub(crate) fn present(
     ui.load();
 }
 
-// Handlers hold it weakly. The dialog holds it while shown, and a running forward holds it until
-// it ends. Closing the dialog doesn't stop a forward that has started.
+// Handlers hold `Ui` weakly. A running forward holds it strongly, so closing the dialog doesn't
+// stop it.
 struct Ui {
     form: Form,
     page: adw::PreferencesPage,
@@ -58,7 +55,6 @@ struct Ui {
     event_id: String,
     parent: glib::WeakRef<gtk::Widget>,
     closed: Cell<bool>,
-    /// Holds every conversation, and stays empty until loading finishes.
     targets: RefCell<Vec<Target>>,
     loaded: Cell<bool>,
     selection: RefCell<ChoiceSet<Target>>,
@@ -66,8 +62,7 @@ struct Ui {
     checks: RefCell<HashMap<String, gtk::CheckButton>>,
     sending: Cell<bool>,
     crop: Option<Rc<RefCell<Option<crop_row::Crop>>>>,
-    /// A different content needs new transaction IDs. With the old IDs, the homeserver returns the
-    /// earlier event.
+    /// New content needs new transaction IDs, or the homeserver returns the earlier event.
     sent_with: RefCell<choice::LastContent>,
 }
 
@@ -86,13 +81,13 @@ impl Ui {
             .max_children_per_line(4)
             .visible(false)
             .build();
-        chips.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        chips.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Selected conversations",
         ))]);
         let search = gtk::SearchEntry::builder()
-            .placeholder_text(gettextrs::gettext("Search conversations"))
+            .placeholder_text(gettext("Search conversations"))
             .build();
-        search.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        search.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Search conversations",
         ))]);
         let statement = gtk::Label::builder()
@@ -107,9 +102,7 @@ impl Ui {
             .css_classes(["boxed-list"])
             .visible(false)
             .build();
-        list.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Conversations",
-        ))]);
+        list.update_property(&[gtk::accessible::Property::Label(&gettext("Conversations"))]);
         let note = gtk::Label::builder()
             .wrap(true)
             .xalign(0.0)
@@ -143,12 +136,11 @@ impl Ui {
         page.add(&group);
 
         let form = crate::new_conversation::action_form(
-            &gettextrs::gettext("Forward Message"),
+            &gettext("Forward Message"),
             &choice::forward_label(0),
             &page,
         );
         form.dialog.set_content_height(560);
-        // Crop opens as a page inside this dialog.
         form.host_pages();
         Rc::new(Self {
             form,
@@ -174,7 +166,6 @@ impl Ui {
         })
     }
 
-    // The form handles Cancel, Escape and Ctrl+W.
     fn connect_signals(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         self.form.action.connect_clicked(glib::clone!(
@@ -243,7 +234,7 @@ impl Ui {
             let rows: Vec<Target> = rows.into_iter().cloned().collect();
             (rows, more, targets.len())
         };
-        parts::clear(&self.list);
+        self.list.remove_all();
         self.checks.borrow_mut().clear();
         self.list.set_visible(!rows.is_empty());
         let note = choice::note(total, rows.len(), more);
@@ -275,8 +266,7 @@ impl Ui {
     fn unselect(self: &Rc<Self>, room_id: &str) {
         self.selection.borrow_mut().remove(room_id);
         let check = self.checks.borrow().get(room_id).cloned();
-        // The check button's toggle handler finds the conversation already removed, and it
-        // redraws the chips.
+        // Unchecking runs the toggle handler, which redraws the chips.
         match check {
             Some(check) if check.is_active() => check.set_active(false),
             _ => self.show_selection(),
@@ -352,8 +342,6 @@ impl Ui {
         });
     }
 
-    // If nothing failed, closes the dialog and toasts who got the message. `None` means the
-    // message couldn't be read, so nothing was sent and the selection stays.
     fn finish(self: &Rc<Self>, targets: &[Target], worked: Option<&[bool]>) {
         self.sending.set(false);
         self.page.set_sensitive(true);
@@ -368,13 +356,11 @@ impl Ui {
         self.report_result(&statement, sent.failed.is_empty());
     }
 
-    // When `done`, or when the dialog is already closed, closes the dialog and shows the statement
-    // in a toast. Otherwise shows it in the dialog.
     fn report_result(self: &Rc<Self>, statement: &str, done: bool) {
         if done || self.closed.get() {
             self.form.dialog.close();
-            // A forward continues after the dialog closes. If its widget is gone or off screen
-            // (such as in an unselected tab), show the result in the active window.
+            // A forward outlives the dialog, so if its widget is gone or off screen, show the
+            // result in the active window.
             match self.parent.upgrade().filter(parts::on_screen) {
                 Some(parent) => crate::support::widgets::toast_near(&parent, statement),
                 None => crate::support::widgets::toast_in_active_window(statement),

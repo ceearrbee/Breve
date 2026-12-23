@@ -1,7 +1,5 @@
-//! Browse a room's images and videos in the viewer, with a thumbnail strip at the bottom. Left and
-//! Right step to the older and newer item, and the oldest is at the left.
-
 use crate::support::generation::Generation;
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -31,7 +29,6 @@ fn seeks_older_for(event_id: &str, found: bool, next: Option<&str>, scans: u32) 
     scans_for(event_id) && seeks_older(found, next, scans)
 }
 const NEAR: usize = 3;
-// Longest image edge in px. The timeline decodes at 1280 px, which is soft at full size.
 const VIEWER_EDGE: i32 = 4096;
 const LOW_VIEWER_EDGE: i32 = 2048;
 
@@ -43,7 +40,6 @@ fn viewer_edge() -> i32 {
     }
 }
 
-/// An image or video with an event, as an item with no event can't be found again.
 pub(crate) fn in_viewer(file: &RoomFile) -> bool {
     (file.kind.is_image_or_gif() || file.kind == FileKind::Video) && file.event_id.is_some()
 }
@@ -68,23 +64,19 @@ pub(crate) fn wants_older(at: usize, complete: bool) -> bool {
     at < NEAR && !complete
 }
 
-// Declared size above which the viewer doesn't fetch an image into memory. An undeclared size
-// passes, and the homeserver's upload limit is the real bound.
+// An undeclared size passes. The homeserver's upload limit is the real bound.
 const IMAGE_MAX_BYTES: u64 = 100 * 1024 * 1024;
 
 pub(crate) fn within_budget(file: &RoomFile) -> bool {
     !file.kind.is_image_or_gif() || file.size.is_none_or(|size| size <= IMAGE_MAX_BYTES)
 }
 
-/// Whether the first image quietly loads its original. This is false for a video or a GIF, which
-/// animates in the row while the decoder keeps one frame. The row shows a WebP as a still.
+/// False for a video or a GIF, which animates in the row while the decoder keeps one frame.
 pub(crate) fn quiet_original(file: &RoomFile) -> bool {
     let moving = crate::domain::mime_type::is_gif(file.mime.as_deref());
     file.kind == FileKind::Image && !moving && within_budget(file)
 }
 
-/// `verdict` is the sender's media preview setting, `None` while unknown. An item the user
-/// opened or revealed with Show needs no further click.
 pub(crate) fn previews_at_once(verdict: Option<bool>, opened: bool, revealed: bool) -> bool {
     opened || revealed || Gate::of(verdict) == Gate::Open
 }
@@ -140,7 +132,6 @@ pub(crate) fn present_room_viewer(
     }
     browse.follow_media_settings();
     browse.window.present();
-    // Each closure holds a `Weak`, as the window owns the browser.
     let window = browse.window.clone();
     crate::support::widgets::hold_while_open(&window, browse);
     window
@@ -165,16 +156,12 @@ struct Browse {
     next: RefCell<Option<String>>,
     scanning: Cell<bool>,
     seeks: Cell<u32>,
-    // The newest load of media. An older one that comes back late shows nothing.
     round: Generation,
     opened: String,
     show_button: gtk::Button,
     details: ViewerDetails,
     bare: Cell<bool>,
-    // A video plays once loaded if the user opened or showed it. A video reached by a step waits,
-    // and a new file never plays by itself.
     starts: Cell<bool>,
-    // Keeps the shown video's file from the media age sweep.
     video_hold: RefCell<Option<crate::support::paths::HeldMedia>>,
 }
 
@@ -208,17 +195,6 @@ fn landing(current: bool, loaded: bool, hold: Hold) -> Landing {
         (true, true, _) => Landing::Show,
         (true, false, Hold::Nothing) => Landing::Fail,
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reach {
-    Opened,
-    Shown,
-    Stepped,
-}
-
-fn plays_on_landing(reach: Reach) -> bool {
-    reach != Reach::Stepped
 }
 
 fn hidden_notice(kind: FileKind) -> super::media::MediaNotice {
@@ -255,16 +231,8 @@ impl Browse {
         stack.add_named(&hidden_page(&show), Some("hidden"));
         let title = adw::WindowTitle::new("", "");
         header.set_title_widget(Some(&title));
-        let older = side_button(
-            "go-previous-symbolic",
-            &gettextrs::gettext("Older"),
-            gtk::Align::Start,
-        );
-        let newer = side_button(
-            "go-next-symbolic",
-            &gettextrs::gettext("Newer"),
-            gtk::Align::End,
-        );
+        let older = side_button("go-previous-symbolic", &gettext("Older"), gtk::Align::Start);
+        let newer = side_button("go-next-symbolic", &gettext("Newer"), gtk::Align::End);
         let overlay = gtk::Overlay::builder().child(&stack).vexpand(true).build();
         overlay.add_overlay(&older);
         overlay.add_overlay(&newer);
@@ -291,7 +259,6 @@ impl Browse {
         toasts.set_child(Some(&holder));
         let (weak, room_id) = (window.downgrade(), room.room_id().to_string());
         details.pane.set_on_show(move |event_id| {
-            // The viewer stands over the conversation and closes first.
             if let Some(window) = weak.upgrade() {
                 window.close();
             }
@@ -321,7 +288,7 @@ impl Browse {
             show_button: show,
             details,
             bare: Cell::new(false),
-            starts: Cell::new(plays_on_landing(Reach::Opened)),
+            starts: Cell::new(true),
             video_hold: RefCell::default(),
         }
     }
@@ -335,33 +302,13 @@ impl Browse {
         self.title.set_title(title);
         self.refresh_buttons();
         let weak = Rc::downgrade(self);
-        self.older.connect_clicked(glib::clone!(
-            #[strong]
-            weak,
-            move |_| {
-                if let Some(browse) = weak.upgrade() {
-                    browse.go(-1);
-                }
-            }
-        ));
-        self.newer.connect_clicked(glib::clone!(
-            #[strong]
-            weak,
-            move |_| {
-                if let Some(browse) = weak.upgrade() {
-                    browse.go(1);
-                }
-            }
-        ));
-        self.show_button.connect_clicked(glib::clone!(
-            #[strong]
-            weak,
-            move |_| {
-                if let Some(browse) = weak.upgrade() {
-                    browse.reveal_current();
-                }
-            }
-        ));
+        let browse = Rc::clone(self);
+        self.older
+            .connect_clicked(weak!(browse, move |_| browse.go(-1)));
+        self.newer
+            .connect_clicked(weak!(browse, move |_| browse.go(1)));
+        self.show_button
+            .connect_clicked(weak!(browse, move |_| browse.reveal_current()));
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.connect_key_pressed(glib::clone!(
@@ -453,8 +400,8 @@ impl Browse {
             Some(at) => Some(at + added),
             None => position_of(&self.files.borrow(), event_id),
         };
-        // Set `at` before the splice: the selection moves with it and its handler shows
-        // the item again while `at` still has the old position.
+        // Set `at` before the splice: the selection moves with it and its handler shows the item
+        // again while `at` is stale.
         self.at.set(at);
         self.items.splice(0, 0, &objects);
         if let Some(at) = at {
@@ -484,7 +431,7 @@ impl Browse {
         self.at.set(Some(at));
         self.mark(at);
         self.refresh_buttons();
-        self.starts.set(plays_on_landing(Reach::Stepped));
+        self.starts.set(false);
         self.fetch(&file, false);
         if wants_older(at, self.next.borrow().is_none()) {
             if let Some(from) = self.next.borrow().clone() {
@@ -599,18 +546,13 @@ impl Browse {
         }
     }
 
-    // Rechecks the shown item and the strip on a media settings change, including settings
-    // that arrive after the viewer opened. The window drops the handler.
+    // Media settings can arrive after the viewer opened.
     fn follow_media_settings(self: &Rc<Self>) {
-        let weak = Rc::downgrade(self);
+        let browse = Rc::clone(self);
         crate::application::listen(
             &self.window,
             crate::application::Signal::MediaPreview,
-            move || {
-                if let Some(browse) = weak.upgrade() {
-                    browse.media_settings_changed();
-                }
-            },
+            weak!(browse, move || browse.media_settings_changed()),
         );
     }
 
@@ -630,13 +572,24 @@ impl Browse {
         }
     }
 
-    // Shows the item on screen although the settings hide it. The timeline row shows it
-    // too, from its next bind.
     fn reveal_current(self: &Rc<Self>) {
         use matrix_sdk::media::UniqueKey;
         let (Some(at), Some(file)) = (self.at.get(), self.current()) else {
             return;
         };
+        let weak = Rc::downgrade(self);
+        let asked = file.event_id.clone();
+        let again = move || {
+            let browse = weak.upgrade();
+            if let Some(browse) =
+                browse.filter(|browse| browse.current().is_some_and(|file| file.event_id == asked))
+            {
+                browse.reveal_current();
+            }
+        };
+        if super::refuses_file(self.window.upcast_ref(), &self.room, &file, again) {
+            return;
+        }
         crate::matrix::media_preview::reveal(self.room.room_id(), &file.source.unique_key());
         if let Some(object) = self
             .items
@@ -645,7 +598,7 @@ impl Browse {
         {
             object.ensure_thumbnail(&self.room);
         }
-        self.starts.set(plays_on_landing(Reach::Shown));
+        self.starts.set(true);
         self.fetch(&file, false);
     }
 
@@ -668,7 +621,7 @@ impl Browse {
         self.zoom.picture.set_paintable(None::<&gdk::Paintable>);
         crate::support::widgets::toast_near(
             &self.window,
-            &gettextrs::gettext("Breve couldn't download this file"),
+            &gettext("Breve couldn't download this file"),
         );
     }
 
@@ -703,13 +656,14 @@ fn side_button(icon: &str, tooltip: &str, side: gtk::Align) -> gtk::Button {
     button
 }
 
-// Own media always shows.
 fn may_show(room: &Room, file: &RoomFile, opened: &str) -> bool {
     use matrix_sdk::media::UniqueKey;
     let own = file.sender_id == room.own_user_id().as_str();
     previews_at_once(
         crate::matrix::media_preview::media_allowed(room, own),
-        file.event_id.as_deref() == Some(opened),
+        // Opening an item isn't a parent's Show.
+        file.event_id.as_deref() == Some(opened)
+            && !crate::matrix::media_preview::parent_hides(room),
         crate::matrix::media_preview::revealed(room.room_id(), &file.source.unique_key()),
     )
 }
@@ -724,7 +678,7 @@ fn hidden_page(show: &gtk::Button) -> gtk::Box {
     let icon = gtk::Image::from_icon_name("image-x-generic-symbolic");
     icon.set_pixel_size(48);
     icon.add_css_class("dim-label");
-    let label = gtk::Label::new(Some(&gettextrs::gettext(
+    let label = gtk::Label::new(Some(&gettext(
         "Media in this room is hidden by your settings.",
     )));
     label.set_wrap(true);

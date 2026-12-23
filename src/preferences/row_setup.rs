@@ -1,22 +1,21 @@
-//! Seeds every settings row from `GSettings` and applies a change live.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
 use super::mapping::*;
+use crate::domain::parental::Limit;
 use crate::settings;
+use crate::support::advanced::{hide_while_blocked, lock_while_blocked};
 use crate::support::widgets::{connect_combo_row, connect_key_row, connect_switch_row};
 
 impl super::imp::Preferences {
-    // The update check applies only to a published package file.
     pub(super) fn hide_update_check(&self) {
         if !crate::shell::updates::applies_here() {
             self.updates_group.set_visible(false);
         }
     }
 
-    // Writing any key that changes a chat row rebuilds the sample, from here or elsewhere.
     pub(super) fn setup_sample(&self) {
         let card = super::preview::build();
         self.sample_group.add(&card);
@@ -36,8 +35,6 @@ impl super::imp::Preferences {
         }
     }
 
-    // Page titles and icons come from the stack. The window opens on Appearance, the most used
-    // page.
     pub(super) fn connect_sidebar(&self) {
         crate::dialogs::sidebar_window::connect_sidebar(
             &self.sidebar_list,
@@ -51,15 +48,12 @@ impl super::imp::Preferences {
     }
 
     fn setup_text_size(&self) {
-        // The spin row is in percent and the stored value is a factor. The range clamps an
-        // out-of-range stored size.
         let adjustment = self.text_scale_row.adjustment();
         adjustment.set_lower(crate::appearance::MIN_SCALE * 100.0);
         adjustment.set_upper(crate::appearance::MAX_SCALE * 100.0);
         self.text_scale_row
             .set_value(settings::TEXT_SCALE.get() * 100.0);
-        // A menu size sets the spin row, which applies it. The state marks the size in use, and a
-        // size between two presets marks no item.
+        // The action state marks the size in use, and a size between two presets marks none.
         let size = gio::SimpleAction::new_stateful(
             "size",
             Some(glib::VariantTy::DOUBLE),
@@ -94,27 +88,24 @@ impl super::imp::Preferences {
         self.text_scale_presets_button.set_menu_model(Some(&menu));
     }
 
-    // The wording set applies at the next start, and a change offers a restart. The row is off in
-    // other locales, which read no English catalog.
     fn setup_wording_row(&self) {
         if !crate::support::wording::available() {
             self.wording_row.set_sensitive(false);
             self.wording_row
-                .set_subtitle(&gettextrs::gettext("Only when Breve is in English"));
+                .set_subtitle(&gettext("Only when Breve is in English"));
         }
         let toasts = self.toasts.downgrade();
-        // At most one toast, and changing back to the running set dismisses it.
         let shown: std::rc::Rc<glib::WeakRef<adw::Toast>> = std::rc::Rc::default();
-        connect_combo_row(&self.wording_row, settings::wording(), move |set| {
-            settings::set_wording(set);
+        connect_combo_row(&self.wording_row, settings::WORDING.get(), move |set| {
+            settings::WORDING.set(set);
             let pending = set != crate::support::wording::active();
             match (shown.upgrade(), pending) {
                 (Some(toast), false) => toast.dismiss(),
                 (None, true) => {
-                    let toast = crate::support::widgets::plain_toast(&gettextrs::gettext(
+                    let toast = crate::support::widgets::plain_toast(&gettext(
                         "The new words appear after a restart",
                     ));
-                    toast.set_button_label(Some(&gettextrs::gettext("Restart Now")));
+                    toast.set_button_label(Some(&gettext("Restart Now")));
                     toast.set_action_name(Some(&format!(
                         "app.{}",
                         crate::application::RESTART_ACTION
@@ -151,8 +142,8 @@ impl super::imp::Preferences {
         // `StringList`.
         connect_combo_row(
             &self.tab_position_row,
-            settings::tab_position(),
-            settings::set_tab_position,
+            settings::TAB_POSITION.get(),
+            |value| settings::TAB_POSITION.set(value),
         );
         self.setup_font_rows();
         self.setup_performance_row();
@@ -167,20 +158,23 @@ impl super::imp::Preferences {
             settings::ANIMATE_AVATARS.set(row.is_active());
             crate::models::refresh_avatar_motion();
         });
-        connect_combo_row(&self.color_scheme_row, settings::color_scheme(), |scheme| {
-            settings::set_color_scheme(scheme);
-            crate::application::apply_color_scheme(scheme);
-        });
+        connect_combo_row(
+            &self.color_scheme_row,
+            settings::COLOR_SCHEME.get(),
+            |scheme| {
+                settings::COLOR_SCHEME.set(scheme);
+                crate::application::apply_color_scheme(scheme);
+            },
+        );
         self.setup_text_size();
         connect_combo_row(&self.density_row, settings::ui_density(), |density| {
             settings::set_ui_density(density);
             crate::appearance::apply_density(density);
         });
-        // The buddy list and open tabs follow the avatar size key themselves.
         connect_combo_row(
             &self.avatar_size_row,
-            settings::avatar_size_choice(),
-            settings::set_avatar_size_choice,
+            settings::AVATAR_SIZE_KEY.get(),
+            |value| settings::AVATAR_SIZE_KEY.set(value),
         );
         // Open timelines and the sample follow `CHAT_VIEW_KEYS`, so nothing here redraws.
         connect_combo_row(
@@ -188,7 +182,6 @@ impl super::imp::Preferences {
             settings::line_width(),
             settings::set_line_width,
         );
-        // The own-side row applies to bubbles only.
         let style = settings::message_style();
         self.own_side_row
             .set_visible(style == settings::MessageStyle::Bubbles);
@@ -205,7 +198,6 @@ impl super::imp::Preferences {
             ),
         );
         connect_key_row(&self.own_side_row, settings::OWN_MESSAGES_ON_RIGHT);
-        // Buddy-list rows follow `ROSTER_METRICS_KEYS`.
         connect_switch_row(
             &self.roster_identity_colour_row,
             settings::roster_identity_colour(),
@@ -233,7 +225,6 @@ impl super::imp::Preferences {
         );
     }
 
-    // Local media settings are read where used and need no live-settings listener.
     pub(super) fn setup_local_media_rows(&self) {
         connect_key_row(&self.animation_autoplay_row, settings::ANIMATION_AUTOPLAY);
         connect_key_row(&self.animation_hover_row, settings::ANIMATION_HOVER);
@@ -241,17 +232,16 @@ impl super::imp::Preferences {
         self.setup_widget_rows();
     }
 
-    // Master switch for opening widgets, plus a reset that makes every allowed host ask again.
     fn setup_widget_rows(&self) {
         connect_key_row(&self.widget_open_row, settings::WIDGET_OPEN_EXTERNAL);
         super::listings::fill(&self.room_listings_group);
         self.widget_hosts_button.connect_clicked(|button| {
-            settings::forget_widget_hosts();
+            settings::WIDGET_HOSTS_ALLOWED.set(&[]);
             button.set_sensitive(false);
-            button.set_label(&gettextrs::gettext("Forgotten"));
+            button.set_label(&gettext("Forgotten"));
         });
         self.widget_hosts_button
-            .set_sensitive(!settings::widget_hosts_allowed().is_empty());
+            .set_sensitive(!settings::WIDGET_HOSTS_ALLOWED.get().is_empty());
     }
 
     fn setup_cue_rows(&self) {
@@ -262,7 +252,6 @@ impl super::imp::Preferences {
         connect_key_row(&self.failure_sound_row, settings::FAILURE_SOUND);
     }
 
-    // One switch per class of room event (shown, counted as unread), and users distinguish them.
     fn setup_room_event_rows(&self) {
         connect_key_row(&self.show_joins_row, settings::SHOW_JOINS);
         connect_key_row(&self.show_leaves_row, settings::SHOW_LEAVES);
@@ -284,7 +273,8 @@ impl super::imp::Preferences {
 
     fn setup_link_preview_rows(&self) {
         connect_key_row(&self.url_preview_row, settings::URL_PREVIEW_ENABLED);
-        // The encrypted-room choice means nothing while previews are off.
+        lock_while_blocked(&*self.url_preview_row, Limit::LinkPreviews);
+        hide_while_blocked(&*self.url_preview_encrypted_row, Limit::LinkPreviews);
         self.url_preview_encrypted_row
             .set_active(settings::URL_PREVIEW_ENCRYPTED.get());
         self.url_preview_row
@@ -298,7 +288,6 @@ impl super::imp::Preferences {
 
     pub(super) fn setup_privacy_rows(&self) {
         connect_key_row(&self.notifications_row, settings::NOTIFICATIONS_ENABLED);
-        // A call notice is a notification and depends on the switch above.
         self.notifications_row
             .bind_property("active", &*self.call_notice_row, "sensitive")
             .sync_create()
@@ -310,7 +299,6 @@ impl super::imp::Preferences {
             &self.notification_content_row,
             settings::NOTIFICATION_SHOW_CONTENT,
         );
-        // Notification images depend on the content switch.
         connect_key_row(&self.notification_images_row, settings::NOTIFICATION_IMAGES);
         self.notification_content_row
             .bind_property("active", &*self.notification_images_row, "sensitive")
@@ -328,16 +316,15 @@ impl super::imp::Preferences {
             &self.notification_space_name_row,
             settings::NOTIFICATION_SPACE_NAME,
         );
-        // The space name follows the room name in the title.
         self.notification_room_name_row
             .bind_property("active", &self.notification_space_name_row, "sensitive")
             .sync_create()
             .build();
-        // Only WSL shows a Windows toast.
         connect_key_row(&self.windows_toast_text_row, settings::WINDOWS_TOAST_TEXT);
         self.windows_toast_text_row
             .set_visible(crate::support::wsl::is_wsl());
         connect_key_row(&self.read_receipts_row, settings::SEND_READ_RECEIPTS);
+        lock_while_blocked(&*self.read_receipts_row, Limit::StayHidden);
         connect_key_row(&self.image_metadata_row, settings::STRIP_IMAGE_METADATA);
         connect_key_row(&self.sync_settings_row, settings::SYNC_SETTINGS);
         connect_key_row(&self.message_source_row, settings::SHOW_MESSAGE_SOURCE);
@@ -347,6 +334,7 @@ impl super::imp::Preferences {
         );
         connect_key_row(&self.follow_new_messages_row, settings::FOLLOW_NEW_MESSAGES);
         connect_key_row(&self.typing_row, settings::SEND_TYPING_NOTIFICATIONS);
+        lock_while_blocked(&*self.typing_row, Limit::StayHidden);
         connect_switch_row(
             &self.send_on_enter_row,
             settings::send_on_enter(),
@@ -377,6 +365,7 @@ impl super::imp::Preferences {
         self.no_well_known_row.set_active(!key.get());
         self.no_well_known_row
             .connect_active_notify(move |row| key.set(!row.is_active()));
+        crate::support::advanced::bind(&*self.no_well_known_row);
         self.setup_room_event_rows();
         connect_key_row(
             &self.show_room_names_row,
@@ -393,32 +382,41 @@ impl super::imp::Preferences {
             .connect_clicked(weak!(obj, move |_| {
                 crate::support::uri::open_from(&obj, crate::config::SUPPORT_ROOM_URI);
             }));
-        // The subtitle is plain text, as a path can hold `&` or `<`.
+        // Plain text, as a path can hold `&` or `<`.
         self.logs_row.set_use_markup(false);
         if let Some(path) = crate::logging::log_file_path() {
             self.logs_row.set_subtitle(&path.to_string_lossy());
         }
-        self.logs_open_button.connect_clicked(weak!(obj, move |_| {
-            let Some(dir) = crate::logging::log_dir() else {
-                obj.toast(&gettextrs::gettext("Breve doesn't keep a log file here"));
-                return;
-            };
-            let launcher = gtk::FileLauncher::new(Some(&gtk::gio::File::for_path(&dir)));
-            launcher.launch(
-                obj.root().and_downcast::<gtk::Window>().as_ref(),
-                gtk::gio::Cancellable::NONE,
-                glib::clone!(
-                    #[weak]
-                    obj,
-                    move |result| {
-                        if let Err(error) = result {
-                            tracing::warn!(%error, "failed to open log folder");
-                            obj.toast(&gettextrs::gettext("Breve can't open the log folder"));
+        self.logs_open_button
+            .connect_clicked(weak!(obj, move |button| {
+                // The file manager opens any file in any app.
+                if crate::support::parent_prompt::refuses(
+                    Some(obj.upcast_ref()),
+                    crate::domain::parental::Limit::Links,
+                    weak!(button, move || button.emit_clicked()),
+                ) {
+                    return;
+                }
+                let Some(dir) = crate::logging::log_dir() else {
+                    obj.toast(&gettext("Breve doesn't keep a log file here"));
+                    return;
+                };
+                let launcher = gtk::FileLauncher::new(Some(&gtk::gio::File::for_path(&dir)));
+                launcher.launch(
+                    obj.root().and_downcast::<gtk::Window>().as_ref(),
+                    gtk::gio::Cancellable::NONE,
+                    glib::clone!(
+                        #[weak]
+                        obj,
+                        move |result| {
+                            if let Err(error) = result {
+                                tracing::warn!(%error, "failed to open log folder");
+                                obj.toast(&gettext("Breve can't open the log folder"));
+                            }
                         }
-                    }
-                ),
-            );
-        }));
+                    ),
+                );
+            }));
         self.copy_diagnostics_button
             .connect_clicked(weak!(obj, move |_| obj.copy_diagnostics()));
         self.platform_limits_row
@@ -430,13 +428,10 @@ impl super::imp::Preferences {
             .connect_clicked(weak!(obj, move |_| {
                 if let Some(app) = crate::application::instance() {
                     app.retry_failed_media();
-                    obj.toast(&gettextrs::gettext(
-                        "Breve is asking for the pictures again",
-                    ));
+                    obj.toast(&gettext("Breve is asking for the pictures again"));
                 }
             }));
 
-        // The update check button reports its own result, and a user who presses it expects one.
         connect_key_row(&self.update_check_row, settings::UPDATE_CHECK);
         self.update_check_button
             .connect_clicked(weak!(obj, move |_| {
@@ -465,7 +460,7 @@ impl super::imp::Preferences {
     }
 }
 
-// A room's alias or ID from its `matrix.to` link. A link ruma can't parse is returned as is.
+// A link ruma can't parse is returned as is.
 fn room_alias(uri: &str) -> String {
     use matrix_sdk::ruma::matrix_uri::MatrixId;
     match matrix_sdk::ruma::MatrixToUri::parse(uri).map(|link| link.id().clone()) {
@@ -475,27 +470,25 @@ fn room_alias(uri: &str) -> String {
     }
 }
 
-// Toast text after a check the user asked for. A failure names no URL.
 fn update_check_message(outcome: &crate::application::UpdateOutcome) -> String {
     match outcome {
         crate::application::UpdateOutcome::Available(release) => {
             crate::shell::updates::banner_copy(&release.version).0
         }
-        crate::application::UpdateOutcome::Current => gettextrs::gettext("Breve is up to date."),
+        crate::application::UpdateOutcome::Current => gettext("Breve is up to date."),
         crate::application::UpdateOutcome::Failed => {
-            gettextrs::gettext("The check didn't finish. Try again later.")
+            gettext("The check didn't finish. Try again later.")
         }
     }
 }
 
-// The accent row is off, with an explanation, while the GNOME skin uses the desktop accent.
 fn follow_skin(accent_row: &adw::ComboRow, skin: &str) {
     let own = skin != crate::appearance::PLAIN_SKIN;
     accent_row.set_sensitive(own);
     accent_row.set_subtitle(&if own {
-        gettextrs::gettext("Follow your desktop accent color, or select your own")
+        gettext("Follow your desktop accent color, or select your own")
     } else {
-        gettextrs::gettext("The GNOME skin uses your desktop accent color")
+        gettext("The GNOME skin uses your desktop accent color")
     });
 }
 

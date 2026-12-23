@@ -820,6 +820,18 @@ fn unreadable_message_offers_unlock() {
     assert_eq!(help.label().as_deref(), Some("Verify This Device…"));
     assert_eq!(help.action_name().as_deref(), Some("app.security"));
 
+    item.set_utd_help(crate::domain::trust_text::learn_more());
+    crate::test_support::pump();
+    assert_eq!(
+        help.action_name().as_deref(),
+        Some("app.explain-encryption")
+    );
+    assert!(help.tooltip_text().is_none());
+    item.set_utd_help("Verify This Device…");
+    crate::test_support::pump();
+    assert_eq!(help.action_name().as_deref(), Some("app.security"));
+    assert!(help.action_target_value().is_none());
+
     // A message sent before this user joined: nothing on this device helps.
     item.set_utd_help("");
     crate::test_support::pump();

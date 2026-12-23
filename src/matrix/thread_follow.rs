@@ -1,5 +1,5 @@
-//! Follow a thread (MSC4306) with the SDK's `Room::subscribe_thread` and `unsubscribe_thread`.
-//! They work without `ThreadingSupport::Enabled { with_subscriptions: true }`, which stays off.
+//! `Room::subscribe_thread` works without `ThreadingSupport::Enabled { with_subscriptions: true }`,
+//! which stays off.
 
 use matrix_sdk::ruma::api::{FeatureFlag, SupportedVersions};
 use matrix_sdk::ruma::{EventId, OwnedEventId};
@@ -21,7 +21,6 @@ fn offers_thread_follow(supported: &SupportedVersions) -> bool {
     supported.features.contains(&FeatureFlag::from(FEATURE))
 }
 
-// False if it once said `M_UNRECOGNIZED`, or if `/versions` fails.
 async fn thread_follow_offered(client: &Client) -> bool {
     if support::not_served(client.homeserver().as_ref(), Endpoint::ThreadSubscription) {
         return false;
@@ -37,14 +36,12 @@ pub(crate) async fn is_following(room: &Room, thread_root: &EventId) -> Result<b
     if !thread_follow_offered(&client).await {
         return Err(FollowError::Unsupported);
     }
-    // A thread with no subscription answers 404, which the SDK reads as none.
     match room.fetch_thread_subscription(thread_root.to_owned()).await {
         Ok(subscription) => Ok(subscription.is_some()),
         Err(error) => Err(failure(&client, &error)),
     }
 }
 
-/// Following by hand turns an automatic subscription into a manual one.
 pub(crate) async fn set_following(
     room: &Room,
     thread_root: OwnedEventId,
@@ -62,7 +59,6 @@ pub(crate) async fn set_following(
     result.map_err(|error| failure(&client, &error))
 }
 
-// `M_UNRECOGNIZED` means no route, and that answer is kept for six hours.
 fn failure(client: &Client, error: &matrix_sdk::Error) -> FollowError {
     if let matrix_sdk::Error::Http(http) = error {
         if support::is_unrecognized(http) {

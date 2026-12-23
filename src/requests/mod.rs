@@ -1,6 +1,6 @@
-//! Requests to join in both directions, in a [`crate::dialogs::sidebar_window`] with four pages.
 //! A page loads on first selection, as each lookup is a request.
 
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -21,7 +21,6 @@ mod user_rows;
 pub(crate) use incoming::knock_row;
 pub(crate) use knock_banner::KnockBanner;
 
-/// Raises the window if one is open.
 pub(crate) fn present(parent: &impl IsA<gtk::Widget>, client: &Client) {
     use crate::support::one_window;
     if one_window::raise::<adw::Window>("requests").is_some() {
@@ -33,7 +32,7 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>, client: &Client) {
 }
 
 pub(crate) fn build(client: &Client) -> sidebar_window::SidebarWindow {
-    let shell = sidebar_window::build(&gettextrs::gettext("Requests"));
+    let shell = sidebar_window::build(&gettext("Requests"));
     incoming::add_invitations_page(&shell, client);
     incoming::add_knocks_page(&shell, client);
     outgoing::add_sent_knocks_page(&shell, client);
@@ -63,8 +62,6 @@ fn page_group(text: &PageText) -> adw::PreferencesGroup {
         .build()
 }
 
-// `fill` runs on the first selection and again, in a new group, whenever the requests change. A
-// page that hasn't been shown yet sends no request.
 fn add_live_page<C: Clone + 'static>(
     shell: &sidebar_window::SidebarWindow,
     client: &C,
@@ -102,9 +99,8 @@ fn add_live_page<C: Clone + 'static>(
     });
 }
 
-// A click disables the button. On success, `owner` is passed to `settled`. On failure, `failure`
-// is logged and the button is enabled again. `owner` and the button stay weak across the round
-// trip (see [`crate::support::widgets::when_ready`]).
+// `owner` and the button stay weak across the request (see
+// [`crate::support::widgets::when_ready`]).
 fn connect_response_click<W, F, Fut, T, E>(
     button: &gtk::Button,
     owner: &W,
@@ -143,7 +139,7 @@ fn connect_response_click<W, F, Fut, T, E>(
                         crate::support::widgets::refocus(&button);
                         crate::support::widgets::toast_near(
                             &button,
-                            &gettextrs::gettext("The homeserver refused the request. Try again."),
+                            &gettext("The homeserver refused the request. Try again."),
                         );
                     }
                 }
@@ -152,17 +148,14 @@ fn connect_response_click<W, F, Fut, T, E>(
     });
 }
 
-// An invite or knock someone answered first: nothing was sent.
 fn settle_answered(row: &adw::ExpanderRow) {
-    row.set_subtitle(&gettextrs::gettext("Already answered"));
+    row.set_subtitle(&gettext("Already answered"));
     row.set_sensitive(false);
 }
 
-// Marks a button that [`connect_response_click`] wired. No style uses it.
 const RESPONSE_CLASS: &str = "request-answer";
 
-// `button` and each answer beside it in its parent, held weakly. Another button there, such as the
-// knock banner's profile button, isn't an answer.
+// Another button in the parent, such as the knock banner's profile button, isn't an answer.
 fn responses_beside(button: &gtk::Button) -> Vec<glib::WeakRef<gtk::Button>> {
     let Some(parent) = button.parent() else {
         return vec![button.downgrade()];
@@ -187,7 +180,6 @@ fn set_buttons(buttons: &[glib::WeakRef<gtk::Button>], sensitive: bool) {
     }
 }
 
-// A request's context costs a request of its own and waits until the user asks.
 fn expand_once(row: &adw::ExpanderRow, fill: impl Fn(&adw::ExpanderRow) + 'static) {
     let filled = std::rc::Rc::new(std::cell::Cell::new(false));
     row.connect_expanded_notify(move |row| {
@@ -198,7 +190,6 @@ fn expand_once(row: &adw::ExpanderRow, fill: impl Fn(&adw::ExpanderRow) + 'stati
     });
 }
 
-// On a narrow window the buttons wrap to two lines so the row name keeps its width.
 fn response_box() -> adw::WrapBox {
     adw::WrapBox::builder()
         .child_spacing(6)
@@ -248,10 +239,7 @@ mod tests {
     #[test]
     fn shown_page_refills_on_change() {
         skip_without_gtk!();
-        let app = crate::application::MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gtk::gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         app.set_default();
         let shell = super::sidebar_window::build("Requests");
         super::add_live_page(&shell, &std::rc::Rc::new(()), text("Shown"), record_fill);

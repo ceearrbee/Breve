@@ -1,6 +1,5 @@
-//! Form page of the export dialog: format, then images and files.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::text;
 use crate::matrix::{
@@ -11,23 +10,23 @@ pub(super) fn offered_formats() -> [(ExportFormat, String, String); 4] {
     [
         (
             ExportFormat::Html,
-            gettextrs::gettext("Web page"),
-            gettextrs::gettext("HTML, for reading in a browser"),
+            gettext("Web page"),
+            gettext("HTML, for reading in a browser"),
         ),
         (
             ExportFormat::Markdown,
-            gettextrs::gettext("Markdown"),
-            gettextrs::gettext("Text with formatting"),
+            gettext("Markdown"),
+            gettext("Text with formatting"),
         ),
         (
             ExportFormat::Text,
-            gettextrs::gettext("Plain text"),
-            gettextrs::gettext("One line per message"),
+            gettext("Plain text"),
+            gettext("One line per message"),
         ),
         (
             ExportFormat::Json,
-            gettextrs::gettext("JSON"),
-            gettextrs::gettext("Data for other programs"),
+            gettext("JSON"),
+            gettext("Data for other programs"),
         ),
     ]
 }
@@ -58,7 +57,7 @@ impl Form {
     pub(super) fn new(options: ExportOptions) -> Self {
         let page = adw::PreferencesPage::new();
         let format_group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Format"))
+            .title(gettext("Format"))
             .build();
         let mut formats = Vec::new();
         let mut first: Option<gtk::CheckButton> = None;
@@ -81,34 +80,34 @@ impl Form {
         page.add(&format_group);
 
         let files = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Pictures and files"))
-            .description(gettextrs::gettext(
+            .title(gettext("Pictures and files"))
+            .description(gettext(
                 "Only a web page can include files. Each file is downloaded and decrypted on this device.",
             ))
             .build();
         let include = combo(
-            &gettextrs::gettext("Include"),
+            &gettext("Include"),
             None,
             &[
-                gettextrs::gettext("All files"),
-                gettextrs::gettext("Pictures only"),
-                gettextrs::gettext("None, a link to each"),
+                gettext("All files"),
+                gettext("Pictures only"),
+                gettext("None, a link to each"),
             ],
             index_of(&INCLUDES, options.media.include),
         );
         let cap = combo(
-            &gettextrs::gettext("Largest file"),
-            Some(&gettextrs::gettext("Larger files stay links")),
+            &gettext("Largest file"),
+            Some(&gettext("Larger files stay links")),
             &CAPS.map(text::cap_label),
             index_of(&CAPS, options.media.cap),
         );
         let packaging = combo(
-            &gettextrs::gettext("Save as"),
+            &gettext("Save as"),
             Some(&text::packaging_subtitle(options.media.packaging)),
             &[
-                gettextrs::gettext("Page and folder"),
-                gettextrs::gettext("One page"),
-                gettextrs::gettext("ZIP file"),
+                gettext("Page and folder"),
+                gettext("One page"),
+                gettext("ZIP file"),
             ],
             index_of(&PACKAGINGS, options.media.packaging),
         );
@@ -118,7 +117,7 @@ impl Form {
         page.add(&files);
 
         let note = adw::PreferencesGroup::builder()
-            .description(gettextrs::gettext(
+            .description(gettext(
                 "Reads the room's full history first. Exporting a large room can take several minutes.",
             ))
             .build();
@@ -180,8 +179,6 @@ impl Form {
         }
     }
 
-    // Only HTML exports can include files. Only an export that includes files uses the size
-    // limit and save format.
     fn sync(&self) {
         let options = self.options();
         self.files.set_sensitive(options.offers_files());
@@ -248,7 +245,6 @@ fn index_of<T: Copy + PartialEq>(choices: &[T], value: T) -> u32 {
         .unwrap_or(0)
 }
 
-// Falls back to the first choice.
 fn pick<T: Copy>(choices: &[T; 3], row: &adw::ComboRow) -> T {
     usize::try_from(row.selected())
         .ok()

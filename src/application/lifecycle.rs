@@ -1,11 +1,10 @@
-//! Window lifecycle: closing the buddy-list window (background or quit), the tray and quitting.
+use gettextrs::gettext;
 
 use super::*;
 
 impl MatrixClientApplication {
     pub(super) fn setup_window_lifecycle(&self, window: &MatrixClientWindow) {
-        // On return from the tray, a second launch or a notification, release the hold so closing
-        // the last window quits again.
+        // Release the background hold on map, so closing the last window quits again.
         window.connect_map(weak!(self as app, move |_| app.release_background_hold()));
         window.connect_close_request(glib::clone!(
             #[weak(rename_to = app)]
@@ -13,7 +12,6 @@ impl MatrixClientApplication {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |window| {
-                // While quitting or signed out, let the close proceed. The last window then quits.
                 if app.imp().quitting.get() || app.imp().session.borrow().is_none() {
                     return glib::Propagation::Proceed;
                 }
@@ -30,21 +28,19 @@ impl MatrixClientApplication {
     pub(super) fn prompt_close(&self, window: &MatrixClientWindow) {
         let can_return = crate::settings::background_can_return();
         let body = if can_return {
-            gettextrs::gettext("Run in the background to sync messages.")
+            gettext("Run in the background to sync messages.")
         } else {
-            gettextrs::gettext("This desktop can't reopen hidden windows, so closing will quit.")
+            gettext("This desktop can't reopen hidden windows, so closing will quit.")
         };
-        let dialog = adw::AlertDialog::new(Some(&gettextrs::gettext("Close Breve?")), Some(&body));
-        // The user can remember the answer. The Notifications page resets it.
-        let remember = gtk::CheckButton::with_label(&gettextrs::gettext("Do not ask again"));
+        let dialog = adw::AlertDialog::new(Some(&gettext("Close Breve?")), Some(&body));
+        let remember = gtk::CheckButton::with_label(&gettext("Do not ask again"));
         remember.set_halign(gtk::Align::Center);
         dialog.set_extra_child(Some(&remember));
-        dialog.add_response("cancel", &gettextrs::gettext("Cancel"));
+        dialog.add_response("cancel", &gettext("Cancel"));
         if can_return {
-            dialog.add_response("background", &gettextrs::gettext("Run in Background"));
+            dialog.add_response("background", &gettext("Run in Background"));
         }
-        dialog.add_response("quit", &gettextrs::gettext("Quit"));
-        // Quit loses nothing and isn't destructive.
+        dialog.add_response("quit", &gettext("Quit"));
         if can_return {
             dialog.set_response_appearance("background", adw::ResponseAppearance::Suggested);
         }
@@ -84,7 +80,6 @@ impl MatrixClientApplication {
         dialog.present(Some(window));
     }
 
-    /// Hides the window and keeps the process alive until a new launch or `app.show-roster`.
     pub(super) fn run_in_background(&self, window: &MatrixClientWindow) {
         window.set_visible(false);
         if self.imp().background_guard.borrow().is_none() {
@@ -95,21 +90,19 @@ impl MatrixClientApplication {
         self.announce_background();
     }
 
-    /// A hold left in place keeps the process alive after the last window closes.
     pub(super) fn release_background_hold(&self) {
         self.imp().background_guard.take();
     }
 
-    // Shown once, and only on desktops with no tray icon.
     fn announce_background(&self) {
         if crate::shell::tray::available() || crate::settings::BACKGROUND_NOTICE_SHOWN.get() {
             return;
         }
         crate::settings::BACKGROUND_NOTICE_SHOWN.set(true);
         let (pressed, mut press) = tokio::sync::mpsc::unbounded_channel();
-        let title = gettextrs::gettext("Breve is still running");
-        let body = gettextrs::gettext("Syncing messages in the background.");
-        let button = gettextrs::gettext("Show");
+        let title = gettext("Breve is still running");
+        let body = gettext("Syncing messages in the background.");
+        let button = gettext("Show");
         crate::support::runtime::spawn_detached(async move {
             if let Err(error) =
                 crate::matrix::show_action_notice(title, body, button, pressed).await
@@ -151,19 +144,13 @@ impl MatrixClientApplication {
         self.imp().quitting.get()
     }
 
-    /// Asks first if a voice message is unsent or an export is running.
     pub(super) fn quit_app(&self) {
         self.quit_then(false);
     }
 
-    /// Quits like [`Self::quit_app`], then starts again with the same profile.
-    pub(super) fn restart_app(&self) {
-        self.quit_then(true);
-    }
-
-    fn quit_then(&self, restart: bool) {
+    pub(super) fn quit_then(&self, restart: bool) {
         let app = self.downgrade();
-        // First, to let a Cancel here leave the exports running.
+        // Ask about recordings first, so a Cancel here leaves the exports running.
         crate::chat_window::confirm_discard_recordings(self.upcast_ref(), move |agreed| {
             if let Some(app) = app.upgrade() {
                 app.quit_after_exports(agreed.to_vec(), restart);
@@ -172,8 +159,7 @@ impl MatrixClientApplication {
     }
 
     fn quit_after_exports(&self, agreed: Vec<crate::room_tab::RoomTab>, restart: bool) {
-        // After Run in Background the active window is hidden and a dialog on it would never show.
-        // Show the buddy list again as the parent.
+        // After Run in Background the active window is hidden and a dialog on it never shows.
         let mut parent = self.active_window();
         if crate::dialogs::room_export::live::count() > 0
             && !parent
@@ -200,8 +186,6 @@ impl MatrixClientApplication {
         );
     }
 
-    /// Handles stop signals from the session or a terminal like Quit. Saves and drafts are
-    /// written.
     #[cfg(unix)]
     pub(super) fn quit_on_signals(&self) {
         let app = self.downgrade();
@@ -225,7 +209,7 @@ impl MatrixClientApplication {
 
     pub(super) fn quit_now(&self) {
         self.imp().quitting.set(true);
-        // A window's save reads the window, so this flushes before closing.
+        // A window's save reads the window, so flush before closing.
         crate::support::debounce::flush_kept();
         crate::chat::keep_unsettled_voice_sends();
         for window in self.windows() {
@@ -235,7 +219,6 @@ impl MatrixClientApplication {
     }
 }
 
-// The first stop signal quits like Quit. A later one ends the process at once.
 #[cfg(unix)]
 #[derive(Debug, PartialEq, Eq)]
 enum Stop {
@@ -243,8 +226,7 @@ enum Stop {
     Exit,
 }
 
-// A second signal within this time counts as the same stop. A closed terminal or a
-// signal-forwarding launcher can send one stop twice.
+// A closed terminal or a signal-forwarding launcher can send one stop twice within this time.
 #[cfg(unix)]
 const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -275,7 +257,7 @@ fn stop_signals() -> Vec<libc::c_int> {
         .collect()
 }
 
-// Installs a listener that takes over each signal's action for the life of the process.
+// Installing a tokio listener replaces each signal's default action for the life of the process.
 #[cfg(unix)]
 async fn watch_stops(first: tokio::sync::oneshot::Sender<libc::c_int>) {
     use tokio::signal::unix::{signal, SignalKind};
@@ -357,10 +339,7 @@ mod tests {
     #[test]
     fn background_hold_ends_on_return() {
         skip_without_gtk!();
-        let app = MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         let guard = app.hold();
         app.imp().background_guard.replace(Some(guard));
 

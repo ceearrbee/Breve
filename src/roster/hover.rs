@@ -1,11 +1,7 @@
-//! Hover card of a room for the buddy-list row and the Home card, plus pure helpers for its lines.
-
 use gtk::prelude::*;
 
 use crate::models::RoomObject;
 
-// The user's note about the DM partner. `None` for a group room, an unresolved partner, or
-// no note.
 fn direct_note(room: &RoomObject) -> Option<String> {
     if !room.is_direct() {
         return None;
@@ -17,8 +13,7 @@ fn direct_note(room: &RoomObject) -> Option<String> {
     crate::contacts::note(&user_id)
 }
 
-// Longer than the motion events of one tooltip, short enough that a later hover shows
-// current data.
+// Longer than the motion events of one tooltip, short enough that a later hover shows current data.
 const CARD_FRESH_FOR: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn card_is_fresh(
@@ -36,8 +31,7 @@ pub(crate) enum Card {
     Message,
 }
 
-/// `Message` when `(x, y)` is in the `bounds` of the preview line, else `Room`.
-/// A keyboard tooltip has no position. It gets `Room`.
+/// A keyboard tooltip has no position and gets `Room`.
 pub(crate) fn card_for_point(
     bounds: Option<gtk::graphene::Rect>,
     x: f64,
@@ -55,8 +49,7 @@ pub(crate) fn card_for_point(
 pub(crate) type CardCache =
     std::cell::RefCell<Option<(String, Card, std::time::Instant, gtk::Widget)>>;
 
-/// Reuses `cache` while it is fresh and for the same room and card. GTK emits
-/// `query-tooltip` on each motion while a tooltip shows.
+/// GTK emits `query-tooltip` on each motion while a tooltip shows, so the card is cached.
 pub(crate) fn cached_card(cache: &CardCache, room: &RoomObject, want: Card) -> gtk::Widget {
     let room_id = room.room_id();
     let now = std::time::Instant::now();
@@ -65,7 +58,6 @@ pub(crate) fn cached_card(cache: &CardCache, room: &RoomObject, want: Card) -> g
             return card.clone();
         }
     }
-    // With no message to show, the room card is shown.
     let card = match want {
         Card::Message => super::hover_message::message_hover_card(room),
         Card::Room => None,
@@ -86,6 +78,54 @@ fn room_call_line(room: &RoomObject) -> Option<gtk::Label> {
             .css_classes(["caption", "partner-status"])
             .build()
     })
+}
+
+fn encryption_line(room: &RoomObject) -> Option<gtk::Label> {
+    room.lock().label().map(|label| {
+        gtk::Label::builder()
+            .label(label)
+            .xalign(0.0)
+            .css_classes(["dimmed", "caption"])
+            .build()
+    })
+}
+
+// Stays hidden for a never verified partner and with a third person present, as one "Verified"
+// would read as covering both.
+fn partner_trust_line(room: &RoomObject) -> Option<gtk::Label> {
+    let sdk_room = room
+        .room()
+        .filter(|sdk_room| room.is_direct() && sdk_room.active_members_count() <= 2)?;
+    let partner = crate::matrix::dm_partner(&sdk_room)?;
+    let line = gtk::Label::builder()
+        .visible(false)
+        .xalign(0.0)
+        .wrap(true)
+        .max_width_chars(34)
+        .css_classes(["caption"])
+        .build();
+    let client = sdk_room.client();
+    crate::support::widgets::on_tokio_ok(
+        &line,
+        async move { crate::matrix::trust_state(&client, &partner).await },
+        |line, state| {
+            let Ok(state) = state else { return };
+            if state.is_marked() {
+                line.set_label(&state.note());
+                state
+                    .tone()
+                    .into_iter()
+                    .for_each(|tone| line.add_css_class(tone));
+                line.set_visible(true);
+            }
+        },
+    );
+    Some(line)
+}
+
+fn append_trust(column: &gtk::Box, room: &RoomObject) {
+    let lines = [encryption_line(room), partner_trust_line(room)];
+    lines.iter().flatten().for_each(|line| column.append(line));
 }
 
 pub(crate) fn room_hover_card(room: &RoomObject) -> gtk::Widget {
@@ -130,7 +170,9 @@ pub(crate) fn room_hover_card(room: &RoomObject) -> gtk::Widget {
         );
     }
 
-    // The status comes from the room summary. The card sends no request.
+    append_trust(&column, room);
+
+    // The status comes from the room summary. The card must send no request.
     let partner_status = room.partner_status();
     if room.is_direct() && !partner_status.is_empty() {
         column.append(
@@ -224,6 +266,53 @@ mod tests {
         room.set_is_direct(true);
         room.set_direct_user_id("");
         assert_eq!(direct_note(&room), None);
+    }
+
+    #[test]
+    fn card_names_known_encryption() {
+        skip_without_gtk!();
+        let room: crate::models::RoomObject = glib::Object::new();
+        assert!(super::encryption_line(&room).is_none());
+        room.set_lock(crate::domain::trust_text::RoomLock::Open);
+        let line = super::encryption_line(&room).expect("a line");
+        assert_eq!(line.label(), "Not encrypted");
+    }
+
+    #[test]
+    fn group_dm_card_skips_partner_trust() {
+        use matrix_sdk::ruma::{room_id, user_id};
+        use matrix_sdk_test::{event_factory::EventFactory, JoinedRoomBuilder};
+        skip_without_gtk!();
+        for (members, shown) in [(2, true), (3, false)] {
+            let (_server, sdk_room) = glib::MainContext::default().block_on(
+                crate::test_support::on_runtime(async move {
+                    let (server, client) = crate::test_support::mock_client().await;
+                    let id = room_id!("!dm:localhost");
+                    server
+                        .mock_sync()
+                        .ok_and_run(&client, |builder| {
+                            let direct = EventFactory::new().direct();
+                            builder
+                                .add_joined_room(
+                                    JoinedRoomBuilder::new(id).set_joined_members_count(members),
+                                )
+                                .add_global_account_data(
+                                    direct.add_user(user_id!("@bob:localhost").to_owned(), id),
+                                );
+                        })
+                        .await;
+                    let room = client.get_room(id).expect("a synced room");
+                    (server, room)
+                }),
+            );
+            let room = crate::models::RoomObject::new(&sdk_room);
+            assert!(room.is_direct());
+            assert_eq!(
+                super::partner_trust_line(&room).is_some(),
+                shown,
+                "{members} members"
+            );
+        }
     }
 
     #[test]

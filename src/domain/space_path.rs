@@ -1,7 +1,7 @@
-//! Parents of a space, read from the rail order. The hierarchy is depth-first, which makes an
-//! entry's parent the last earlier entry with a smaller depth.
+//! The hierarchy is depth-first, so an entry's parent is the last earlier entry with a smaller
+//! depth.
 
-/// Returns parents topmost first, or empty for a root or an unknown ID.
+/// Topmost first.
 pub(crate) fn parents(hierarchy: &[(String, usize)], id: &str) -> Vec<String> {
     let Some(at) = hierarchy.iter().position(|(entry, _)| entry == id) else {
         return Vec::new();

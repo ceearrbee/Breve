@@ -1,6 +1,4 @@
-//! Voice message player with a waveform that shows before the download. Only a message with a
-//! waveform builds it, and other audio uses the plain `video::play_audio`.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -19,7 +17,6 @@ const WAVE_WIDTH: i32 = 180;
 const WAVE_HEIGHT: i32 = 28;
 const BAR_PX: f64 = 3.0;
 const GAP_PX: f64 = 2.0;
-// Minimum bar height, to keep silence visible.
 const LOWEST_PX: f64 = 2.0;
 const UNPLAYED_ALPHA: f64 = 0.35;
 const UNPLAYED_ALPHA_HC: f64 = 0.65;
@@ -37,12 +34,10 @@ pub(crate) struct Player {
 #[derive(Default)]
 struct State {
     shape: Option<VoiceShape>,
-    // Retire a replaced stream (`crate::support::media`).
+    // A replaced stream must be retired (`crate::support::media`).
     stream: Option<AudioStream>,
-    // Each new stream of the row starts at this speed.
     speed: Speed,
-    // Set while the file downloads after the first press. The button keeps focus and shows a
-    // spinner, and a second press does nothing.
+    // The button keeps focus while loading, and a second press does nothing.
     loading: bool,
 }
 
@@ -51,7 +46,7 @@ impl Player {
         self.state.borrow_mut().loading = loading;
         if loading {
             self.button.set_child(Some(&adw::Spinner::new()));
-            let words = gettextrs::gettext("Loading voice message…");
+            let words = gettext("Loading voice message…");
             self.button.set_tooltip_text(Some(&words));
             self.button
                 .update_property(&[gtk::accessible::Property::Label(&words)]);
@@ -61,10 +56,6 @@ impl Player {
         if !loading {
             self.refresh();
         }
-    }
-
-    fn is_loading(&self) -> bool {
-        self.state.borrow().loading
     }
 
     fn new(row: &ChatRow) -> Self {
@@ -82,9 +73,7 @@ impl Player {
             .property("valign", gtk::Align::Center)
             .build();
         wave.add_css_class("voice-wave");
-        wave.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Position",
-        ))]);
+        wave.update_property(&[gtk::accessible::Property::Label(&gettext("Position"))]);
         wave.set_draw_func(glib::clone!(
             #[strong]
             state,
@@ -107,7 +96,7 @@ impl Player {
         for class in ["flat", "caption", "numeric"] {
             speed_button.add_css_class(class);
         }
-        crate::support::widgets::name_control(&speed_button, &gettextrs::gettext("Playback Speed"));
+        crate::support::widgets::name_control(&speed_button, &gettext("Playback Speed"));
         speed_button.connect_clicked(weak!(row, move |_| row.cycle_voice_speed()));
         let root = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         root.add_css_class("voice-player");
@@ -131,7 +120,6 @@ impl Player {
         self.state.borrow().stream.clone()
     }
 
-    // A screen reader gets the speed as the button description.
     fn show_speed(&self) {
         let speed = self.state.borrow().speed;
         if let Some(label) = self.speed_button.child().and_downcast::<gtk::Label>() {
@@ -147,9 +135,9 @@ impl Player {
         let stream = state.stream.as_ref();
         let playing = stream.is_some_and(MediaStreamExt::is_playing);
         let (icon, words) = if playing {
-            ("media-playback-pause-symbolic", gettextrs::gettext("Pause"))
+            ("media-playback-pause-symbolic", gettext("Pause"))
         } else {
-            ("media-playback-start-symbolic", gettextrs::gettext("Play"))
+            ("media-playback-start-symbolic", gettext("Play"))
         };
         self.button.set_icon_name(icon);
         self.button.set_tooltip_text(Some(&words));
@@ -213,7 +201,6 @@ impl ChatRow {
         player.set_loading(false);
     }
 
-    /// A row that never held a voice message builds no player.
     pub(crate) fn stop_voice(&self) {
         let Some(player) = self.imp().media_voice.get() else {
             return;
@@ -243,9 +230,8 @@ impl ChatRow {
             return;
         };
         let Some(stream) = player.stream() else {
-            if !player.is_loading() {
+            if !player.state.borrow().loading {
                 self.play_media();
-                // The flag is on only where a download started.
                 if self.imp().loading_playback.get() {
                     player.set_loading(true);
                 }
@@ -262,7 +248,6 @@ impl ChatRow {
         }
     }
 
-    // Applies to the playing stream and every later one.
     fn cycle_voice_speed(&self) {
         let Some(player) = self.imp().media_voice.get() else {
             return;
@@ -290,7 +275,6 @@ impl ChatRow {
         }
     }
 
-    // Ignores a stream that this row no longer plays.
     fn refresh_voice(&self, stream: &AudioStream) {
         let Some(player) = self.imp().media_voice.get() else {
             return;
@@ -301,7 +285,6 @@ impl ChatRow {
     }
 }
 
-// The idle player alone, for a figure in the manual.
 #[cfg(test)]
 pub(crate) fn sample(shape: VoiceShape) -> gtk::Widget {
     let row = ChatRow::default();
@@ -409,7 +392,6 @@ fn fitting_bars(width: f64) -> usize {
     fit
 }
 
-// Spreads the bars when the waveform is short.
 fn pitch(count: usize, width: f64) -> f64 {
     if count == 0 {
         return 0.0;
@@ -419,7 +401,7 @@ fn pitch(count: usize, width: f64) -> f64 {
     pitch
 }
 
-// Played fraction in 0..1. A stream that doesn't know its length yet uses the message length.
+// A stream that doesn't know its length yet uses the message length.
 fn progress(position: i64, duration: i64, length: Option<Duration>) -> f64 {
     let total = if duration > 0 {
         micros(duration)
@@ -432,7 +414,6 @@ fn progress(position: i64, duration: i64, length: Option<Duration>) -> f64 {
     (micros(position).as_secs_f64() / total.as_secs_f64()).clamp(0.0, 1.0)
 }
 
-// A bar counts as played once its middle is behind the progress.
 fn played(index: usize, count: usize, progress: f64) -> bool {
     #[expect(clippy::cast_precision_loss, reason = "a few hundred bars")]
     let middle = (index as f64 + 0.5) / count as f64;

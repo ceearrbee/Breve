@@ -1,6 +1,3 @@
-//! Files tab of the Files and Widgets dialog ([`present`]) is a searchable gallery of the room's
-//! files with a detail panel. The Links chip lists URLs instead ([`links`]).
-
 mod browser;
 mod days;
 mod detail;
@@ -17,6 +14,7 @@ pub(crate) use media::save_name;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
 use crate::matrix::{FileKind, FileSort, RoomFile};
@@ -25,7 +23,6 @@ pub(crate) use item::FileObject;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Chip {
-    // `None` is "All".
     Files(Option<FileKind>),
     Links,
 }
@@ -33,9 +30,9 @@ enum Chip {
 impl Chip {
     fn label(self) -> String {
         match self {
-            Self::Files(None) => gettextrs::gettext("All"),
+            Self::Files(None) => gettext("All"),
             Self::Files(Some(kind)) => kind.label(),
-            Self::Links => gettextrs::gettext("Links"),
+            Self::Links => gettext("Links"),
         }
     }
 }
@@ -96,11 +93,9 @@ mod imp {
         #[template_child]
         pub load_older_button: TemplateChild<gtk::Button>,
         pub scan_from: RefCell<Option<String>>,
-        // Newest scan generation. Answers from older scans, such as a previous room, are dropped.
         pub(crate) scan_load: crate::support::generation::Generation,
         // Caption edits whose file the scans haven't covered yet.
         pub(crate) edits: RefCell<crate::matrix::CaptionEdits>,
-        // Total events, across scans, that this device can't decrypt.
         pub(crate) unreadable: Cell<usize>,
         pub(crate) detail_event: RefCell<Option<String>>,
         pub(crate) detail_link: RefCell<Option<String>>,
@@ -108,20 +103,15 @@ mod imp {
         pub(crate) showing_links: Cell<bool>,
 
         pub(crate) room: RefCell<Option<matrix_sdk::Room>>,
-        // Unfiltered list that the filtered view rebuilds from, so narrowing a search loses
-        // nothing.
         pub(crate) all_files: RefCell<Vec<RoomFile>>,
         pub(crate) store: OnceCell<gio::ListStore>,
-        // Rows that survive a filter change keep their focus.
         pub(crate) filtered: OnceCell<gtk::FilterListModel>,
         pub(crate) filter: OnceCell<gtk::CustomFilter>,
         pub(crate) criteria: RefCell<(Option<FileKind>, Option<String>, String)>,
         pub(crate) kind: Cell<Option<FileKind>>,
         pub(crate) sort: Cell<FileSort>,
         pub(crate) sections: OnceCell<gtk::SortListModel>,
-        // User IDs of the sender dropdown entries after "Anyone".
         pub(crate) sender_ids: RefCell<Vec<String>>,
-        // Preview frame of the detail panel. Play swaps it for a player.
         pub(crate) detail_preview: RefCell<Option<gtk::Box>>,
         pub(crate) details: OnceCell<Rc<crate::dialogs::attachment_details::AttachmentDetails>>,
         #[expect(clippy::type_complexity)]
@@ -155,7 +145,6 @@ mod imp {
             self.parent_constructed();
             let obj = self.obj();
 
-            // Gallery and list share one store. Switching doesn't collect or filter again.
             let store = gio::ListStore::new::<FileObject>();
             let view = obj.downgrade();
             let filter = gtk::CustomFilter::new(move |item| {
@@ -383,14 +372,13 @@ impl RoomFilesView {
         );
     }
 
-    // Files and links of earlier scans stay with a toast. With none, the page offers Try Again.
     fn scan_failed(&self) {
         let imp = self.imp();
         let has_links = imp.links.get().is_some_and(|links| !links.is_empty());
         if !imp.all_files.borrow().is_empty() || has_links {
             crate::support::widgets::toast_near(
                 self,
-                &gettextrs::gettext("Breve couldn't load the older history"),
+                &gettext("Breve couldn't load the older history"),
             );
             return;
         }
@@ -400,7 +388,6 @@ impl RoomFilesView {
     fn apply(&self, mut files: crate::matrix::RoomFiles) {
         let imp = self.imp();
         let complete = files.complete();
-        // An incomplete scan covers only recent history. Offer loading older files.
         imp.load_older_button.set_visible(!complete);
         imp.unreadable
             .set(imp.unreadable.get().saturating_add(files.unreadable));
@@ -449,13 +436,11 @@ impl RoomFilesView {
             .set_visible(imp.sender_ids.borrow().len() > 1);
     }
 
-    // `None` is anyone.
     fn chosen_sender(&self) -> Option<String> {
         let imp = self.imp();
         crate::support::widgets::chosen_sender(&imp.sender_dropdown, &imp.sender_ids.borrow())
     }
 
-    // Touches the store only if the files or their order changed, keeping surviving rows.
     fn refilter(&self) {
         let imp = self.imp();
         let (Some(store), Some(filter), Some(filtered)) =
@@ -483,7 +468,6 @@ impl RoomFilesView {
 
         let objects: Vec<FileObject> =
             crate::support::list_model::items::<FileObject>(filtered).collect();
-        // The detail panel must not describe a file the new filter removed.
         let detail = imp.detail_event.borrow().clone();
         let still_listed = detail.is_some_and(|event| {
             objects
@@ -504,25 +488,22 @@ impl RoomFilesView {
         let imp = self.imp();
         imp.empty_page.set_icon_name(Some("folder-symbolic"));
         if imp.all_files.borrow().is_empty() {
-            imp.empty_page
-                .set_title(&gettextrs::gettext("No files yet"));
-            imp.empty_page.set_description(Some(&gettextrs::gettext(
+            imp.empty_page.set_title(&gettext("No files yet"));
+            imp.empty_page.set_description(Some(&gettext(
                 "Photos, videos, audio, and documents shared in this room appear here.",
             )));
         } else {
-            imp.empty_page
-                .set_title(&gettextrs::gettext("No matching files"));
+            imp.empty_page.set_title(&gettext("No matching files"));
             imp.empty_page
                 .set_description(Some(&if query.trim().is_empty() {
-                    gettextrs::gettext("No files of this type shared yet.")
+                    gettext("No files of this type shared yet.")
                 } else {
-                    gettextrs::gettext("Try a different search, or another kind of file.")
+                    gettext("Try a different search, or another kind of file.")
                 }));
         }
         imp.content_stack.set_visible_child_name("empty");
     }
 
-    // Below 720 sp the details collapse over the files. Below 500 sp the filters stack.
     fn narrow_breakpoints(&self) -> [adw::Breakpoint; 2] {
         let below = |width: f64| {
             adw::Breakpoint::new(adw::BreakpointCondition::new_length(
@@ -561,7 +542,6 @@ impl RoomFilesView {
     }
 }
 
-/// Which event, who shared it, and a one-line text to quote: a file's description or a link's URL.
 #[derive(Debug, Clone)]
 pub(crate) struct FileTarget {
     pub(crate) event_id: String,
@@ -581,7 +561,6 @@ fn matches_criteria(
         && crate::matrix::file_matches_query(file, query)
 }
 
-// Reuses objects the store already holds, keeping their thumbnails. A new object fetches again.
 fn reuse_objects(store: &gio::ListStore, files: Vec<RoomFile>) -> Vec<FileObject> {
     let key = |file: &RoomFile| (file.event_id.clone(), file.file_name.clone());
     let mut held: std::collections::HashMap<_, FileObject> = store
@@ -619,11 +598,10 @@ fn store_matches_files(store: &gio::ListStore, files: &[RoomFile]) -> bool {
 #[cfg(test)]
 mod tests;
 
-/// `None` if there is nothing to say.
 pub(crate) fn coverage_note(complete: bool, unreadable: usize) -> Option<String> {
     let mut lines = Vec::new();
     if !complete {
-        lines.push(gettextrs::gettext("Showing files from recent history."));
+        lines.push(gettext("Showing files from recent history."));
     }
     if unreadable > 0 {
         let count = u32::try_from(unreadable).unwrap_or(u32::MAX);

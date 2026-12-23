@@ -1,6 +1,3 @@
-//! Buddy list collapse stages, driven by the narrow breakpoint, divider drags, window-edge
-//! resizes and the icon strip toggle. See `crate::roster::collapse`.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
@@ -10,8 +7,6 @@ use crate::domain::layout::Collapse;
 const COLLAPSE_GLIDE_MS: u32 = 200;
 
 impl MatrixClientWindow {
-    /// Below `NARROW_WIDTH` the buddy list collapses to the icon strip, and a wider window restores
-    /// the user's choice. It never keeps a collapse. Reads `auto-scale-to-window` when it fires.
     pub(super) fn install_narrow_breakpoint(&self) {
         let condition = adw::BreakpointCondition::new_length(
             adw::BreakpointConditionLengthType::MaxWidth,
@@ -24,19 +19,14 @@ impl MatrixClientWindow {
         self.add_breakpoint(breakpoint);
     }
 
-    /// Lets the window shrink to the icon strip by giving a hidden buddy list no minimum size.
-    /// With no pane docked, dragging the window edge acts as the drag, on the same ranges. The
-    /// icon strip is the minimum width there. Only a docked conversation can remove the buddy
-    /// list.
+    /// A hidden buddy list gets no minimum size, so the window can shrink to the icon strip.
     pub(super) fn offer_the_icon_dock(&self) {
         let roster = self.imp().roster_view.get();
-        roster.set_list_collapse_available(true);
-        // A saved Away comes back when a pane docks.
+        roster.offer_list_collapse();
         roster.set_collapse_transient(crate::settings::roster_collapse().at_least_icon_strip());
         self.connect_default_width_notify(MatrixClientWindow::snap_roster_edge);
     }
 
-    // Never writes or undoes the user's choice. Does nothing while a pane is docked.
     fn snap_roster_edge(&self) {
         let imp = self.imp();
         if imp.panes.borrow().is_some() {
@@ -60,7 +50,6 @@ impl MatrixClientWindow {
         roster.set_collapse_transient(wanted);
     }
 
-    /// Onboarding pointers don't run here. Their targets collapse away.
     pub(crate) fn narrow(&self) -> bool {
         self.imp().narrow.get()
     }
@@ -73,7 +62,6 @@ impl MatrixClientWindow {
             narrow,
             auto_scale,
         );
-        // With no pane docked, a hidden buddy list leaves the window empty.
         if self.pane().is_none() {
             collapse = collapse.at_least_icon_strip();
         }
@@ -88,19 +76,15 @@ impl MatrixClientWindow {
         if !imp.split_collapse_wired.replace(true) {
             self.connect_the_split_collapse();
         }
-        roster.set_list_collapse_available(true);
+        roster.offer_list_collapse();
         roster.set_collapse(crate::settings::roster_collapse());
     }
 
     fn connect_the_split_collapse(&self) {
         let imp = self.imp();
         let roster = imp.roster_view.get();
-        // Move the divider with the collapse to give the pane the free width. Show the way back
-        // to the buddy list when no other control is on screen.
         roster.connect_collapse(weak!(self as window, move |collapse| window
             .follow_the_collapse(collapse)));
-        // Debounced write of the width, built once and run once per burst. See
-        // `snap_roster_split`.
         let keep_width = crate::support::debounce::coalesce_kept(
             250,
             weak!(self as window, move || {
@@ -113,8 +97,8 @@ impl MatrixClientWindow {
         imp.session_split
             .connect_position_notify(weak!(self as window, move |split| window
                 .snap_roster_split(split.position(), &keep_width)));
-        // `Gtk.Paned` emits no signal at the start or end of a drag. A capture-phase controller
-        // reads the press and the release.
+        // `Gtk.Paned` emits no signal at the start or end of a drag, so a capture-phase controller
+        // reads press and release.
         let pointer = gtk::EventControllerLegacy::new();
         pointer.set_propagation_phase(gtk::PropagationPhase::Capture);
         pointer.connect_event(glib::clone!(
@@ -129,8 +113,8 @@ impl MatrixClientWindow {
                     EventType::ButtonRelease | EventType::TouchEnd | EventType::TouchCancel => {
                         window.pointer_released();
                     }
-                    // A drag and drop takes the release. The first motion with no button held
-                    // ends the press.
+                    // A drag and drop takes the release. The first motion with no button held ends
+                    // the press.
                     EventType::MotionNotify
                         if press_was_lost(
                             window.imp().pointer_down.get(),
@@ -160,8 +144,6 @@ impl MatrixClientWindow {
         self.settle_the_drag();
     }
 
-    /// The avatars, which followed the pointer out, glide back to their width. The list and the
-    /// names stay where the pointer left them.
     pub(super) fn settle_the_drag(&self) {
         let imp = self.imp();
         let roster = imp.roster_view.get();
@@ -177,8 +159,6 @@ impl MatrixClientWindow {
         }
     }
 
-    // After a toggle the divider glides (a jump looks like a flicker). It jumps with animations
-    // off or reduced motion on. After a drag it stops under the pointer.
     fn follow_the_collapse(&self, collapse: Collapse) {
         let imp = self.imp();
         let roster = imp.roster_view.get();
@@ -189,7 +169,6 @@ impl MatrixClientWindow {
         if let Some(previous) = imp.collapse_animation.take() {
             previous.pause();
         }
-        // The drag already controls the divider, and a glide would trail the pointer.
         if let Some(pointer) = imp.drag_landing.take() {
             self.land_the_collapse(
                 collapse,
@@ -203,7 +182,6 @@ impl MatrixClientWindow {
             crate::settings::ROSTER_WIDTH.get(),
         );
         let from = imp.session_split.position();
-        // A pane that is off screen has no distance to animate and no frame clock.
         if !crate::appearance::motion_allowed()
             || !imp.session_split.is_mapped()
             || (position - from).abs() < 1
@@ -211,8 +189,7 @@ impl MatrixClientWindow {
             self.land_the_collapse(collapse, position);
             return;
         }
-        // During the glide, a buddy list narrower than its minimum must be free to shrink. The
-        // stage sets the shrink flag again after the divider stops.
+        // During the glide the buddy list must be free to shrink below its minimum.
         imp.session_split.set_shrink_start_child(true);
         let target = adw::CallbackAnimationTarget::new(weak!(self as window, move |value| {
             #[expect(clippy::cast_possible_truncation)]
@@ -245,33 +222,29 @@ impl MatrixClientWindow {
             .is_some_and(|animation| animation.state() == adw::AnimationState::Playing)
     }
 
-    // The reveal comes last. A visible column at icon strip width is below its minimum and GTK
-    // logs a warning.
+    // The reveal comes last. A visible column at icon strip width is below its minimum and GTK logs
+    // a warning.
     fn land_the_collapse(&self, collapse: Collapse, position: i32) {
         let imp = self.imp();
         imp.snapping.set(true);
         imp.session_split.set_position(position);
-        // `Gtk.Paned` stops a drag at a non-shrinking child's minimum. The avatars shrink only
-        // while a pointer is down, which lets a drag follow past the icon strip. At rest they keep
-        // their minimum, or the pane would push them off the window start.
+        // Avatars shrink only during a press, so a drag can pass the icon strip. At rest they keep
+        // their minimum, or the pane pushes them off the start.
         let shrink = match collapse {
             Collapse::Away => true,
             Collapse::IconStrip => imp.pointer_down.get(),
             Collapse::List | Collapse::Names => false,
         };
         imp.session_split.set_shrink_start_child(shrink);
-        // The reveal moves the divider and runs inside the guard too. Reading it as a drag would
+        // The reveal moves the divider and runs inside the guard, or it would read as a drag and
         // collapse the list again.
         imp.roster_view.get().reveal_the_list();
         imp.snapping.set(false);
     }
 
-    /// A drag is the user's choice and persists. `keep_width` is the debounced write of
-    /// `roster-width`, 250 ms after a burst starts. A drag fires this handler once a frame.
     pub(super) fn snap_roster_split(&self, position: i32, keep_width: &impl Fn()) {
         let imp = self.imp();
-        // The snap and the glide both move the divider, and neither is a drag. The glide is read
-        // from the animation, which means a glide that never ends blocks nothing.
+        // The glide is read from the animation, so a glide that never ends blocks nothing.
         if imp.snapping.get() || self.gliding() {
             return;
         }
@@ -287,9 +260,6 @@ impl MatrixClientWindow {
             roster.set_collapse(wanted);
             imp.drag_landing.set(None);
         }
-        // A `Gtk.Paned` takes its position from the pointer on each motion event. The list and the
-        // names follow it. The avatars and away keep their position, or the pointer would stretch
-        // them open. The release ranges bring the list back.
         match roster.collapse() {
             Collapse::List => {
                 imp.pending_roster_width.set(position);
@@ -303,9 +273,8 @@ impl MatrixClientWindow {
         }
     }
 
-    // A `position` that is already set stays, which settles the divider and avoids a loop. A
-    // window too narrow for the mark gets the widest position the pane allows, or the pane
-    // moves the divider back on each frame.
+    // A position already set stays, to avoid a loop. A window too narrow for the mark gets the
+    // widest allowed, or the pane moves the divider back each frame.
     fn hold_the_divider(&self, position: i32, held: i32) {
         let imp = self.imp();
         let held = held.min(imp.session_split.max_position());
@@ -400,6 +369,26 @@ mod tests {
         assert_eq!(crate::settings::roster_collapse(), Collapse::Away);
         window.destroy();
         crate::settings::set_roster_collapse(Collapse::List);
+    }
+
+    #[test]
+    fn docked_chat_fits_narrow_window() {
+        skip_without_gtk!();
+        let window = docked_window();
+        window.set_default_size(500, 760);
+        crate::test_support::pump_for(std::time::Duration::from_millis(300));
+        let split = window.imp().session_split.get();
+        let pane = split.end_child().expect("the docked pane");
+        let free = split.width() - split.position();
+        let (narrow, got, wide) = (window.narrow(), pane.width(), window.width());
+        window.undock_pane();
+        let after = window.width_request();
+        window.destroy();
+        assert!(narrow, "breakpoint applied");
+        // The skin's frame takes a few pixels of the 640.
+        assert!(wide >= 620, "window {wide}px");
+        assert!(got <= free, "pane {got}px in {free}px");
+        assert_eq!(after, -1, "floor without a chat");
     }
 
     // The list window of the Classic layout is narrow, so the breakpoint fires at every start.

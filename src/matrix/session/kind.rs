@@ -1,6 +1,3 @@
-//! Classifies a [`SessionError`] so the login page can say it in plain words instead of
-//! showing SDK error text.
-
 use matrix_sdk::ruma::api::error::ErrorKind;
 
 use super::SessionError;
@@ -9,26 +6,19 @@ use super::SessionError;
 pub(crate) enum FailureKind {
     WrongCredentials,
     Deactivated,
-    /// Locked by a homeserver admin (`M_USER_LOCKED`).
     Locked,
-    /// Suspended by a homeserver admin (`M_USER_SUSPENDED`).
     Suspended,
-    /// The server name or URL names no homeserver, or discovery found none.
     UnknownServer,
     Network,
     ServerDown,
     RateLimited,
     Unsupported,
     Keyring,
-    /// No Secret Service on the session bus, or no bus at all.
     NoKeyring,
-    /// The saved session could not be read.
     StoredSession,
     Cancelled,
     NoBrowser,
-    /// A new login would replace the saved session on this device.
     SavedSessionPresent,
-    /// The proxy setting gives no usable client.
     Proxy,
     Other,
 }
@@ -36,7 +26,6 @@ pub(crate) enum FailureKind {
 impl SessionError {
     pub(crate) fn kind(&self) -> FailureKind {
         match self {
-            // A request that reached no homeserver is an `Error::Http` too.
             Self::Sdk(matrix_sdk::Error::Http(error)) => http_kind(error),
             Self::Sdk(error) => api_kind(error.client_api_error_kind()),
             Self::Http(error) => http_kind(error),
@@ -81,7 +70,7 @@ fn build_kind(error: &matrix_sdk::ClientBuildError) -> FailureKind {
     }
 }
 
-// Only an absent keyring needs a service started, and an unserved Secret portal counts as absent.
+// Only an absent keyring needs a service started. An unserved Secret portal counts as absent.
 #[cfg(unix)]
 fn keyring_kind(error: &oo7::Error) -> FailureKind {
     use oo7::ashpd::{Error as A, PortalError};
@@ -95,8 +84,8 @@ fn keyring_kind(error: &oo7::Error) -> FailureKind {
     }
 }
 
-// The keyring couldn't be reached, which says nothing about what it holds. A corrupt keyring
-// file is readable enough to count as holding a session.
+// An unreachable keyring says nothing about what it holds. A corrupt keyring file is readable
+// enough to count as holding a session.
 #[cfg(unix)]
 pub(super) fn keyring_unreachable(error: &SessionError) -> bool {
     use oo7::dbus::{Error as D, ServiceError};
@@ -117,18 +106,15 @@ pub(super) fn keyring_unreachable(_error: &SessionError) -> bool {
     false
 }
 
-// Breve's own keyring file is never absent.
 #[cfg(windows)]
 fn keyring_kind(_error: &crate::support::windows_keyring::Error) -> FailureKind {
     FailureKind::Keyring
 }
 
-// No bus, or nothing owns the Secret Service name.
 #[cfg(unix)]
 fn no_service(error: &zbus::Error) -> bool {
     use zbus::fdo::Error as F;
     match error {
-        // A service that is slow to start exists.
         zbus::Error::InputOutput(error) => error.kind() != std::io::ErrorKind::TimedOut,
         zbus::Error::Address(_) => true,
         zbus::Error::MethodError(name, ..) => matches!(

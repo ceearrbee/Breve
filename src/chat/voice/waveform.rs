@@ -1,16 +1,11 @@
-//! Recording levels (0..1), the 100 points of the message, and the time on the bar.
-
 use std::time::Duration;
 
-// Quietest level that still shows, in dB. Quieter reads as silence.
 const FLOOR_DB: f64 = -60.0;
-/// Waveform points a message has (MSC1767).
+/// MSC1767 waveform length.
 pub(crate) const POINTS: usize = 100;
-// A recording shorter than this is an accidental press and isn't sent.
 const SHORTEST: Duration = Duration::from_secs(1);
 pub(crate) const LONGEST: Duration = Duration::from_mins(15);
 
-/// Silence and a value that isn't a number are 0.
 pub(crate) fn unit_of_db(db: f64) -> f32 {
     if !db.is_finite() || db <= FLOOR_DB {
         return 0.0;
@@ -20,7 +15,6 @@ pub(crate) fn unit_of_db(db: f64) -> f32 {
     unit
 }
 
-/// `levels` as at most `points` values, each the mean of a run. A short recording keeps its levels.
 pub(crate) fn resample(levels: &[f32], points: usize) -> Vec<f32> {
     if points == 0 || levels.len() <= points {
         return levels.to_vec();

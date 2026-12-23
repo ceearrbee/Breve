@@ -1,6 +1,3 @@
-//! Optional live formatting for the composer. The buffer still holds Markdown, and this code paints
-//! what it means and fades the markers. [`spans`] is a pure tokenizer and the rest moves tags.
-
 use gtk::prelude::*;
 
 use super::helpers::next_stops;
@@ -57,8 +54,6 @@ const INLINE: [(&str, Style); 4] = [
     ("_", Style::Italic),
 ];
 
-/// The styled spans of `text`, in character offsets and in no order. An unclosed marker
-/// styles nothing: half-typed formatting is normal. Code wins over emphasis inside it.
 pub(super) fn spans(text: &str) -> Vec<Span> {
     let chars: Vec<char> = text.chars().collect();
     let mut spans = Vec::new();
@@ -66,7 +61,6 @@ pub(super) fn spans(text: &str) -> Vec<Span> {
     let mut at_line_start = true;
     let mut link_scan: Option<LinkScan> = None;
     while index < chars.len() {
-        // The first characters of the five kinds differ, so the order of the tries is free.
         if at_line_start {
             if let Some(end) = line_at(&chars, index, &mut spans) {
                 index = end;
@@ -108,7 +102,6 @@ fn line_at(chars: &[char], index: usize, spans: &mut Vec<Span>) -> Option<usize>
     Some(end)
 }
 
-// A raw HTML tag (`<u>`, `<font color="…">`) has an effect Markdown lacks. The tag fades.
 fn html_at(chars: &[char], index: usize, spans: &mut Vec<Span>) -> Option<usize> {
     let end = html_tag_at(chars, index)?;
     push(spans, index, end, Style::Marker);
@@ -212,8 +205,6 @@ fn html_tag_at(chars: &[char], index: usize) -> Option<usize> {
         .map(|i| i + 1)
 }
 
-// The next `]` and `)` after each index of a text. Scanning from every `[` of a long line
-// would cost one pass over the line per `[`.
 struct LinkScan {
     close: Vec<usize>,
     paren: Vec<usize>,
@@ -243,10 +234,6 @@ fn link_bounds(chars: &[char], index: usize, scan: &LinkScan) -> Option<(usize, 
     Some((index + 1, close, end + 1))
 }
 
-fn marker_color() -> gtk::gdk::RGBA {
-    gtk::gdk::RGBA::new(0.5, 0.5, 0.5, 1.0)
-}
-
 pub(super) fn install(buffer: &gtk::TextBuffer) {
     let table = buffer.tag_table();
     for style in Style::ALL {
@@ -264,7 +251,9 @@ pub(super) fn install(buffer: &gtk::TextBuffer) {
                 tag.set_left_margin(12);
             }
             Style::Link => tag.set_underline(gtk::pango::Underline::Single),
-            Style::Marker => tag.set_foreground_rgba(Some(&marker_color())),
+            Style::Marker => {
+                tag.set_foreground_rgba(Some(&gtk::gdk::RGBA::new(0.5, 0.5, 0.5, 1.0)));
+            }
         }
         table.add(&tag);
     }
@@ -276,7 +265,6 @@ pub(super) fn repaint(buffer: &gtk::TextBuffer) {
     repaint_text(buffer, &buffer.text(&start, &end, true));
 }
 
-/// [`repaint`] with the buffer's `text`, hidden characters included, already read.
 pub(super) fn repaint_text(buffer: &gtk::TextBuffer, text: &str) {
     let found = if crate::settings::COMPOSER_WYSIWYG.get() {
         spans(text)
@@ -293,9 +281,8 @@ pub(super) fn repaint_text(buffer: &gtk::TextBuffer, text: &str) {
     }
 }
 
-/// Makes the tag `name` cover exactly `wanted`, touching the buffer only where that changes
-/// something. GTK lays out every line again under a removed size tag, even where the tag
-/// wasn't. A removal over the whole buffer on each key therefore delayed the field's growth.
+/// Touch only changed ranges: GTK relays out every line under a removed size tag, which delayed the
+/// field's growth.
 pub(super) fn set_tag_ranges(buffer: &gtk::TextBuffer, name: &str, wanted: &[(i32, i32)]) {
     let Some(tag) = buffer.tag_table().lookup(name) else {
         return;
@@ -331,7 +318,6 @@ fn tag_ranges(buffer: &gtk::TextBuffer, tag: &gtk::TextTag) -> Vec<(i32, i32)> {
     ranges
 }
 
-/// `ranges` in a tag's stored form: sorted, no empty range, overlapping or touching ranges merged.
 pub(super) fn merged(ranges: &[(i32, i32)]) -> Vec<(i32, i32)> {
     let mut sorted: Vec<(i32, i32)> = ranges
         .iter()

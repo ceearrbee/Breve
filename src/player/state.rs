@@ -1,4 +1,3 @@
-//! Widget-free rules of the video player.
 //! Times are microseconds, as `gtk::MediaStream` reports them.
 
 use std::time::Duration;
@@ -7,14 +6,9 @@ use gtk::gdk;
 
 use crate::support::time::elapsed_label;
 
-/// Seek step of one arrow-key press. Voice messages use the same step.
 pub(crate) const STEP: i64 = 5_000_000;
-/// A playing video hides its controls this long after the last pointer motion.
 pub(crate) const IDLE: Duration = Duration::from_secs(2);
-/// A stream that played this long with a video track but no frame has no video decoder.
-/// The sound keeps playing.
 pub(crate) const NO_FRAME_AFTER: i64 = 2_000_000;
-// Clips without sound and shorter than this loop, like a GIF.
 const LOOP_SHORTER_THAN: i64 = 10_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,15 +31,12 @@ pub(crate) fn key_action(key: gdk::Key) -> Option<KeyAction> {
     }
 }
 
-/// A paused video always shows controls. A playing one shows them while the pointer moved
-/// less than [`IDLE`] ago (`idle` is `None` outside the player) or while `held` (focus in
-/// the bar, an open popover or a position drag).
+/// `idle` is `None` with the pointer outside the player. `held` covers focus in the bar, an open
+/// popover or a drag.
 pub(crate) fn controls_shown(playing: bool, idle: Option<Duration>, held: bool) -> bool {
     !playing || held || idle.is_some_and(|idle| idle < IDLE)
 }
 
-/// Wait before a playing video's bar hides, when a check must start. That needs a visible bar,
-/// a playing video, pointer motion and no pending check.
 pub(crate) fn idle_check_wait(
     shown: bool,
     playing: bool,
@@ -55,8 +46,7 @@ pub(crate) fn idle_check_wait(
     wait.filter(|_| shown && playing && !pending)
 }
 
-/// Moves `position` by `delta`, clamped to the stream. An unknown `duration` (0) bounds
-/// only the start.
+/// An unknown `duration` (0) bounds only the start.
 pub(crate) fn seek(position: i64, duration: i64, delta: i64) -> i64 {
     let at = position.saturating_add(delta).max(0);
     if duration > 0 {
@@ -66,7 +56,6 @@ pub(crate) fn seek(position: i64, duration: i64, delta: i64) -> i64 {
     }
 }
 
-/// Formats as "0:12 / 1:03", or "0:12" with no known length.
 pub(crate) fn time_label(position: i64, duration: i64) -> String {
     let label = |micros: i64| elapsed_label(Duration::from_micros(micros.max(0).unsigned_abs()));
     if duration > 0 {
@@ -76,12 +65,10 @@ pub(crate) fn time_label(position: i64, duration: i64) -> String {
     }
 }
 
-/// Audio files get their sound back at prepare and video doesn't, but the user's own choice wins.
 pub(crate) fn sound_on_at_prepare(has_video: bool, touched: bool) -> bool {
     !has_video && !touched
 }
 
-/// Sound On uses the current level, or full volume at 0, which would play nothing.
 pub(crate) fn level_for_sound_on(volume: f64) -> f64 {
     if volume < 0.01 {
         1.0
@@ -90,7 +77,6 @@ pub(crate) fn level_for_sound_on(volume: f64) -> f64 {
     }
 }
 
-/// Only a prepared stream knows its tracks. A loading file doesn't look silent.
 pub(crate) fn is_silent(prepared: bool, has_audio: bool) -> bool {
     prepared && !has_audio
 }
@@ -123,8 +109,6 @@ pub(crate) fn gave_no_frame(has_video: bool, frame_width: i32, position: i64) ->
     has_video && frame_width == 0 && position >= NO_FRAME_AFTER
 }
 
-/// Size of a `width` x `height` video filling a `max_w` x `max_h` box at its aspect
-/// ratio. Uses 16:9 before the first frame.
 pub(crate) fn fill_box(width: i32, height: i32, max_w: i32, max_h: i32) -> (i32, i32) {
     let (width, height) = if width > 0 && height > 0 {
         (i64::from(width), i64::from(height))
@@ -141,7 +125,6 @@ pub(crate) fn fill_box(width: i32, height: i32, max_w: i32, max_h: i32) -> (i32,
     }
 }
 
-/// Height of a `box_w` x `box_h` video drawn `width` wide, so a narrow pane keeps the aspect ratio.
 pub(crate) fn height_at(box_w: i32, box_h: i32, width: i32) -> i32 {
     if width < 0 || width >= box_w || box_w <= 0 {
         return box_h;

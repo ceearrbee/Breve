@@ -1,6 +1,3 @@
-//! Composer row layout. The field moves above the buttons when the row is too narrow for it
-//! (such as the side panel at a large size).
-
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
@@ -8,14 +5,12 @@ const SPACING: i32 = 2;
 
 const LINE_SPACING: i32 = 2;
 
-// Below this many characters the field stacks over the buttons.
 const LEAST_CHARS: i32 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Part {
     min: i32,
     nat: i32,
-    // True for the field, which takes the free width of the line.
     field: bool,
 }
 
@@ -35,8 +30,7 @@ fn tools_on_line(parts: &[Part]) -> i32 {
         .sum()
 }
 
-// True when the field would get less than `least` px on one line, so the row stacks.
-// Unknown width (`-1`) counts as one line.
+// A width of `-1` is unknown and counts as one line.
 fn stacks_at(parts: &[Part], width: i32, least: i32) -> bool {
     width >= 0 && parts.iter().any(|part| part.field) && width - tools_on_line(parts) < least
 }
@@ -89,8 +83,6 @@ fn height_of(parts: &[Part], heights: &[(i32, i32)], stacked: bool) -> (i32, i32
     )
 }
 
-// On one line each child gets the full height. Stacked, the buttons get a line `tools` high
-// under the field. Parts before the field sit at the start and the rest at the end.
 fn place(parts: &[Part], width: i32, height: i32, tools: Option<i32>) -> Vec<Place> {
     let widths: Vec<i32> = widths_at(parts, width, tools.is_some()).collect();
     let Some(tools) = tools else {
@@ -138,7 +130,6 @@ fn parts_of(widget: &gtk::Widget) -> Vec<(gtk::Widget, Part)> {
     parts
 }
 
-// `LEAST_CHARS` characters in `widget`'s font, so the minimum follows the room zoom.
 fn least_width(widget: &gtk::Widget) -> i32 {
     let metrics = widget.pango_context().metrics(None, None);
     metrics.approximate_char_width() * LEAST_CHARS / gtk::pango::SCALE
@@ -243,7 +234,6 @@ glib::wrapper! {
 }
 
 glib::wrapper! {
-    /// Children are laid out by [`ComposerRowLayout`].
     pub struct ComposerRow(ObjectSubclass<imp::ComposerRow>)
         @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;

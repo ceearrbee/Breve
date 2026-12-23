@@ -1,5 +1,4 @@
-//! Feature Guide: a chapter per part of Breve, with a grouped sidebar and interactive examples.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 
 use adw::prelude::*;
@@ -115,23 +114,9 @@ impl OnboardingTour {
         tour
     }
 
-    fn clear_pages(&self) {
-        let imp = self.imp();
-        while let Some(child) = imp.pages.first_child() {
-            imp.pages.remove(&child);
-        }
-        while let Some(row) = imp.chapter_list.first_child() {
-            imp.chapter_list.remove(&row);
-        }
-        imp.page_ids.borrow_mut().clear();
-        imp.rows.borrow_mut().clear();
-        imp.current.set(0);
-    }
-
     fn build_pages(&self, ids: &[&str]) {
         let imp = self.imp();
         let stack = imp.pages.get();
-        self.clear_pages();
 
         for page in catalog::pages() {
             if !includes_page(page.id, ids) {
@@ -214,11 +199,12 @@ impl OnboardingTour {
         let count = self.page_count();
         let last = is_last_page(index, count);
         imp.back_button.set_sensitive(back_enabled(index));
-        imp.next_button.set_label(&next_label(last));
+        imp.next_button
+            .set_label(&crate::onboarding::card::next_label(last));
         imp.skip_button.set_visible(!last);
 
         let counter = crate::support::i18n::fill(
-            &gettextrs::gettext("Page {current} of {total}"),
+            &gettext("Page {current} of {total}"),
             &[
                 ("{current}", &(index + 1).min(count.max(1)).to_string()),
                 ("{total}", &count.max(1).to_string()),
@@ -305,7 +291,7 @@ fn action_buttons(actions: &[catalog::PageAction], help: &str) -> gtk::Box {
         }
         column.append(&button);
     }
-    let more = gtk::Button::with_label(&gettextrs::gettext("Read More in Help"));
+    let more = gtk::Button::with_label(&gettext("Read More in Help"));
     more.set_action_name(Some("app.help-page"));
     more.set_action_target_value(Some(&help.to_variant()));
     more.add_css_class("flat");
@@ -367,14 +353,6 @@ const fn is_last_page(index: usize, count: usize) -> bool {
     index + 1 >= count
 }
 
-fn next_label(is_last: bool) -> String {
-    if is_last {
-        gettextrs::gettext("Done")
-    } else {
-        gettextrs::gettext("Next")
-    }
-}
-
 #[cfg(test)]
 thread_local! {
     static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -423,7 +401,10 @@ mod tests {
         skip_without_gtk!();
         let tour = OnboardingTour::default();
         assert!(!tour.imp().back_button.is_sensitive());
-        assert_eq!(tour.imp().next_button.label().unwrap(), next_label(false));
+        assert_eq!(
+            tour.imp().next_button.label().unwrap(),
+            crate::onboarding::card::next_label(false)
+        );
     }
 
     #[gtk::test]
@@ -432,7 +413,10 @@ mod tests {
         let tour = OnboardingTour::default();
         let last = tour.page_count() - 1;
         tour.sync_buttons_for(last);
-        assert_eq!(tour.imp().next_button.label().unwrap(), next_label(true));
+        assert_eq!(
+            tour.imp().next_button.label().unwrap(),
+            crate::onboarding::card::next_label(true)
+        );
         assert!(tour.imp().back_button.is_sensitive());
         assert!(!tour.imp().skip_button.is_visible(), "Skip beside Done");
         tour.sync_buttons_for(0);
@@ -515,11 +499,5 @@ mod tests {
     fn less_motion_means_no_transition() {
         assert_eq!(transition_for(true), gtk::StackTransitionType::Crossfade);
         assert_eq!(transition_for(false), gtk::StackTransitionType::None);
-    }
-
-    #[test]
-    fn two_forward_labels_differ() {
-        assert_ne!(next_label(true), next_label(false));
-        assert!(!next_label(true).is_empty());
     }
 }

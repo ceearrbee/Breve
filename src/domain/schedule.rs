@@ -1,3 +1,4 @@
+use gettextrs::gettext;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,10 +19,10 @@ impl Later {
 
     pub(crate) fn label(self) -> String {
         match self {
-            Self::HalfHour => gettextrs::gettext("In 30 Minutes"),
-            Self::Hour => gettextrs::gettext("In 1 Hour"),
-            Self::ThreeHours => gettextrs::gettext("In 3 Hours"),
-            Self::TomorrowMorning => gettextrs::gettext("Tomorrow at 9:00"),
+            Self::HalfHour => gettext("In 30 Minutes"),
+            Self::Hour => gettext("In 1 Hour"),
+            Self::ThreeHours => gettext("In 3 Hours"),
+            Self::TomorrowMorning => gettext("Tomorrow at 9:00"),
         }
     }
 }
@@ -37,7 +38,6 @@ pub(crate) fn delay(choice: Later, now: &glib::DateTime) -> Duration {
     }
 }
 
-// Wait until 9:00 the next day, or one day if the clock cannot compute that time.
 fn until_tomorrow_morning(now: &glib::DateTime) -> Duration {
     let morning = now.add_days(1).ok().and_then(|tomorrow| {
         glib::DateTime::new(

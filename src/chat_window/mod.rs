@@ -1,6 +1,3 @@
-//! A tabbed window of open rooms, with one [`RoomTab`] page each.
-//! [`crate::application`] owns the windows.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::gio;
@@ -104,8 +101,6 @@ mod imp {
             header.offer_main_menu(&self.primary_menu);
             header.host_tabs(&self.toolbar, &self.tab_bar);
             self.header.replace(Some(header));
-            // Ctrl+W closes the current tab. `Adw.TabView` already binds Ctrl+PageUp,
-            // Ctrl+PageDown and Alt+1 to Alt+9.
             let close_keys = gtk::EventControllerKey::new();
             close_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
             close_keys.connect_key_pressed(glib::clone!(
@@ -144,18 +139,17 @@ mod imp {
                 }
             ));
 
-            // A tab that arrives by drop or tear-off is selected after the signal. That selection
-            // isn't the user choosing another tab.
+            // A dropped or torn-off tab is selected after this signal, and that selection isn't a
+            // user tab switch.
             self.tab_view
                 .connect_page_attached(|_, _, _| super::hold_selects_to_idle());
-            // A tab that was at the bottom re-pins to the newest message when it becomes visible,
-            // showing messages that arrived while hidden.
+            // A tab that was at the bottom re-pins to the newest message when it becomes visible.
             self.tab_view.connect_selected_page_notify(glib::clone!(
                 #[weak(rename_to = window)]
                 self.obj(),
                 move |view| {
-                    // A tab switch by the user counts as an open. A drag to another
-                    // window doesn't, and neither does a selection made by an open.
+                    // Only a user's tab switch counts as an open. A drag to another window and a
+                    // selection made by an open don't.
                     let by_reader = crate::support::generation::tab_switched(
                         crate::support::generation::switch_counts(
                             view.selected_page().is_some(),
@@ -200,7 +194,7 @@ mod imp {
     }
     impl WidgetImpl for ChatWindow {}
     impl WindowImpl for ChatWindow {
-        // Closing the window removes its tabs without `close-page`. Remember each here for
+        // Closing the window removes its tabs without `close-page`, so remember each here for
         // Ctrl+Shift+T.
         fn close_request(&self) -> glib::Propagation {
             for i in 0..self.tab_view.n_pages() {
@@ -223,7 +217,6 @@ glib::wrapper! {
 impl ChatWindow {
     pub(crate) fn new(app: &impl IsA<gtk::Application>) -> Self {
         let window: Self = glib::Object::builder().property("application", app).build();
-        // Its own settings keys, separate from the buddy list window's.
         crate::settings::bind_chat_window_state(&window);
         window
     }
@@ -293,7 +286,6 @@ pub(crate) fn chat_view_in(view: &adw::TabView) -> Option<crate::chat::ChatView>
         .map(|tab| tab.chat_view())
 }
 
-/// Hooks `close_page`, which every close goes through. Call once per [`adw::TabView`].
 pub(crate) fn remember_closed_tabs(view: &adw::TabView) {
     view.connect_close_page(|_, page| {
         remember_closed_page(page);
@@ -309,7 +301,6 @@ fn remember_closed_page(page: &adw::TabPage) {
     }
 }
 
-/// Ids of rooms with a room tab. A thread tab doesn't count.
 pub(crate) fn open_room_ids_in(view: &adw::TabView) -> Vec<String> {
     room_pages(view)
         .filter(|(_, tab)| tab.is_room_view())
@@ -324,7 +315,6 @@ pub(crate) fn tab_count_in(view: &adw::TabView) -> usize {
         .count()
 }
 
-/// Records a thread with its root and a second view with its view number, for the restore.
 pub(crate) fn open_record_entries_in(view: &adw::TabView) -> Vec<String> {
     room_pages(view)
         .filter(|(_, tab)| !tab.room_id().is_empty())
@@ -332,7 +322,6 @@ pub(crate) fn open_record_entries_in(view: &adw::TabView) -> Vec<String> {
         .collect()
 }
 
-/// Tabs of chat windows and of the roster window's docked panes. Empty for any other window.
 pub(crate) fn room_tabs_of(window: &gtk::Window) -> Vec<RoomTab> {
     tab_views_of(window)
         .iter()
@@ -364,8 +353,7 @@ fn close_room_tabs(window: &gtk::Window, room_id: &str) {
     }
 }
 
-/// Runs at high priority. Waiting input and sync work would otherwise extend the hold over a
-/// user's click.
+/// High priority: waiting input and sync work would otherwise extend the hold over a user's click.
 pub(crate) fn hold_selects_to_idle() {
     let hold = crate::support::generation::hold_selects();
     let mut hold = Some(hold);
@@ -375,7 +363,6 @@ pub(crate) fn hold_selects_to_idle() {
     });
 }
 
-/// Recomputes the page title, which changes when a thread takes over the main chat.
 pub(crate) fn refresh_tab_title(tab: &RoomTab) {
     let Some(page) = tab.root().and_downcast::<gtk::Window>().and_then(|window| {
         tab_views_of(&window)
@@ -390,7 +377,6 @@ pub(crate) fn refresh_tab_title(tab: &RoomTab) {
     }
 }
 
-/// The main window has no selected tab while Home covers the tabs.
 pub(crate) fn selected_room_tab(window: &gtk::Window) -> Option<RoomTab> {
     if let Some(main) = window.downcast_ref::<crate::window::MatrixClientWindow>() {
         return main.selected_tab();
@@ -456,8 +442,8 @@ pub(crate) fn stop_detached_tabs(view: &adw::TabView) {
         }
     ));
     view.connect_page_detached(move |view, page, _| {
-        // `page-detached` also fires for a tab that moves to another window. Wait one turn, then a
-        // moved tab has a root in its new window and a closed tab has none.
+        // `page-detached` also fires for a tab that moves to another window. After one turn a moved
+        // tab has a root and a closed tab has none.
         let was_closed = take_page(&closed, page);
         let page = page.clone();
         let view = view.downgrade();
@@ -484,14 +470,13 @@ fn take_page(
     held
 }
 
-/// A session restore raises only the last tab. A raised tab maps and loads its history.
+/// A raised tab maps and loads its history, so a session restore raises only the last tab.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Raise {
     Now,
     Later,
 }
 
-// In a muted room only a mention needs attention, and only while `badge_when_muted` is on.
 fn tab_attention(count: u32, muted: bool, has_mention: bool, badge_when_muted: bool) -> bool {
     if muted {
         has_mention && badge_when_muted
@@ -500,7 +485,6 @@ fn tab_attention(count: u32, muted: bool, has_mention: bool, badge_when_muted: b
     }
 }
 
-// A tab that shows a thread counts that thread only, so room traffic outside it shows nothing.
 fn update_tab_badge(page: &adw::TabPage, room: &RoomObject) {
     let child = page.child();
     let tab = child.downcast_ref::<RoomTab>();

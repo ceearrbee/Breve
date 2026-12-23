@@ -1,8 +1,5 @@
-//! Each pane's position in a unit square, used to move the focus to a neighboring pane.
-
 use super::{Direction, Node, PaneId};
 
-// Tolerance for comparing sums of ratios.
 const EPSILON: f64 = 1e-9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +8,19 @@ pub(crate) enum Side {
     Right,
     Up,
     Down,
+}
+
+impl Side {
+    /// The layout tree counts from the start edge, which a right-to-left language draws on the
+    /// right.
+    pub(crate) fn in_layout(self) -> Self {
+        let rtl = gtk::Widget::default_direction() == gtk::TextDirection::Rtl;
+        match self {
+            Self::Left if rtl => Self::Right,
+            Self::Right if rtl => Self::Left,
+            side => side,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -74,8 +84,6 @@ pub(super) fn top_left(root: &Node) -> Option<PaneId> {
         .map(|(id, _)| *id)
 }
 
-/// The pane that touches `pane` on `side`. If more than one does, the one that shares the longest
-/// edge wins, then the first in reading order.
 pub(super) fn neighbor(root: &Node, pane: PaneId, side: Side) -> Option<PaneId> {
     let mut all = Vec::new();
     areas(root, UNIT, &mut all);

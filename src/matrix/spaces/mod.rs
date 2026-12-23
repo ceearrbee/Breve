@@ -1,6 +1,3 @@
-//! Space graph reads and edits for the roster filter. It is GTK-free and returns room ID strings
-//! matching `RoomObject`'s `room-id`.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
@@ -35,8 +32,7 @@ pub(crate) use parents::{
 pub(crate) use public::{public_hierarchy, HierarchyPage};
 pub(crate) use targets::forward_targets;
 
-// Servers from the SDK's `Room::route`. A link needs a non-empty `via` list, so an empty route
-// takes `fallback_servers`.
+// A link needs a non-empty `via` list, so an empty route takes `fallback_servers`.
 async fn link_servers(room: &Room) -> Vec<OwnedServerName> {
     match room.route().await {
         Ok(servers) if !servers.is_empty() => servers,
@@ -61,7 +57,6 @@ fn fallback_servers(room_id: &RoomId, client: &Client) -> Vec<OwnedServerName> {
     servers
 }
 
-// Sorts by case-folded name, then ID. An ID with no name sorts by itself.
 fn order_by_name(ids: &mut [String], names: &HashMap<String, String>) {
     ids.sort_by_cached_key(|id| {
         let name = names.get(id).unwrap_or(id);
@@ -69,8 +64,7 @@ fn order_by_name(ids: &mut [String], names: &HashMap<String, String>) {
     });
 }
 
-// Puts children with an `order` key first (by code point, as the spec says), then the rest by
-// `order_by_name`.
+// Children with an `order` key come first, by code point as the spec says.
 fn order_children(
     ids: &mut [String],
     names: &HashMap<String, String>,
@@ -88,10 +82,9 @@ fn order_children(
     });
 }
 
-/// Returns `(room_id, depth)`. Roots sort by name, children by `order` key then name, and
-/// orphans and cycles sit at depth 0. The SDK `SpaceService` graph isn't used. It is private,
-/// trusts `m.space.parent` without checking power, and keeps children with an empty `via`
-/// (removed).
+/// Returns `(room_id, depth)`. Orphans and cycles sit at depth 0. The SDK `SpaceService` graph
+/// isn't used: it is private, trusts `m.space.parent` without checking power, and keeps removed
+/// children (empty `via`).
 pub(crate) async fn space_hierarchy(client: &Client) -> Vec<(String, usize)> {
     let spaces: Vec<Room> = client
         .joined_rooms()
@@ -99,8 +92,7 @@ pub(crate) async fn space_hierarchy(client: &Client) -> Vec<(String, usize)> {
         .filter(|room| room.is_space())
         .collect();
     let space_ids: HashSet<String> = spaces.iter().map(|r| r.room_id().to_string()).collect();
-    // Read each name once. The room list answers a name only after a walk, and every sort below
-    // uses this map.
+    // Read each name once: the room list answers a name only after a walk.
     let names: HashMap<String, String> = spaces
         .iter()
         .filter_map(|room| {
@@ -126,9 +118,7 @@ pub(crate) async fn space_hierarchy(client: &Client) -> Vec<(String, usize)> {
             .filter_map(|(id, order)| Some((id, order?)))
             .collect();
         order_children(&mut kids, &names, &orders);
-        for kid in &kids {
-            has_parent.insert(kid.clone());
-        }
+        has_parent.extend(kids.iter().cloned());
         children.insert(space.room_id().to_string(), kids);
     }
 
@@ -147,13 +137,10 @@ pub(crate) async fn space_hierarchy(client: &Client) -> Vec<(String, usize)> {
             continue; // guard cycles / multi-parent
         }
         if let Some(kids) = children.get(&id) {
-            for kid in kids.iter().rev() {
-                stack.push((kid.clone(), depth + 1));
-            }
+            stack.extend(kids.iter().rev().map(|kid| (kid.clone(), depth + 1)));
         }
         out.push((id, depth));
     }
-    // Any space not reached (a cycle, or only reachable via itself) stays at the top level.
     for id in &space_ids {
         if !visited.contains(id) {
             out.push((id.clone(), 0));
@@ -177,8 +164,7 @@ pub(crate) fn joined_spaces_named(client: &Client) -> Vec<(String, String)> {
     spaces
 }
 
-/// Returns `(id, name, holds)` where `holds` means the space lists `room` as a child. The Access
-/// page offers these for a space rule.
+/// `holds` means the space lists `room` as a child.
 pub(crate) async fn spaces_holding(room: &Room) -> Vec<(OwnedRoomId, String, bool)> {
     let client = room.client();
     let mut out = Vec::new();
@@ -195,8 +181,7 @@ pub(crate) async fn spaces_holding(room: &Room) -> Vec<(OwnedRoomId, String, boo
     out
 }
 
-/// Joined spaces the user can add a room to, by name. The SDK's `editable_spaces` checks the same
-/// but needs a whole `SpaceService` graph and task.
+/// The SDK's `editable_spaces` checks the same but needs a whole `SpaceService` graph and task.
 pub(crate) async fn manageable_spaces(client: &Client) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (id, name) in joined_spaces_named(client) {
@@ -209,7 +194,6 @@ pub(crate) async fn manageable_spaces(client: &Client) -> Vec<(String, String)> 
     out
 }
 
-/// Excludes `room` itself, spaces that already list it, and spaces under it (a cycle).
 pub(crate) async fn spaces_that_can_take(room: &Room) -> Vec<(String, String)> {
     let client = room.client();
     let own = room.room_id().to_string();
@@ -233,8 +217,8 @@ pub(crate) async fn spaces_that_can_take(room: &Room) -> Vec<(String, String)> {
     out
 }
 
-/// Writes `m.space.child` and `m.space.parent` (needs state power in both). The SDK's
-/// `add_child_to_space` can send an empty `via` before members load, which removes the room.
+/// Needs state power in both rooms. The SDK's `add_child_to_space` can send an empty `via` before
+/// members load, which removes the room.
 pub(crate) async fn add_room_to_space(
     client: &Client,
     space_id: &RoomId,
@@ -260,7 +244,6 @@ pub(crate) async fn add_to_space_synced(
     Ok(())
 }
 
-/// `like` is the room itself or the room an upgrade replaced. Its order and star carry over.
 pub(super) async fn add_room_like(
     client: &Client,
     space_id: &RoomId,
@@ -274,7 +257,6 @@ pub(super) async fn add_room_like(
         .get_room(room_id)
         .ok_or_else(|| matrix_sdk::Error::InsufficientData)?;
 
-    // A room already in the space keeps its order and its star.
     let held = match super::state_fetch::fetch_key::<SpaceChildEventContent>(&space, like.as_str())
         .await
     {
@@ -290,8 +272,7 @@ pub(super) async fn add_room_like(
         .send_state_event_for_key(room_id, child_content)
         .await?;
 
-    // The parent link is optional in the spec, and a space manager need not manage the room. The
-    // room is in the space already.
+    // The parent link is optional in the spec, and a space manager need not manage the room.
     let held_parent =
         super::state_fetch::fetch_key::<SpaceParentEventContent>(&child, space_id.as_str()).await;
     let mut parent_content = SpaceParentEventContent::new(link_servers(&space).await);
@@ -315,7 +296,6 @@ pub(super) async fn add_room_like(
     Ok(())
 }
 
-/// Sends an empty child event (a removal in the spec), then drops the parent link if the user can.
 /// Not the SDK call: it writes nothing for a child the store doesn't hold yet, and it fails the
 /// whole removal when only the optional link back fails.
 pub(crate) async fn remove_room_from_space(
@@ -327,8 +307,7 @@ pub(crate) async fn remove_room_from_space(
         .get_room(space_id)
         .ok_or_else(|| "the space is not on this device".to_owned())?;
     let updates = space.subscribe_to_updates();
-    // Send `{}` rather than a redaction, which would drop out of state resolution (matrix-spec
-    // issue 2252).
+    // Send `{}`: a redaction would drop out of state resolution (matrix-spec issue 2252).
     space
         .send_state_event_raw("m.space.child", room_id.as_str(), serde_json::json!({}))
         .await
@@ -372,15 +351,12 @@ pub(crate) async fn remove_room_from_space(
     Ok(())
 }
 
-// Shorter in tests, which have no sync.
 const ECHO_WAIT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_millis(200)
 } else {
     std::time::Duration::from_secs(10)
 };
 
-// Re-checks `waiting` after each room update until it is false or `limit` passes. The next
-// store read then shows the change.
 async fn until_echo<F, Fut>(
     mut updates: tokio::sync::broadcast::Receiver<matrix_sdk::sync::RoomUpdate>,
     limit: std::time::Duration,
@@ -421,14 +397,12 @@ async fn suggested_children(space: &Room) -> HashSet<String> {
         .collect()
 }
 
-/// Keeps the event's servers and order. Refuses a child the homeserver holds as removed.
 pub(crate) async fn set_child_suggested(
     space: &Room,
     child: &RoomId,
     suggested: bool,
 ) -> Result<(), crate::matrix::RoomSettingsError> {
-    // Read from the homeserver: the store lags a move made a moment ago, and its order would undo
-    // the move.
+    // Read from the homeserver: the store lags a recent move, and its order would undo it.
     let mut content = match super::state_fetch::fetch_key::<SpaceChildEventContent>(
         space,
         child.as_str(),
@@ -449,7 +423,6 @@ pub(crate) async fn set_child_suggested(
     Ok(())
 }
 
-// `held` (the event the space already holds) keeps its order and star; `via` replaces the servers.
 fn with_servers(
     held: Option<SpaceChildEventContent>,
     via: Vec<OwnedServerName>,
@@ -484,9 +457,7 @@ pub(crate) async fn joined_rooms_named(client: &Client) -> Vec<(String, String)>
     rooms
 }
 
-// Tries the `via` of the space's child event, then `hint` (from the hierarchy, which also covers
-// a child state not yet synced), then `fallback_servers`. A bare room ID doesn't resolve, and
-// in room version 12 it names no server.
+// A bare room ID doesn't resolve, and in room version 12 it names no server.
 async fn child_servers(
     space: &Room,
     room_id: &RoomId,
@@ -528,7 +499,6 @@ pub(crate) async fn join_space_child(
     Ok(())
 }
 
-/// `reason` goes to the room's members with the knock.
 pub(crate) async fn knock_space_child(
     space: &Room,
     room_id: &str,
@@ -541,8 +511,8 @@ pub(crate) async fn knock_space_child(
     Ok(())
 }
 
-/// A room joined a moment ago has no create event until the next sync. Waits up to `limit` for one
-/// and returns false if no type arrived in time.
+/// A room joined a moment ago has no create event until the next sync. Returns false if no type
+/// arrived within `limit`.
 pub(crate) async fn is_space_once_known(room: &Room, limit: std::time::Duration) -> bool {
     let mut info = room.subscribe_info();
     let known = async {
@@ -556,8 +526,6 @@ pub(crate) async fn is_space_once_known(room: &Room, limit: std::time::Duration)
     room.is_space()
 }
 
-// A failed `listed` with local children shows them alone, while a failed `listed` with none is an
-// error.
 fn settle_children<S>(
     local: Result<HashSet<String>, String>,
     listed: Result<HashMap<String, S>, String>,
@@ -575,7 +543,6 @@ fn settle_children<S>(
     }
 }
 
-/// Inverts `space_id -> child ids` into `room_id -> space ids`, each list sorted and deduplicated.
 /// Most clients write only the child side.
 pub(crate) fn invert_child_map(
     space_children: &HashMap<String, HashSet<String>>,
@@ -596,8 +563,6 @@ pub(crate) fn invert_child_map(
     inverted
 }
 
-/// A declared parent that is a joined space, else the first joined space that lists the room.
-/// `None` for an orphan.
 pub(crate) fn primary_parent(
     declared_parents: &HashSet<String>,
     inverted: &[String],

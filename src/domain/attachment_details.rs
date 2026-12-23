@@ -1,6 +1,4 @@
-//! Details pane rows for one attachment, for the viewer, Files and Widgets, and the message
-//! menu. A fact the event doesn't give gets no row.
-
+use gettextrs::gettext;
 use std::time::Duration;
 
 use crate::domain::mime_type::is_gif;
@@ -18,7 +16,6 @@ pub(crate) enum Form {
 }
 
 impl Form {
-    /// The file flags a sticker or voice message. A GIF is a GIF kind or an `image/gif` image.
     pub(crate) fn of(file: &RoomFile) -> Self {
         if file.sticker {
             return Self::Sticker;
@@ -36,13 +33,13 @@ impl Form {
 
     pub(crate) fn label(self) -> String {
         match self {
-            Self::StillImage => gettextrs::gettext("Picture"),
-            Self::Gif => gettextrs::gettext("GIF"),
-            Self::Sticker => gettextrs::gettext("Sticker"),
-            Self::Video => gettextrs::gettext("Video"),
-            Self::Audio => gettextrs::gettext("Audio"),
-            Self::Voice => gettextrs::gettext("Voice message"),
-            Self::File => gettextrs::gettext("File"),
+            Self::StillImage => gettext("Picture"),
+            Self::Gif => gettext("GIF"),
+            Self::Sticker => gettext("Sticker"),
+            Self::Video => gettext("Video"),
+            Self::Audio => gettext("Audio"),
+            Self::Voice => gettext("Voice message"),
+            Self::File => gettext("File"),
         }
     }
 }
@@ -65,16 +62,16 @@ pub(crate) enum Field {
 impl Field {
     pub(crate) fn label(self) -> String {
         match self {
-            Self::Name => gettextrs::gettext("Name"),
-            Self::Kind => gettextrs::gettext("Kind"),
-            Self::Type => gettextrs::gettext("Type"),
-            Self::Size => gettextrs::gettext("Size"),
-            Self::Dimensions => gettextrs::gettext("Dimensions"),
-            Self::Length => gettextrs::gettext("Length"),
-            Self::SentBy => gettextrs::gettext("Sent by"),
-            Self::Sent => gettextrs::gettext("Sent"),
-            Self::Room => gettextrs::gettext("Room"),
-            Self::Encrypted => gettextrs::gettext("Encrypted"),
+            Self::Name => gettext("Name"),
+            Self::Kind => gettext("Kind"),
+            Self::Type => gettext("Type"),
+            Self::Size => gettext("Size"),
+            Self::Dimensions => gettext("Dimensions"),
+            Self::Length => gettext("Length"),
+            Self::SentBy => gettext("Sent by"),
+            Self::Sent => gettext("Sent"),
+            Self::Room => gettext("Room"),
+            Self::Encrypted => gettext("Encrypted"),
         }
     }
 }
@@ -96,7 +93,6 @@ impl Row {
     }
 }
 
-/// Holds no GTK widget or SDK type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Facts {
     pub(crate) name: String,
@@ -113,8 +109,6 @@ pub(crate) struct Facts {
 }
 
 impl Facts {
-    /// `room` names the room the file was sent in. A file with an encrypted media source counts as
-    /// encrypted.
     pub(crate) fn of(file: &RoomFile, room: Option<&str>) -> Self {
         Self {
             name: file.file_name.clone(),
@@ -141,13 +135,12 @@ fn text(value: &str) -> Option<&str> {
 
 const SHOWN_CHARS: usize = 100;
 
-// Removes hidden characters from a value another user chose and cuts it at [`SHOWN_CHARS`].
+// The sender chose `value`, which can hold hidden characters.
 fn shown(value: &str) -> Option<String> {
     let clean = crate::support::chars::visible(value);
     text(&clean).map(|value| crate::support::chars::prefix(value, SHOWN_CHARS).to_owned())
 }
 
-/// Rows for `facts` in [`Field`] order. An unknown fact gets no row.
 pub(crate) fn rows(facts: &Facts) -> Vec<Row> {
     let mut rows = Vec::new();
     let name = crate::support::chars::visible(&facts.name);
@@ -177,15 +170,15 @@ pub(crate) fn rows(facts: &Facts) -> Vec<Row> {
         rows.push(Row::new(Field::Room, room));
     }
     let encrypted = if facts.encrypted {
-        gettextrs::gettext("Yes")
+        gettext("Yes")
     } else {
-        gettextrs::gettext("No")
+        gettext("No")
     };
     rows.push(Row::new(Field::Encrypted, encrypted));
     rows
 }
 
-// Two users can share a name, so the row shows the name and the user ID. Copy gives the user ID.
+// Two users can share a name.
 fn sender_row(name: &str, user_id: &str) -> Option<Row> {
     let (name, user_id) = (name.trim(), user_id.trim());
     let value = match (name.is_empty(), user_id.is_empty()) {
@@ -203,7 +196,6 @@ fn sender_row(name: &str, user_id: &str) -> Option<Row> {
     })
 }
 
-/// A length as `m:ss`, or `h:mm:ss` for one hour or more.
 pub(crate) fn length_label(length: Duration) -> String {
     let seconds = length.as_secs();
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
@@ -221,21 +213,11 @@ mod tests {
 
     fn file(kind: FileKind) -> RoomFile {
         RoomFile {
-            event_id: Some("$1:example.org".to_owned()),
-            sender: "Alice".to_owned(),
-            sender_id: "@alice:example.org".to_owned(),
-            timestamp_ms: 1_700_000_000_000,
-            kind,
             file_name: "holiday.png".to_owned(),
             mime: Some("image/png".to_owned()),
             size: Some(2048),
-            caption: None,
-            source: MediaSource::Plain(matrix_sdk::ruma::OwnedMxcUri::from("mxc://hs/a")),
-            thumbnail_source: None,
             dimensions: Some((1920, 1080)),
-            duration: None,
-            voice: false,
-            sticker: false,
+            ..crate::test_support::room_file(kind)
         }
     }
 

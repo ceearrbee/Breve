@@ -212,7 +212,7 @@ fn room_header() -> adw::HeaderBar {
 fn info_line() -> gtk::Box {
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     line.add_css_class("room-info");
-    let size = super::avatar_sizes(crate::settings::avatar_size_choice()).header;
+    let size = super::avatar_sizes(crate::settings::AVATAR_SIZE_KEY.get()).header;
     let avatar = adw::Avatar::new(size, Some("Priya Shah"), true);
     avatar.set_custom_image(Some(&round_picture()));
     line.append(&avatar);

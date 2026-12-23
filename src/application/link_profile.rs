@@ -1,8 +1,6 @@
-//! Forwards a `matrix:` URL to the profile whose account is on its homeserver
-//! ([`crate::domain::profile_link`]). Only the main desktop file handles `matrix:`.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
 use super::MatrixClientApplication;
@@ -14,7 +12,6 @@ use crate::profile::{Profile, ProfileName};
 type Key = Option<ProfileName>;
 
 impl MatrixClientApplication {
-    /// Needs no window. A forward shows nothing here.
     pub(super) fn link_route(&self, uri: &str) -> (String, LinkProfile<Key>) {
         let live = self.imp().session.borrow().clone();
         let live_server = live
@@ -36,7 +33,6 @@ impl MatrixClientApplication {
         }
     }
 
-    // If the profile doesn't start, the URL opens here.
     fn forward_to(&self, key: &Key, uri: &str) {
         let profile = profile_in(&store::list(&Roots::live()), key);
         self.forward_profile(profile, uri);
@@ -47,7 +43,7 @@ impl MatrixClientApplication {
         let target = hopped(uri);
         let uri = uri.to_owned();
         let app = self.clone();
-        // A process with no window yet must not quit before the forward finishes.
+        // Hold, so a process with no window yet doesn't quit before the forward finishes.
         let hold = self.hold();
         glib::spawn_future_local(async move {
             let _hold = hold;
@@ -67,7 +63,7 @@ impl MatrixClientApplication {
                 app.route_uri(&uri);
                 if let Some(window) = app.roster_window() {
                     window.toast(
-                        &gettextrs::gettext(
+                        &gettext(
                             "The profile “{}” didn't open, so the address opened in this profile.",
                         )
                         .replace("{}", &shown),
@@ -77,15 +73,14 @@ impl MatrixClientApplication {
         });
     }
 
-    // Several other profiles match the URL's homeserver, so the user picks one or opens it here.
     fn ask_profile(&self, uri: &str, keys: Vec<Key>) {
         let Some(window) = self.roster_window() else {
             return;
         };
-        let dialog = crate::support::widgets::alert(Some(&gettextrs::gettext("Open in Which Profile?")),
-            Some(&gettextrs::gettext(
+        let dialog = crate::support::widgets::alert(Some(&gettext("Open in Which Profile?")),
+            Some(&gettext(
                 "More than one profile has an account on this address's homeserver. Select the profile to open it in.",
-            )), &[("cancel", &gettextrs::gettext("_Cancel")), ("here", &gettextrs::gettext("Open in _This Profile"))]);
+            )), &[("cancel", &gettext("_Cancel")), ("here", &gettext("Open in _This Profile"))]);
         let list = crate::support::widgets::boxed_list();
         let records = account::all(&Roots::live());
         let entries = store::list(&Roots::live());
@@ -112,7 +107,7 @@ fn profile_row(
     user: &str,
     uri: &str,
 ) -> adw::ActionRow {
-    // Show the label and user ID as plain text, not markup.
+    // The label and user ID must be plain text, not markup.
     let row = adw::ActionRow::builder()
         .use_markup(false)
         .title(title_of(&profile))
@@ -132,13 +127,12 @@ fn profile_row(
 
 fn title_of(profile: &Profile) -> String {
     if profile.is_default() {
-        gettextrs::gettext("Main")
+        gettext("Main")
     } else {
         profile.label()
     }
 }
 
-// The caller reads the store once for all rows and passes `entries`.
 fn profile_in(entries: &[store::Entry], key: &Key) -> Profile {
     let Some(name) = key else {
         return Profile::default();
@@ -152,12 +146,11 @@ fn profile_in(entries: &[store::Entry], key: &Key) -> Profile {
         )
 }
 
-// Marks a URL that one profile already forwarded to another. The mark lives in the URL: a
-// running profile receives it over D-Bus, and the environment can't carry a flag.
+// The mark lives in the URL as a running profile gets it over D-Bus, where the environment
+// can't carry a flag.
 const HOP: &str = "x-breve-hop:";
 
-// Returns the URL without its hop mark, and where it goes. The live session takes priority over
-// its record. A forwarded URL opens here, so stale records can't bounce it back and forth.
+// A forwarded URL opens here, so stale records can't bounce it back and forth.
 fn decide(
     uri: &str,
     records: &[(Key, Account)],
@@ -179,12 +172,11 @@ pub(super) fn needs_window(to: &LinkProfile<Key>) -> bool {
     !matches!(to, LinkProfile::Forward(_))
 }
 
-// A forward that didn't start opens the URL here so it isn't lost.
 fn opens_here(outcome: Option<&crate::profile::OpenOutcome>) -> bool {
     !matches!(outcome, Some(crate::profile::OpenOutcome::Started))
 }
 
-// The live session takes priority over its record, which an earlier run wrote.
+// The live session overrides its record, which an earlier run wrote.
 fn known_profiles(
     records: &[(Key, Account)],
     here: &Key,
@@ -211,7 +203,6 @@ fn known_profiles(
     known
 }
 
-/// Writes this profile's account record for other profiles to read.
 pub(super) fn note_account(client: &Client) {
     let Some(user) = client.user_id() else {
         return;
@@ -226,7 +217,6 @@ pub(super) fn note_account(client: &Client) {
     );
 }
 
-/// After sign-out, no URL is forwarded to this profile.
 pub(super) fn forget_account() {
     crate::logging::warn_err(
         "failed to remove profile account record",

@@ -1,6 +1,3 @@
-//! Identity header layout puts avatar, name, actions and menu on one line. In a narrow column the
-//! actions wrap under the name and the buddy list can narrow without losing one.
-
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
@@ -15,7 +12,6 @@ struct Part {
     min: i32,
     nat: i32,
     height: i32,
-    /// The name, which takes the line's free width.
     filler: bool,
     wraps: bool,
 }
@@ -32,7 +28,6 @@ fn one_line_width(parts: &[Part]) -> i32 {
     line_width(parts.iter().map(|part| part.min))
 }
 
-// The wider of the line without the actions and the actions alone.
 fn min_width(parts: &[Part]) -> i32 {
     let line = line_width(parts.iter().filter(|part| !part.wraps).map(|part| part.min));
     parts
@@ -46,7 +41,7 @@ fn natural_width(parts: &[Part]) -> i32 {
     line_width(parts.iter().map(|part| part.nat))
 }
 
-// An unknown `width` (`-1`) is one line.
+// A `width` of `-1` is unknown and counts as one line.
 fn wraps_at(parts: &[Part], width: i32) -> bool {
     width >= 0 && width < one_line_width(parts)
 }
@@ -67,8 +62,6 @@ fn height_at(parts: &[Part], width: i32) -> i32 {
     under.map_or(line, |under| line + LINE_SPACING + under)
 }
 
-// Each part of the line gets its natural width while there is space, and the filler gets
-// the rest. A part that wraps goes at the end of the second line.
 fn place(parts: &[Part], width: i32, height: i32) -> Vec<Place> {
     let wrap = wraps_at(parts, width);
     let on_line = |part: &Part| !(wrap && part.wraps);

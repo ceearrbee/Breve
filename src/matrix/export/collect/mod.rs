@@ -1,6 +1,7 @@
-//! Reads a room's whole history for an export from `/messages`, back to the first message. It
-//! bypasses the event cache so an open tab of the room doesn't grow by the whole history.
+//! Reads history from `/messages` and bypasses the event cache, so an open tab of the room doesn't
+//! grow by the whole history.
 
+use gettextrs::gettext;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -24,15 +25,15 @@ use crate::matrix::history::{page_back, SenderNames};
 
 const REQUEST_LIMIT: u32 = 100;
 
-// Cap of 200 000 events per export. The history is held in memory.
+// Cap of 200 000 events per export, as the history is held in memory.
 const MAX_PAGES: usize = 2_000;
 
 #[derive(Debug)]
 enum Item {
     Line(ExportedMessage),
-    // A deleted message or deleted encrypted event. No edit gives it text again. `sealed` means
-    // the event type is unknown and it can be a deleted reaction. The line joins a group only as
-    // an edit that names its message.
+    // A deleted message or deleted encrypted event. No edit gives it text again. `sealed` means the
+    // type is unknown and it can be a deleted reaction, so it joins a group only as an edit that
+    // names its message.
     Deleted {
         line: ExportedMessage,
         sealed: bool,
@@ -46,7 +47,7 @@ enum Item {
     },
 }
 
-// `stamp` is the edit's time and ID. The newest edit wins, whatever the page order.
+// `stamp` is the edit's time and ID.
 #[derive(Debug, Clone)]
 struct Edited {
     stamp: (u64, String),
@@ -54,8 +55,8 @@ struct Edited {
     action: bool,
 }
 
-// Who deleted a line, the message it edited where the event names one, and whether it's a
-// deleted `m.room.encrypted` (`Deleted::encrypted`).
+// Who deleted a line, the message it edited if named, and whether it's a deleted `m.room.encrypted`
+// (`Deleted::encrypted`).
 type Joins = (Redaction, Option<String>, bool);
 
 struct Collected {
@@ -77,7 +78,6 @@ impl Collected {
         }
     }
 
-    // `raw` is the event `item` came from, and a deleted line reads its deleter from it.
     fn push(&mut self, item: Item, raw: &Raw<AnySyncTimelineEvent>) {
         match item {
             Item::Line(line) => self.lines.push(line),
@@ -93,7 +93,6 @@ impl Collected {
                 self.deleted.extend(line.event_id.clone());
                 self.lines.push(line);
             }
-            // Page order isn't edit order. The newest edit wins.
             Item::Edit {
                 target,
                 sender_id,
@@ -120,8 +119,6 @@ impl Collected {
     }
 }
 
-/// Collects message-like events, oldest first. `progress` gets the count per page. A `cancel` stops
-/// between pages and exports what was read, recorded in [`Export::complete`].
 pub(crate) async fn collect(
     room: Room,
     progress: Arc<AtomicUsize>,
@@ -140,7 +137,7 @@ async fn collect_pages(
     let relations_kept = crate::matrix::redaction::relations_kept(room.version().as_ref());
     let mut names = SenderNames::default();
     let mut found = Collected::new(relations_kept);
-    // Opened at the first deleted encrypted event. The drop handles live as long as the loop.
+    // The drop handles must live as long as the loop.
     let mut cache: Option<Option<(RoomEventCache, _)>> = None;
     let (mut next, mut complete) = (None, false);
     for _ in 0..max_pages {
@@ -188,7 +185,7 @@ async fn collect_pages(
         ..
     } = found;
     apply_edits(&mut lines, &edits, &deleted);
-    // Pages run newest first. A run of deleted lines reads from the oldest.
+    // Pages run newest first, and a run of deleted lines reads from the oldest.
     lines.reverse();
     let mut lines = join_deleted(lines, &redactions);
     for line in &mut lines {
@@ -223,9 +220,8 @@ fn export_filter() -> RoomEventFilter {
     filter
 }
 
-// `/messages` prunes a deleted encrypted event and the SDK doesn't decrypt it, but the event
-// cache keeps a typed deleted copy if this device decrypted it first. Sends no request, and
-// `cache` is `None` when the room's event cache isn't open.
+// `/messages` prunes a deleted encrypted event and the SDK doesn't decrypt it, but the event cache
+// keeps a typed deleted copy if this device decrypted it first. Sends no request.
 async fn known_form(
     cache: Option<&RoomEventCache>,
     event: AnySyncTimelineEvent,
@@ -246,7 +242,6 @@ fn is_deleted_encrypted(event: &AnySyncTimelineEvent) -> bool {
     )
 }
 
-// `None` if the cache has no copy, holds it encrypted, or holds it undeleted.
 async fn decrypted_copy(cache: &RoomEventCache, id: &EventId) -> Option<AnySyncTimelineEvent> {
     let copy = cache.find_event(id).await.ok()??.raw().deserialize().ok()?;
     let sealed = matches!(
@@ -256,8 +251,8 @@ async fn decrypted_copy(cache: &RoomEventCache, id: &EventId) -> Option<AnySyncT
     (copy.is_redacted() && !sealed).then_some(copy)
 }
 
-// `None` if the event isn't a message. A redacted or encrypted event is marked rather than
-// dropped. A transcript with invisible gaps misleads.
+// A redacted or encrypted event is marked rather than dropped, as a transcript with invisible gaps
+// misleads.
 fn item_of(event: &AnySyncTimelineEvent) -> Option<Item> {
     let AnySyncTimelineEvent::MessageLike(message) = event else {
         return None;
@@ -287,7 +282,6 @@ fn item_of(event: &AnySyncTimelineEvent) -> Option<Item> {
             Some(sticker_fields(&original.content)),
         ),
         AnySyncMessageLikeEvent::UnstablePollStart(SyncMessageLikeEvent::Original(original)) => {
-            // A replacement edits a poll and adds no poll of its own.
             let UnstablePollStartEventContent::New(content) = &original.content else {
                 return None;
             };
@@ -302,15 +296,14 @@ fn item_of(event: &AnySyncTimelineEvent) -> Option<Item> {
         | AnySyncMessageLikeEvent::UnstablePollStart(SyncMessageLikeEvent::Redacted(_))
         | AnySyncMessageLikeEvent::PollStart(SyncMessageLikeEvent::Redacted(_)) => {
             gone = true;
-            (gettextrs::gettext("[message deleted]"), None)
+            (gettext("[message deleted]"), None)
         }
-        // The event cache has no decrypted copy. The type is unknown.
         AnySyncMessageLikeEvent::RoomEncrypted(SyncMessageLikeEvent::Redacted(_)) => {
             (gone, sealed) = (true, true);
-            (gettextrs::gettext("[encrypted message deleted]"), None)
+            (gettext("[encrypted message deleted]"), None)
         }
         AnySyncMessageLikeEvent::RoomEncrypted(SyncMessageLikeEvent::Original(_)) => {
-            (gettextrs::gettext("[unable to decrypt]"), None)
+            (gettext("[unable to decrypt]"), None)
         }
         _ => return None,
     };
@@ -342,9 +335,7 @@ fn item_of(event: &AnySyncTimelineEvent) -> Option<Item> {
     })
 }
 
-// Joins the deleted lines of one deletion (a message with two edits leaves three) into one counted
-// line, oldest first (`group_deleted`). A line missing from `redactions`, which maps event ID to
-// deleter and edited message, doesn't join.
+// A line missing from `redactions` (event ID to deleter and edited message) doesn't join.
 fn join_deleted(
     lines: Vec<ExportedMessage>,
     redactions: &HashMap<String, Joins>,
@@ -356,7 +347,6 @@ fn join_deleted(
             id,
             sender: line.sender_id.clone(),
             redaction,
-            // The date for the day heading. A group stays under one heading.
             day: line.date.clone(),
             edit_of,
             encrypted,
@@ -392,8 +382,8 @@ fn attachment_of(file: RoomFile) -> ExportedAttachment {
     }
 }
 
-// Puts each line's last edit in place of its body, keyed by event and sender (only the sender can
-// edit). A `deleted` message keeps its mark, and an edit doesn't restore its text.
+// Edits are keyed by event and sender, as only the sender can edit. A `deleted` message keeps its
+// mark.
 fn apply_edits(
     lines: &mut [ExportedMessage],
     edits: &HashMap<(String, String), Edited>,
@@ -413,7 +403,6 @@ fn apply_edits(
     }
 }
 
-// Rooms whose event cache an export opened, in order. Each test reads its own room's opens.
 #[cfg(test)]
 static CACHE_OPENS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 

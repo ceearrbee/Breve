@@ -1,11 +1,11 @@
-//! `app.*` `GAction`s. Accelerators are set in `super::MatrixClientApplication::setup_shortcuts`.
+use gettextrs::gettext;
 
 use super::*;
+use crate::domain::parental::Limit;
 
 type App = MatrixClientApplication;
 type Entry = gio::ActionEntry<App>;
 
-// An action that reaches the main window and does nothing once it's gone.
 fn window_action(
     name: &str,
     parameter: Option<&glib::VariantTy>,
@@ -23,7 +23,6 @@ fn window_action(
         .build()
 }
 
-// A window action that needs the signed-in client. The sign-in page has none.
 fn client_action(
     name: &str,
     window: &MatrixClientWindow,
@@ -54,7 +53,6 @@ fn app_action_with(
         .build()
 }
 
-// Closes the requesting window (Settings, for example) and raises the main one.
 fn raise_main(app: &App, window: &MatrixClientWindow) {
     if let Some(active) = app.active_window() {
         if active != *window.upcast_ref::<gtk::Window>() {
@@ -65,8 +63,6 @@ fn raise_main(app: &App, window: &MatrixClientWindow) {
 }
 
 impl MatrixClientApplication {
-    /// Registered at startup, which gives detached chat windows and the sign-in page these actions
-    /// too. Help pages are compiled into the binary and need no system help viewer.
     pub(super) fn setup_help_actions(&self) {
         self.add_action_entries([
             app_action("shortcuts", |app, _| {
@@ -77,7 +73,7 @@ impl MatrixClientApplication {
             app_action("help", |app, _| {
                 crate::manual::present(app.active_window().as_ref(), None);
             }),
-            // Takes `page` or `page#section`. The tour opens the page for each part it shows.
+            // Takes `page` or `page#section`.
             app_action_with("help-page", glib::VariantTy::STRING, |app, target| {
                 let page = target
                     .and_then(glib::Variant::str)
@@ -91,7 +87,6 @@ impl MatrixClientApplication {
         use crate::new_conversation as conversation;
         let w = window;
         self.add_action_entries([
-            // Closed tabs are remembered for the session only.
             app_action("reopen-closed-tab", |app, _| {
                 app.reopen_closed_room();
             }),
@@ -102,8 +97,8 @@ impl MatrixClientApplication {
                     crate::roster::mark_all_read(client);
                 }
             }),
-            // `open-room` handles a click and starts a new stamp. `open-room-after` runs after a
-            // join (room ID, stamp) and opens the room only if that click is still the latest.
+            // `open-room-after` takes (room ID, stamp) and opens only if that click is still the
+            // latest.
             app_action_with("open-room", glib::VariantTy::STRING, |app, param| {
                 let room_id = param.and_then(glib::Variant::str);
                 if let Some(Ok(id)) = room_id.map(matrix_sdk::ruma::RoomId::parse) {
@@ -137,6 +132,13 @@ impl MatrixClientApplication {
                 crate::manage_rooms::present(w, client);
             }),
             client_action("join-room", w, |_, w, client| {
+                let again = weak!(w, move || {
+                    gtk::prelude::WidgetExt::activate_action(&w, "app.join-room", None).ok();
+                });
+                let on = Some(w.upcast_ref());
+                if crate::support::parent_prompt::refuses(on, Limit::Joining, again) {
+                    return;
+                }
                 crate::room_directory::RoomDirectoryDialog::open(w, client);
             }),
             client_action("new-room", w, |_, w, client| {
@@ -163,7 +165,6 @@ impl MatrixClientApplication {
             client_action("search", w, |app, w, client| {
                 conversation::present_search(w, client, app.hit_opener());
             }),
-            // The quick switcher's last row searches all rooms for the typed words.
             window_action(
                 "search-for",
                 Some(glib::VariantTy::STRING),
@@ -178,14 +179,8 @@ impl MatrixClientApplication {
                     }
                 },
             ),
-            client_action("all-threads", w, |app, w, client| {
-                let opener: std::rc::Rc<dyn Fn(String)> =
-                    std::rc::Rc::new(weak!(app, move |room_id: String| {
-                        if let Ok(id) = matrix_sdk::ruma::RoomId::parse(&room_id) {
-                            app.open_room_now(&id);
-                        }
-                    }));
-                conversation::present_all_threads(w, client, &opener);
+            client_action("all-threads", w, |_, w, client| {
+                conversation::present_all_threads(w, client);
             }),
         ]);
         self.setup_window_dialog_actions(w);
@@ -193,7 +188,6 @@ impl MatrixClientApplication {
 
     fn setup_window_dialog_actions(&self, w: &MatrixClientWindow) {
         self.add_action_entries([
-            // Opening the mentions list clears the bell.
             window_action("mentions", None, w, |app, w, _| app.show_mentions(w)),
             window_action("quick-switch", None, w, |app, w, _| {
                 app.show_quick_switch(w);
@@ -205,11 +199,9 @@ impl MatrixClientApplication {
             window_action("release-notes", None, w, |_, w, _| {
                 crate::dialogs::about::present_release_notes(w);
             }),
-            // Also opened by `/help` and by the composer.
             window_action("command-reference", None, w, |_, w, _| {
                 crate::chat::present_command_reference(w);
             }),
-            // Opens the tour even if the user has already seen it.
             window_action("onboarding-tour", None, w, |_, w, _| {
                 crate::onboarding::present_tour(w);
             }),
@@ -223,10 +215,22 @@ impl MatrixClientApplication {
                         _ => crate::onboarding::eligibility::Depth::Quick,
                     };
                     raise_main(app, w);
-                    crate::onboarding::start_walk(w, depth);
+                    crate::onboarding::coachmarks::arm(w, depth);
                 },
             ),
-            // Backs Run Setup Again in Learn Breve.
+            window_action(
+                "explain-encryption",
+                Some(glib::VariantTy::STRING),
+                w,
+                |app, w, topic| {
+                    use crate::domain::trust_text::Topic;
+                    let topic = topic.and_then(glib::Variant::str).unwrap_or_default();
+                    let parent = app
+                        .active_window()
+                        .map_or_else(|| w.clone().upcast::<gtk::Widget>(), Cast::upcast);
+                    crate::dialogs::encryption_explained::present(&parent, Topic::from_key(topic));
+                },
+            ),
             client_action("welcome-setup", w, |app, w, client| {
                 raise_main(app, w);
                 let welcome = crate::onboarding::setup::steps::Step::Welcome;
@@ -236,7 +240,6 @@ impl MatrixClientApplication {
                 let client = app.imp().session.borrow().clone();
                 present_preferences(w, client, None);
             }),
-            // Opens Settings at the named page.
             window_action(
                 "preferences-page",
                 Some(glib::VariantTy::STRING),
@@ -250,8 +253,7 @@ impl MatrixClientApplication {
                 let client = app.imp().session.borrow().clone();
                 present_preferences(w, client, Some("layout"));
             }),
-            // Focuses the buddy-list search field. `app.search` searches message content. From a
-            // chat window it shows the buddy list first, to keep focus off a hidden field.
+            // From a chat window, show the buddy list first so focus never lands on a hidden field.
             window_action("room-search", None, w, |_, w, _| {
                 w.set_visible(true);
                 w.present();
@@ -260,8 +262,6 @@ impl MatrixClientApplication {
             window_action("catch-up", None, w, |_, w, _| w.roster_view().catch_up()),
             window_action("logout", None, w, |app, w, _| app.sign_out(w)),
         ]);
-        // Alt+Up/Down open the conversation above or below in the buddy list, or the unread one
-        // with Shift. On a focused space tile they move the tile.
         self.add_action_entries(
             [
                 ("next-conversation", true, false),
@@ -304,8 +304,7 @@ impl MatrixClientApplication {
         let mentions = app.imp().mentions.snapshot();
         let opener: std::rc::Rc<dyn Fn(String, String)> =
             std::rc::Rc::new(weak!(app, move |room_id: String, event_id: String| {
-                crate::support::generation::start_open();
-                app.open_room_and_jump(&room_id, &event_id);
+                app.open_message(&room_id, &event_id);
             }));
         let room_of: crate::roster::RoomOf = std::rc::Rc::new(glib::clone!(
             #[weak]
@@ -315,7 +314,7 @@ impl MatrixClientApplication {
             move |room_id: &str| app.sdk_room(room_id)
         ));
         let seen_until = app.imp().mentions.seen_until();
-        // A hidden bell: show the window and its list, then try again once the bell maps.
+        // A hidden bell only maps after the window and its list show, so retry then.
         if !window.roster_view().mentions_button_shown() {
             app.present_roster();
             window.roster_view().reveal_mentions_button();
@@ -330,7 +329,7 @@ impl MatrixClientApplication {
                     ),
                     weak!(window, move || crate::support::widgets::toast_near(
                         &window,
-                        &gettextrs::gettext("Open the buddy list to see recent mentions")
+                        &gettext("Open the buddy list to see recent mentions")
                     )),
                 );
                 return;
@@ -353,7 +352,6 @@ impl MatrixClientApplication {
                         app.open_room_now(&id);
                     }
                 }
-                // A reply in a thread isn't in the room's timeline.
                 crate::new_conversation::HitAction::Open => app.open_hit(hit),
                 crate::new_conversation::HitAction::Quote => {
                     let (sender, body) = crate::chat::quote_source(sender, &hit.body, hit.action);
@@ -365,6 +363,13 @@ impl MatrixClientApplication {
     }
 
     fn sign_out(&self, window: &MatrixClientWindow) {
+        let again = window.clone();
+        let this = self.clone();
+        if crate::support::parent_prompt::guard(window.upcast_ref(), move || {
+            this.sign_out(&again);
+        }) {
+            return;
+        }
         let app = self;
         let Some(client) = app.imp().session.take() else {
             return;
@@ -418,7 +423,7 @@ impl MatrixClientApplication {
                 {
                     crate::moderation::report_refusal(
                         &window,
-                        &gettextrs::gettext("Sign-Out Is Not Complete"),
+                        &gettext("Sign-Out Is Not Complete"),
                         &words,
                     );
                 }
@@ -427,8 +432,7 @@ impl MatrixClientApplication {
     }
 }
 
-// True for `page` or `page#section`. Anything else opens the first page, which keeps text
-// from a caller from picking an arbitrary page.
+// Accepts only `page` or `page#section`, so a caller can't pick an arbitrary page.
 fn plain_page(page: &str) -> bool {
     !page.is_empty()
         && page

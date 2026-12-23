@@ -15,13 +15,9 @@ use crate::matrix::edited::{current_msgtype, room_message};
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Unreadable;
 
-/// Sends the text after the last edit to each target room as a new message with no relation and no
-/// mention. Media keeps its mxc URI. An emote goes as text naming its author. Sends run one at a
-/// time and retry after a rate limit.
-///
-/// `sends` pairs each target with its transaction ID. The caller keeps an ID until its target
-/// got the message. A retry after a lost response reuses it, so the homeserver keeps one event.
-/// Returns one flag per target, in order. [`Unreadable`] if the message can't be read.
+/// Sends go without relation or mention. `sends` pairs each target with its transaction ID. The
+/// caller keeps an ID until its target got the message, so a retry after a lost response leaves one
+/// event. Returns one flag per target, in order.
 pub(crate) async fn forward_message(
     client: &Client,
     source_room_id: &str,
@@ -42,7 +38,6 @@ pub(crate) async fn forward_message(
     .await)
 }
 
-/// `None` if the room, the event or its edits can't be read.
 pub(super) async fn forward_source(
     client: &Client,
     source_room_id: &str,
@@ -61,8 +56,7 @@ pub(super) async fn forward_source(
         }
     };
     let original = room_message(event.raw())?;
-    // The event content has no edits applied. Failing to read the edits must abort
-    // rather than forward the pre-edit text.
+    // Failing to read the edits must abort, or the pre-edit text is forwarded.
     let edits = edits_of(&source, &eid, &original.sender).await?;
     let author = crate::matrix::names::member_label(&source, &original.sender).await;
     let mut content = forward_content(&original, &edits);
@@ -70,7 +64,6 @@ pub(super) async fn forward_source(
     Some(content)
 }
 
-// A missing or unjoined room fails with `Retry::Never`. Other errors say whether a retry can work.
 async fn send_to(
     client: &Client,
     target_room_id: &str,
@@ -93,7 +86,6 @@ async fn send_to(
     }
 }
 
-// `None` if the read fails. The SDK decrypts edits when it has the key.
 async fn edits_of(
     room: &Room,
     event_id: &EventId,
@@ -120,8 +112,8 @@ async fn edits_of(
     }
 }
 
-// Text after the last valid edit in `edits`, with no relation. An empty `m.mentions` stops legacy
-// push rules from pinging users the text names. A reply drops the quoted fallback lines.
+// An empty `m.mentions` stops legacy push rules from pinging users the text names. A reply drops
+// the quoted fallback lines.
 fn forward_content(
     original: &OriginalSyncRoomMessageEvent,
     edits: &[OriginalSyncRoomMessageEvent],
@@ -135,8 +127,8 @@ fn forward_content(
     content
 }
 
-// Turns an `m.emote` into `m.text` "* name action". Forwarded as is, it would read as the
-// forwarder's own action. The formatted body gets the same prefix. Other types pass through.
+// An `m.emote` forwarded as is would read as the forwarder's own action, so it becomes `m.text` "*
+// name action".
 fn named_action(msgtype: MessageType, author: &str) -> MessageType {
     let MessageType::Emote(emote) = msgtype else {
         return msgtype;

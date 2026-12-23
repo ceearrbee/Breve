@@ -1,5 +1,3 @@
-//! Settings window of one room, with one module per page and one window per room (`pages.rs`).
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::gio;
@@ -49,7 +47,6 @@ mod imp {
         pub(super) event_open_row: RefCell<Option<adw::SwitchRow>>,
         // Handler on the process-wide `gio::Settings`. `dispose` disconnects it.
         pub(super) event_watch: RefCell<Option<glib::SignalHandlerId>>,
-        // Waits for the focus to leave the Access page after a skipped reload.
         pub(super) access_reload: RefCell<Option<glib::SignalHandlerId>>,
         #[template_child]
         pub link_previews_row: TemplateChild<adw::SwitchRow>,
@@ -61,9 +58,7 @@ mod imp {
         pub room_events_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub caps_group: TemplateChild<adw::PreferencesGroup>,
-        // What `set_capabilities` added, removed on its next run.
         pub(super) caps_rows: RefCell<Vec<gtk::Widget>>,
-        // Only users who can ban see the moderation groups.
         pub(super) moderation_shown: Cell<bool>,
         #[template_child]
         pub settings_search: TemplateChild<gtk::SearchEntry>,
@@ -113,9 +108,7 @@ mod imp {
         pub favourite_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub low_priority_row: TemplateChild<adw::SwitchRow>,
-        // Rows of `spaces_group`. Each load removes them.
         pub(crate) space_rows: RefCell<Vec<gtk::Widget>>,
-        // True while the code fills the place switches, so handlers write nothing.
         pub(crate) filling_place: Cell<bool>,
         #[template_child]
         pub name_text: TemplateChild<adw::ActionRow>,
@@ -137,14 +130,11 @@ mod imp {
         pub toasts: TemplateChild<adw::ToastOverlay>,
         pub appearance_groups: RefCell<Vec<adw::PreferencesGroup>>,
         pub(super) access_built: RefCell<super::access_built::Built>,
-        // Title of the row to focus once the page is enabled again after a write.
         pub(super) access_focus: RefCell<Option<String>>,
-        // The newest load of Access, so an older answer builds nothing.
         pub(crate) access_load: crate::support::generation::Generation,
-        // Counts Access writes in flight, and the page stays disabled until each one ends.
+        // Access writes in flight. The page stays disabled until each one ends.
         pub(crate) access_writes: std::cell::Cell<u32>,
         pub moderation_groups: RefCell<Vec<adw::PreferencesGroup>>,
-        // Shown only with a bot account.
         pub(super) bot_health: RefCell<std::rc::Weak<super::bot_health::Health>>,
         pub permission_groups: RefCell<Vec<adw::PreferencesGroup>>,
         pub(crate) permissions: RefCell<Option<crate::matrix::power::view::Permissions>>,
@@ -157,7 +147,6 @@ mod imp {
         #[template_child]
         pub room_keyword_add: TemplateChild<gtk::Button>,
         pub(crate) keyword_rows: RefCell<Vec<adw::ActionRow>>,
-        // Newest keyword read or write. An older answer is ignored.
         pub(crate) keywords_load: crate::support::generation::Generation,
         #[template_child]
         pub sound_group: TemplateChild<adw::PreferencesGroup>,
@@ -173,11 +162,9 @@ mod imp {
         pub stack: TemplateChild<adw::ViewStack>,
         pub(crate) room: RefCell<Option<RoomObject>>,
         pub(crate) banned_load: crate::support::generation::Generation,
-        // A change that lands makes any store read that started before it stale.
+        // A change that lands bumps this, so a store read that started before it is stale.
         pub(crate) permissions_load: crate::support::generation::Generation,
-        // Newest read of the room's spaces. An older answer is ignored.
         pub(crate) spaces_load: crate::support::generation::Generation,
-        // True while the rows are filled, as filling must write nothing.
         pub(crate) populating: Cell<bool>,
         pub(crate) can_edit_avatar: Cell<bool>,
         pub(crate) has_avatar: Cell<bool>,
@@ -226,6 +213,7 @@ mod imp {
             obj.refresh_sidebar();
             obj.connect_search();
             crate::support::widgets::add_copy_suffix(&self.room_id_row);
+            crate::support::advanced::bind(&*self.room_id_row);
             for (cell, page) in [
                 (&self.room_head, &self.room_page),
                 (&self.access_head, &self.access_page),
@@ -303,6 +291,8 @@ mod room_page;
 mod servers;
 mod spaces;
 
+pub(crate) use pages::close_all;
+
 impl Default for RoomSettingsWindow {
     fn default() -> Self {
         glib::Object::new()
@@ -346,7 +336,6 @@ impl RoomSettingsWindow {
         crate::dialogs::sidebar_window::refresh_sidebar(&imp.sidebar_list, &imp.stack, 0);
     }
 
-    /// Reuses the window already open for this room.
     pub(crate) fn present(&self, parent: &impl IsA<gtk::Widget>, room: &RoomObject) {
         self.open(parent, room);
     }
@@ -391,7 +380,6 @@ impl RoomSettingsWindow {
         let parent_window = parent.root().and_downcast::<gtk::Window>();
         imp.avatar.set_text(Some(&room.display_name()));
         imp.avatar.set_custom_image(room.avatar().as_ref());
-        // Gates stay closed until the power levels arrive.
         self.show_gates(room_page::Gates::default());
         if let Some(sdk_room) = room.room() {
             self.load_access();
@@ -404,12 +392,9 @@ impl RoomSettingsWindow {
             self.watch_power_levels(sdk_room);
         }
         self.refresh_sidebar();
-        // The window is transient but not modal, so the room behind it stays readable.
         if let Some(parent_window) = &parent_window {
             self.set_transient_for(Some(parent_window));
         }
-        // A window without an application can't resolve `app.*` actions. The hook also fits the
-        // window on screen.
         crate::support::platform::join_application(self, parent_window.as_ref());
         self.set_modal(false);
         // Qualified so it doesn't resolve to the inherent `present` above.
@@ -436,8 +421,7 @@ impl RoomSettingsWindow {
         });
     }
 
-    // `revert` restores only the row that was written. No row keeps a refused value, and text
-    // typed in another row stays.
+    // `revert` restores only the row that was written, so text typed in another row stays.
     fn with_room<F, Fut>(&self, op: F, revert: impl FnOnce(&Self, &matrix_sdk::Room) + 'static)
     where
         F: FnOnce(matrix_sdk::Room) -> Fut + 'static,

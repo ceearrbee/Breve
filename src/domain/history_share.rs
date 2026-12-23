@@ -1,10 +1,10 @@
-//! Whether an invite to an encrypted room shares earlier messages (MSC4268), and the sentence that
-//! says so. The SDK shares their keys with the invited user unless history is visible only from the
-//! join or the invite. `Room::invite_user_by_id` does this, and every Breve invite calls it.
+//! The SDK shares the keys of earlier messages with an invited user (MSC4268) unless history is
+//! visible only from the join or the invite.
 
+use gettextrs::gettext;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
 
-/// Mirrors the SDK's rule. A visibility this build doesn't know counts as shared.
+/// Mirrors the SDK's rule, which counts an unknown visibility as shared.
 pub(crate) fn shares_history(visibility: &HistoryVisibility) -> bool {
     !matches!(
         visibility,
@@ -12,8 +12,7 @@ pub(crate) fn shares_history(visibility: &HistoryVisibility) -> bool {
     )
 }
 
-/// `encrypted` is `None` if the state didn't load. An unencrypted room has no keys to share and
-/// gets no sentence.
+/// `encrypted` is `None` if the state didn't load.
 pub(crate) fn invite_note(
     visibility: &HistoryVisibility,
     encrypted: Option<bool>,
@@ -22,9 +21,9 @@ pub(crate) fn invite_note(
         return None;
     }
     Some(if shares_history(visibility) {
-        gettextrs::gettext("A person you invite also gets the keys for earlier messages")
+        gettext("A person you invite also gets the keys for earlier messages")
     } else {
-        gettextrs::gettext("A person you invite gets the keys for new messages only")
+        gettext("A person you invite gets the keys for new messages only")
     })
 }
 
@@ -35,21 +34,16 @@ mod tests {
     use super::{invite_note, shares_history};
 
     #[test]
-    fn open_history_shared_with_invitee() {
-        assert!(shares_history(&HistoryVisibility::Shared));
-        assert!(shares_history(&HistoryVisibility::WorldReadable));
-    }
-
-    #[test]
-    fn joined_invited_history_not_shared() {
-        assert!(!shares_history(&HistoryVisibility::Joined));
-        assert!(!shares_history(&HistoryVisibility::Invited));
-    }
-
-    #[test]
-    fn unknown_visibility_counts_as_shared() {
-        let unknown = HistoryVisibility::from("org.example.custom");
-        assert!(shares_history(&unknown));
+    fn only_joined_invited_history_withheld() {
+        for (visibility, shared) in [
+            (HistoryVisibility::Shared, true),
+            (HistoryVisibility::WorldReadable, true),
+            (HistoryVisibility::Joined, false),
+            (HistoryVisibility::Invited, false),
+            (HistoryVisibility::from("org.example.custom"), true),
+        ] {
+            assert_eq!(shares_history(&visibility), shared, "{visibility}");
+        }
     }
 
     #[test]

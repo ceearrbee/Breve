@@ -1,5 +1,5 @@
-//! WSL toast for hosts where no `org.freedesktop.Notifications` runs. It has no buttons. The script
-//! goes to `powershell.exe` on stdin, with text as decimal UTF-16 code units to prevent injection.
+//! The script goes to `powershell.exe` on stdin, with text as decimal UTF-16 code units to prevent
+//! injection.
 
 use std::io::Write;
 use std::process::Stdio;
@@ -15,7 +15,6 @@ pub(crate) static SHOW_TEXT: LazyLock<Arc<AtomicBool>> =
 const NOTIFIER: &str =
     r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
 
-// A burst beyond this is dropped, as one PowerShell start takes about 1 s.
 const QUEUE: usize = 4;
 
 pub(crate) fn show(title: &str, body: &str) {
@@ -55,7 +54,7 @@ fn run(script: &str) -> std::io::Result<()> {
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(script.as_bytes())?;
     }
-    // One worker serves every toast. A hung PowerShell must not block the ones after it.
+    // One worker serves every toast, so a hung PowerShell must not block the ones after it.
     let deadline = std::time::Instant::now() + TOAST_WAIT;
     while child.try_wait()?.is_none() {
         if std::time::Instant::now() >= deadline {

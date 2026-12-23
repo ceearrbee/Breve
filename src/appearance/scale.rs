@@ -1,7 +1,3 @@
-//! Interface size: one factor for text, avatars, images and icons across the app.
-//! [`super::apply_text_scale`] records it and raises `Signal::InterfaceScale` on a change, so
-//! widgets resize.
-
 use std::cell::Cell;
 
 use gtk::prelude::*;
@@ -43,8 +39,6 @@ pub(crate) fn follow_scale<W: IsA<gtk::Widget>>(
     );
 }
 
-/// Spacing scale that our CSS reads as `calc(6px * var(--breve-scale, 1))`, plus the icon size
-/// images inherit. A size libadwaita sets on a class is unchanged.
 pub(super) fn scale_css(scale: f64) -> String {
     let scale = (scale.clamp(super::MIN_SCALE, super::MAX_SCALE) * 1000.0).round() / 1000.0;
     format!(
@@ -53,15 +47,13 @@ pub(super) fn scale_css(scale: f64) -> String {
     )
 }
 
-/// A size of zero or less is a GTK "natural size" marker and is unchanged. A positive size never
-/// goes below 1.
+/// A size of zero or less is a GTK "natural size" marker and is unchanged.
 #[expect(clippy::cast_possible_truncation)]
 pub(crate) fn scale_px(px: i32, scale: f64) -> i32 {
     if px <= 0 {
         return px;
     }
     let scale = scale.clamp(super::MIN_SCALE, super::MAX_SCALE);
-    // At most 3 times a widget size, which fits in `i32`.
     ((f64::from(px) * scale).round() as i32).max(1)
 }
 

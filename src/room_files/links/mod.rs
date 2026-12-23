@@ -1,6 +1,3 @@
-//! The Links chip of the files browser lists one row per URL the room's messages sent, with the
-//! cached preview image. Only the selected link's details pane asks the homeserver for a preview.
-
 mod detail;
 mod factory;
 mod item;
@@ -18,7 +15,6 @@ use crate::matrix::{FileSort, LinkIndex, RoomLink};
 pub(crate) use item::LinkObject;
 pub(super) use view::sort_label;
 
-// Link filter inputs: sender and search text.
 type Criteria = (Option<String>, String);
 
 #[derive(Debug)]
@@ -68,7 +64,6 @@ impl LinkList {
         self.store.remove_all();
     }
 
-    /// Each sender once, as `(user ID, name)`.
     pub(super) fn senders(&self) -> Vec<(String, String)> {
         let mut found: Vec<(String, String)> = Vec::new();
         for link in self.index.borrow().links() {
@@ -85,7 +80,6 @@ impl LinkList {
         self.index.borrow().links().is_empty()
     }
 
-    /// Touches the store only if the links or their order changed. Returns the URLs now shown.
     pub(super) fn refilter(
         &self,
         sort: FileSort,

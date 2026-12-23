@@ -1,14 +1,10 @@
-//! Rules for the Possible Spam warning on an invite. `matrix::invite_risk` gathers the facts
-//! and the UI shows the text.
-
+use gettextrs::gettext;
 use matrix_sdk::deserialized_responses::DisplayName;
 use wildmatch::WildMatch;
 
-// Maximum number of rooms or lists the details name. A count covers the rest.
 const NAMED_MAX: usize = 5;
 
-// Minimum folded name length for a name comparison. A shorter name, such as a common first name,
-// matches too many users.
+// A shorter name, such as a common first name, matches too many users.
 const FOLD_MIN: usize = 6;
 
 const STAFF_WORDS: [&str; 7] = [
@@ -35,7 +31,6 @@ pub(crate) struct Ban {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RuleMatch {
     Exact,
-    /// A glob in the rule, such as `@*:spam.example`, matches the user ID.
     Glob,
     Server,
 }
@@ -48,18 +43,15 @@ pub(crate) struct ListHit {
     pub reason: Option<String>,
 }
 
-/// A name check that matched. It isn't proof.
+/// A match isn't proof.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Look {
-    /// The name equals the name of a banned account after folding.
     LikeBanned(String),
     Staff,
     Scam,
-    /// The account has no name, no avatar, no shared room, and a random-looking user name.
     Throwaway,
 }
 
-/// What is known about the inviter of one invite.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Risk {
     pub bans: Vec<Ban>,
@@ -68,12 +60,11 @@ pub(crate) struct Risk {
 }
 
 impl Risk {
-    /// A ban or a rule moves the invite to Possible Spam. A name check alone doesn't.
+    /// A name check alone doesn't move the invite to Possible Spam.
     pub(crate) fn folds(&self) -> bool {
         !self.bans.is_empty() || !self.hits.is_empty()
     }
 
-    /// `None` when nothing is known.
     pub(crate) fn line(&self) -> Option<String> {
         let rooms = count(self.bans.len());
         let banned = gettextrs::ngettext(
@@ -84,13 +75,13 @@ impl Risk {
         .replace("{n}", &rooms.to_string());
         match (self.bans.is_empty(), self.hits.is_empty()) {
             (false, false) => Some(
-                gettextrs::gettext("{banned}, and listed on one of your ban lists")
+                gettext("{banned}, and listed on one of your ban lists")
                     .replace("{banned}", &banned),
             ),
             (false, true) => Some(banned),
-            (true, false) => Some(gettextrs::gettext("Listed on one of your ban lists")),
+            (true, false) => Some(gettext("Listed on one of your ban lists")),
             (true, true) => {
-                (!self.looks.is_empty()).then(|| gettextrs::gettext("This might be a spam account"))
+                (!self.looks.is_empty()).then(|| gettext("This might be a spam account"))
             }
         }
     }
@@ -99,19 +90,18 @@ impl Risk {
         let mut lines = Vec::new();
         for ban in self.bans.iter().take(NAMED_MAX) {
             lines.push(match &ban.reason {
-                Some(reason) => gettextrs::gettext("Banned in {room}: {reason}")
+                Some(reason) => gettext("Banned in {room}: {reason}")
                     .replace("{room}", &ban.room)
                     .replace("{reason}", reason),
-                None => gettextrs::gettext("Banned in {room} (no reason given)")
-                    .replace("{room}", &ban.room),
+                None => gettext("Banned in {room} (no reason given)").replace("{room}", &ban.room),
             });
         }
         more(&mut lines, self.bans.len());
         for hit in self.hits.iter().take(NAMED_MAX) {
             let rule = match hit.kind {
-                RuleMatch::Exact => gettextrs::gettext("{list} blocks this account"),
-                RuleMatch::Glob => gettextrs::gettext("{list} blocks accounts matching {entity}"),
-                RuleMatch::Server => gettextrs::gettext("{list} blocks the homeserver {entity}"),
+                RuleMatch::Exact => gettext("{list} blocks this account"),
+                RuleMatch::Glob => gettext("{list} blocks accounts matching {entity}"),
+                RuleMatch::Server => gettext("{list} blocks the homeserver {entity}"),
             }
             .replace("{list}", &hit.list)
             .replace("{entity}", &hit.entity);
@@ -124,14 +114,11 @@ impl Risk {
         for look in &self.looks {
             lines.push(match look {
                 Look::LikeBanned(name) => {
-                    gettextrs::gettext("Name closely matches banned user {name}")
-                        .replace("{name}", name)
+                    gettext("Name closely matches banned user {name}").replace("{name}", name)
                 }
-                Look::Staff => gettextrs::gettext("Name resembles a homeserver staff account"),
-                Look::Scam => gettextrs::gettext("Name contains a common spam term"),
-                Look::Throwaway => {
-                    gettextrs::gettext("No display name or picture, and no rooms in common")
-                }
+                Look::Staff => gettext("Name resembles a homeserver staff account"),
+                Look::Scam => gettext("Name contains a common spam term"),
+                Look::Throwaway => gettext("No display name or picture, and no rooms in common"),
             });
         }
         lines
@@ -172,7 +159,7 @@ pub(crate) fn server_rule_matches(entity: &str, server: &str) -> bool {
     rule.matches(server) || rule.matches(host(server))
 }
 
-// The host of `server`, without the port. An IPv6 address keeps its brackets.
+// An IPv6 address keeps its brackets.
 fn host(server: &str) -> &str {
     match server.strip_prefix('[') {
         Some(rest) => rest.find(']').map_or(server, |end| &server[..end + 2]),
@@ -180,8 +167,7 @@ fn host(server: &str) -> &str {
     }
 }
 
-/// Whether `entity` consists only of globs and punctuation, such as `*` or `@*:*`. Such a rule
-/// in any room could match everybody and is ignored.
+/// A rule such as `*` or `@*:*` could match everybody and is ignored.
 pub(crate) fn too_broad(entity: &str) -> bool {
     entity
         .chars()
@@ -210,9 +196,8 @@ impl Account {
     }
 }
 
-/// `name` with look-alike letters replaced by plain ones (as the SDK compares display names),
-/// and with digits, spaces and punctuation removed. Digits go first. The SDK reads a `0` as an
-/// `o`.
+/// Folds look-alike letters as the SDK compares display names. Digits go first, as the SDK
+/// reads a `0` as an `o`.
 pub(crate) fn fold(name: &str) -> String {
     let name: String = name.chars().filter(|c| !c.is_numeric()).collect();
     let plain = DisplayName::new(&name);
@@ -225,9 +210,7 @@ pub(crate) fn fold(name: &str) -> String {
         .collect()
 }
 
-// The words of `name`: each run of letters, lowercased. A non-ASCII letter goes through the
-// SDK's fold. A Cyrillic look-alike becomes its Latin letter. An ASCII letter doesn't. The
-// fold turns an `i` into an `l`.
+// Only non-ASCII letters go through the SDK's fold, which turns an `i` into an `l`.
 fn words(name: &str) -> Vec<String> {
     let plain: String = name
         .chars()
@@ -253,7 +236,6 @@ fn words(name: &str) -> Vec<String> {
         .collect()
 }
 
-// Whether a word of `name` is one of `table`, or its plural.
 fn has_word(name: &str, table: &[&str]) -> bool {
     words(name).iter().any(|word| {
         table
@@ -262,8 +244,6 @@ fn has_word(name: &str, table: &[&str]) -> bool {
     })
 }
 
-/// Whether a user name looks random: long, and with many digits, a long run of consonants,
-/// or many switches between letters and digits.
 pub(crate) fn looks_random(localpart: &str) -> bool {
     if localpart.chars().count() < 8 {
         return false;
@@ -291,7 +271,7 @@ pub(crate) fn looks_random(localpart: &str) -> bool {
 pub(crate) struct NameFacts {
     pub inviter: Account,
     pub has_avatar_url: bool,
-    /// Rooms shared with the inviter; `None` when the homeserver can't say.
+    /// `None` when the homeserver can't say.
     pub shared_rooms: Option<usize>,
     pub banned: Vec<Account>,
 }

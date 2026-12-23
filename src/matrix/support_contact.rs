@@ -1,5 +1,5 @@
-//! Reads a homeserver's support contact (MSC1929) from `/.well-known/matrix/support` on its name.
-//! The name comes from another user's room alias: no private address, no redirect, at most 64 KiB.
+//! The server name comes from another user's room alias: no private address, no redirect, at most
+//! 64 KiB.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -7,16 +7,13 @@ use std::time::Duration;
 
 use crate::domain::directory::contact::SupportContact;
 
-// Maximum bytes read from the file.
 const BUDGET: usize = 64 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 type Kept = HashMap<String, Option<SupportContact>>;
 
-/// Each answer, failures too, is kept for the session.
 static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
 
-/// One fetch at a time, so two opens of the same host send one request.
 static FETCH: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(tokio::sync::Mutex::default);
 
 pub(crate) async fn support_contact(server: &str) -> Option<SupportContact> {
@@ -40,7 +37,6 @@ pub(crate) async fn support_contact(server: &str) -> Option<SupportContact> {
     answer
 }
 
-// Lowercase host without port. `None` for a name with a path, user part or space.
 fn host_of(server: &str) -> Option<String> {
     let server = matrix_sdk::ruma::ServerName::parse(server.trim()).ok()?;
     Some(server.host().to_ascii_lowercase())
@@ -50,7 +46,6 @@ fn url_for(host: &str) -> String {
     format!("https://{host}/.well-known/matrix/support")
 }
 
-// A non-success status, a slow or large answer, or an unparsable body gives `None`.
 async fn fetch(client: &reqwest::Client, url: &str, timeout: Duration) -> Option<SupportContact> {
     let response = client.get(url).timeout(timeout).send().await;
     let response = match response.and_then(reqwest::Response::error_for_status) {

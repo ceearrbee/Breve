@@ -1,4 +1,4 @@
-/// Event kind for filtering, where a text message with a web link counts as `Link`.
+/// A text message with a web link counts as `Link`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
     /// Text, notice, emote, or an event this device cannot decrypt.
@@ -18,7 +18,6 @@ pub(crate) fn of_text(body: &str) -> Kind {
     }
 }
 
-/// Matches `http` and `https` case-insensitively.
 pub(crate) fn has_web_link(body: &str) -> bool {
     body.split(|c: char| c.is_whitespace() || c == '<' || c == '(' || c == '[')
         .any(|word| {

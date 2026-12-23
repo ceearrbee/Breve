@@ -1,6 +1,3 @@
-//! Bridges the SDK widget driver and one widget view. Driver messages reach the page on the GTK
-//! thread, and page messages pass the origin filter and the `OpenID` question first.
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -13,10 +10,8 @@ use webkit6::prelude::*;
 
 use super::protocol;
 
-// The asked capability strings, and where the granted ones go.
 type Ask = (Vec<String>, tokio::sync::oneshot::Sender<Vec<String>>);
 
-// Questions run on the GTK thread, where the dialog is.
 struct Consent {
     asks: tokio::sync::mpsc::UnboundedSender<Ask>,
 }
@@ -36,11 +31,9 @@ impl CapabilitiesProvider for Consent {
     }
 }
 
-/// Receives a selected sticker in the composer of the conversation that shows the picker.
 pub(crate) type StickerSink = Rc<dyn Fn(protocol::Picked)>;
 
-/// Questions one view has open with the user. A surface that would end the view waits until they
-/// are answered. Ending the view aborts a question and closes its dialog.
+/// A surface that would end the view waits until the open questions are answered.
 #[derive(Clone, Default)]
 pub(super) struct Questions(Rc<Cell<u32>>);
 
@@ -49,7 +42,6 @@ impl Questions {
         self.0.get() > 0
     }
 
-    // Counts a question until the guard drops, including on an abort.
     fn asking(&self) -> Asking {
         Asking::new(Rc::clone(&self.0))
     }
@@ -73,13 +65,10 @@ impl Drop for Asking {
 pub(super) struct Who {
     pub(super) name: String,
     pub(super) key: String,
-    /// Key of the kept sticker answer. One per room, except that the account's sticker picker has
-    /// one for all rooms.
     pub(super) sticker_key: String,
     pub(super) personal: bool,
 }
 
-/// Holds one driver per page document.
 pub(super) struct Bridge {
     room: matrix_sdk::Room,
     settings: WidgetSettings,
@@ -87,23 +76,20 @@ pub(super) struct Bridge {
     who: Rc<Who>,
     open: Questions,
     run: Option<Run>,
-    // Set only for a sticker picker in the expression button.
     stickers: Option<StickerSink>,
 }
 
-// Driver of one document. Dropping it stops the driver and the pump, which keeps later messages
-// from the old driver away from the page.
+// Dropping it stops the driver and the pump, which keeps later messages from the old driver away
+// from the page.
 struct Run {
     handle: Arc<WidgetDriverHandle>,
     driver: Option<WidgetDriver>,
     tasks: Vec<tokio::task::AbortHandle>,
-    // Questions to the user on the GTK thread (the capability loop and the last identity question),
-    // one at a time. Dropping them aborts each and closes its dialog and keeps no old answer.
+    // One question at a time. Dropping these aborts each, closes its dialog and keeps no old
+    // answer.
     questions: RefCell<Option<glib::JoinHandle<()>>>,
     identity: RefCell<Option<glib::JoinHandle<()>>>,
-    // The last sticker question, which a new sticker replaces while it is open.
     sticker: RefCell<Option<glib::JoinHandle<()>>>,
-    // False after the drop, and the GTK side checks it before each delivery.
     alive: Rc<Cell<bool>>,
     openid: Rc<RefCell<protocol::OpenidQueue>>,
 }
@@ -148,17 +134,14 @@ impl Run {
         self.questions.replace(Some(questions));
     }
 
-    // The previous identity question has ended, and the queue holds requests while one is open.
-    // `release_held` runs with no await after it. The old handle is dropped with nothing left to
-    // abort.
+    // The previous identity question has ended. `release_held` runs with no await after it, so
+    // nothing is left to abort.
     fn watch_identity(&self, question: glib::JoinHandle<()>) {
         self.identity.replace(Some(question));
     }
 }
 
 impl Bridge {
-    /// `url` has its placeholders filled. `init_on_content_load` is true where the widget sends
-    /// `content_loaded` itself.
     pub(super) fn new(
         room: matrix_sdk::Room,
         id: &str,
@@ -179,7 +162,6 @@ impl Bridge {
         })
     }
 
-    /// Stops the old document's driver and creates one that waits for `start`. Kept answers stay.
     pub(super) fn renew(&mut self) {
         self.run = Some(Run::new(self.settings.clone()));
     }
@@ -196,8 +178,7 @@ impl Bridge {
         self.stickers = Some(sink);
     }
 
-    /// Starts this document's driver and the pump into `view`, on the first call only. The driver
-    /// must not ask for capabilities before the page can hear it.
+    /// The driver must not ask for capabilities before the page can hear it.
     pub(super) fn start(&mut self, view: &webkit6::WebView) {
         let Some(run) = self.run.as_mut() else {
             return;
@@ -245,8 +226,8 @@ impl Bridge {
         });
     }
 
-    /// A message the page posted. One from another origin, or of a kind the driver doesn't expect,
-    /// is dropped. An `OpenID` request goes to the driver only after the user allows it.
+    /// Drops a message of another origin or unexpected kind. An `OpenID` request reaches the driver
+    /// only after the user allows it.
     pub(super) fn on_page_message(&self, view: &webkit6::WebView, message: &str) {
         if !protocol::same_origin(&self.widget, view.uri().as_deref()) {
             tracing::debug!("widget message from another origin dropped");
@@ -266,9 +247,6 @@ impl Bridge {
 }
 
 impl Bridge {
-    // Asks whether the widget can know who the user is, then passes each held `OpenID` request to
-    // the driver or answers "blocked". One question runs at a time, and a request that arrives
-    // while it is open gets the same answer.
     fn ask_identity(&self, view: &webkit6::WebView, run: &Run, message: String) {
         if !run.openid.borrow_mut().hold(message) {
             return;
@@ -303,8 +281,6 @@ impl Bridge {
 }
 
 impl Bridge {
-    // Asks the first time whether the picker can send stickers, then passes the sticker to the sink
-    // and answers the widget. Any widget but the expression button's picker gets an error.
     fn take_sticker(&self, view: &webkit6::WebView, run: &Run, message: &str) {
         let refuse = |text: &str| {
             let error = serde_json::json!({ "error": { "message": text } });

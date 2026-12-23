@@ -1,4 +1,3 @@
-//! Rotating diagnostic log: one file per run in the cache directory, the last [`KEEP`] kept.
 //! `RUST_LOG` sets stderr only, and request URLs never reach the file (see [`scrub`]).
 
 mod capped;
@@ -9,23 +8,20 @@ mod scrub;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-// Runs whose logs are kept. The next start reads `breve.log` and `breve.1.log` for a panic line.
+// The next start reads `breve.log` and `breve.1.log` for a panic line.
 const KEEP: usize = 2;
 
-// Capacity of the log writer queue, in lines. The writer drops lines past it.
 const QUEUE_LINES: usize = 8_192;
 
 type Guard = std::sync::Mutex<Option<tracing_appender::non_blocking::WorkerGuard>>;
 
-// Keeps the non-blocking writer's worker thread alive. `flush` drops it, which writes the queue.
+// Dropping the guard writes the queue.
 static GUARD: Guard = std::sync::Mutex::new(None);
 
-/// Writes every queued line to the file and stops the file log. For the end of the process.
 pub(crate) fn flush() {
     flush_slot(&GUARD);
 }
 
-/// Calls [`flush`] when dropped. An early return after [`init`] still writes the queue.
 pub(crate) struct FlushAtExit(pub(crate) &'static Guard);
 
 impl FlushAtExit {
@@ -55,9 +51,8 @@ pub(crate) fn warn_err<T, E: std::fmt::Display>(context: &'static str, result: R
     }
 }
 
-/// Starts tracing once, with a privacy-scoped rolling file log plus stderr. A launch that finds
-/// the profile's instance lock held by another process logs to stderr only. A rotation would
-/// rename the live log of that process. Without a log directory, only stderr.
+/// If another process holds the profile's instance lock, logs to stderr only, as a rotation
+/// would rename its live log.
 pub(crate) fn init() {
     use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
@@ -77,7 +72,6 @@ pub(crate) fn init() {
                     file,
                     capped::RUN_BYTES,
                 )));
-            // The guard is stored once, so later inits (in tests, for example) are no-ops.
             if let Ok(mut held) = GUARD.lock() {
                 if held.is_none() {
                     *held = Some(guard);
@@ -89,8 +83,6 @@ pub(crate) fn init() {
                 .with_filter(file_filter())
         });
 
-    // A redirected run is how a session log is shared. It is scrubbed and has no colors,
-    // which split a field from its value.
     let stderr_layer = fmt::layer()
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .with_writer(|| scrub::Scrubbed(std::io::stderr()))
@@ -108,22 +100,19 @@ pub(crate) fn init() {
         .ok();
 }
 
-// Key for `scoped`. It changes on each run, so tokens from two runs don't match and can't be
-// reversed.
+// The key changes each run, so tokens from two runs don't match and can't be reversed.
 static SCOPE_KEY: OnceLock<std::hash::RandomState> = OnceLock::new();
 
-/// A short token for `id`. Room IDs, event IDs and account names must not reach the log.
+/// Room IDs, event IDs and account names must not reach the log.
 pub(crate) fn scoped(id: &(impl std::fmt::Display + ?Sized)) -> String {
     use std::hash::BuildHasher;
 
     let digest = SCOPE_KEY
         .get_or_init(std::hash::RandomState::new)
         .hash_one(id.to_string());
-    // Eight characters, half of the digest, keep a log line readable.
     format!("{digest:016x}")[..8].to_owned()
 }
 
-/// The log directory (`$XDG_CACHE_HOME/<app>/logs`), owner-only since logs name rooms and media.
 pub(crate) fn log_dir() -> Option<PathBuf> {
     crate::support::paths::private_cache_dir("logs")
 }
@@ -132,13 +121,10 @@ pub(crate) fn log_file_path() -> Option<PathBuf> {
     log_dir().map(|dir| dir.join(log_file_name(0)))
 }
 
-/// The previous run's log (`…/logs/breve.1.log`). Each start rotates, which puts the log of a
-/// panicked run here.
 pub(crate) fn previous_log_file_path() -> Option<PathBuf> {
     log_dir().map(|dir| dir.join(log_file_name(1)))
 }
 
-// File name for rotation slot `idx`. Slot 0 is the live `breve.log`, higher is `breve.<idx>.log`.
 fn log_file_name(idx: usize) -> String {
     if idx == 0 {
         "breve.log".to_owned()
@@ -147,15 +133,13 @@ fn log_file_name(idx: usize) -> String {
     }
 }
 
-// Rotates the logs in `dir`, dropping the `keep`-th, then opens a fresh live log. `keep` ≥ 1.
 fn open_log_file(dir: &Path, keep: usize) -> Option<std::fs::File> {
     rotate(dir, keep);
     crate::support::paths::create_private(&dir.join(log_file_name(0))).ok()
 }
 
-// True if another process holds the exclusive lock at `path`. A missing or unreadable file
-// reads as free. The probe takes the lock and drops it at once. Two launches that probe
-// before either claims the lock both rotate. The gap ends at the claim in `run`.
+// A missing or unreadable file reads as free. Two launches that probe before either claims the lock
+// both rotate.
 fn instance_held_elsewhere(path: &Path) -> bool {
     let mut options = std::fs::File::options();
     options.read(true);
@@ -174,8 +158,6 @@ fn own_log_file(primary: bool, dir: &Path, keep: usize) -> Option<std::fs::File>
     primary.then(|| open_log_file(dir, keep)).flatten()
 }
 
-// Shifts `breve.log → breve.1.log → …` and removes the file past `keep`.
-// A missing slot is normal. Other IO errors go to stderr, as tracing is not running yet.
 fn rotate(dir: &Path, keep: usize) {
     let skip_missing = |result: std::io::Result<()>, what: &str| {
         if let Err(error) = result {
@@ -185,8 +167,8 @@ fn rotate(dir: &Path, keep: usize) {
         }
     };
     let keep = keep.max(1);
-    // Drop the oldest, then shift each remaining slot up by one, high to low, so no slot is
-    // overwritten before it moves. The slot past `keep` is from a build that kept one more run.
+    // High to low, so no slot is overwritten before it moves. The slot past `keep` is from a build
+    // that kept one more run.
     for oldest in [keep, keep - 1] {
         skip_missing(
             std::fs::remove_file(dir.join(log_file_name(oldest))),
@@ -200,9 +182,8 @@ fn rotate(dir: &Path, keep: usize) {
     }
 }
 
-// Targets pinned to `warn` in both layers. Any SDK module can log private data: HTTP bodies,
-// media URIs, key material, store contents, account, room and event IDs. `notification_settings`
-// logs a failed push rule with its keyword.
+// Targets pinned to `warn` in both layers: any SDK module can log private data such as bodies, keys
+// and IDs. `notification_settings` logs a failed push rule with its keyword.
 const PRIVATE_TARGETS: &str = "matrix_sdk=warn,\
      matrix_sdk::notification_settings=off,\
      matrix_sdk_crypto=warn,\
@@ -211,30 +192,25 @@ const PRIVATE_TARGETS: &str = "matrix_sdk=warn,\
      matrix_sdk_sqlite=warn,\
      hyper=warn,reqwest=warn";
 
-// File-log filter regardless of `RUST_LOG`: this crate at `debug`, the rest at `info`, and
-// [`PRIVATE_TARGETS`] held at `warn`.
 fn default_directives() -> String {
     format!("info,breve=debug,{PRIVATE_TARGETS}")
 }
 
-// The file-log filter ignores `RUST_LOG`. A directive such as `matrix_sdk::http_client=trace` is
-// longer than the floor's `matrix_sdk=warn`, would win, and would write request bodies to disk.
+// Ignores `RUST_LOG`: a longer directive such as `matrix_sdk::http_client=trace` would beat the
+// floor and write request bodies to disk.
 fn file_filter() -> tracing_subscriber::EnvFilter {
     tracing_subscriber::EnvFilter::new(default_directives())
 }
 
-// The stderr filter for an unset `RUST_LOG`, with the same privacy floor as the file.
 fn stderr_directives() -> String {
     format!("info,{PRIVATE_TARGETS}")
 }
 
-// Whether `value` opts out of the stderr privacy floor: anything but unset, empty or `0`.
 fn unsafe_logging(value: Option<&str>) -> bool {
     matches!(value, Some(value) if !value.is_empty() && value != "0")
 }
 
-/// `BREVE_LOG_UNSAFE=1` restores the raw SDK output on stderr for debugging.
-/// The file log does not change. `RUST_LOG` overrides stderr only.
+/// The file log does not change.
 pub(crate) fn unsafe_logging_enabled() -> bool {
     unsafe_logging(std::env::var("BREVE_LOG_UNSAFE").ok().as_deref())
 }

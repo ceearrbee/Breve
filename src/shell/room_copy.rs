@@ -1,7 +1,5 @@
-//! Copy actions for a room, offered on right-click and long press.
-//! Each menu item carries its text as the `copy` action target.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
 use crate::models::RoomObject;
@@ -12,15 +10,11 @@ pub(crate) const COPY: &str = "copy";
 pub(crate) struct Handles {
     pub name: String,
     pub main_alias: Option<String>,
-    /// The other user of a direct message.
     pub user_id: Option<String>,
     pub room_id: String,
-    /// Link that opens the room; `None` for a direct message.
     pub invite_link: Option<String>,
 }
 
-/// Link to `sdk_room`: its alias if it has one, otherwise its ID with `via` servers taken
-/// from the ID and from the user's own homeserver.
 pub(crate) fn room_link(
     sdk_room: &matrix_sdk::Room,
     alias: Option<&matrix_sdk::ruma::RoomAliasId>,
@@ -61,7 +55,6 @@ impl Handles {
         }
     }
 
-    // Skips parts that are absent or blank.
     fn parts(&self) -> Vec<(Part, String)> {
         let known = |text: &str| !text.trim().is_empty();
         let mut parts = Vec::new();
@@ -101,30 +94,27 @@ enum Part {
 }
 
 impl Part {
-    // Label in the standalone menu.
     fn label(self) -> String {
         match self {
-            Self::Name => gettextrs::gettext("Copy Name"),
-            Self::CanonicalAlias => gettextrs::gettext("Copy Address"),
-            Self::InviteLink => gettextrs::gettext("Copy Invite Link"),
-            Self::UserId => gettextrs::gettext("Copy User ID"),
-            Self::RoomId => gettextrs::gettext("Copy Room ID"),
+            Self::Name => gettext("Copy Name"),
+            Self::CanonicalAlias => gettext("Copy Address"),
+            Self::InviteLink => gettext("Copy Invite Link"),
+            Self::UserId => gettext("Copy User ID"),
+            Self::RoomId => gettext("Copy Room ID"),
         }
     }
 
-    // Label under the Copy submenu, with its mnemonic.
     fn short_label(self) -> String {
         match self {
-            Self::Name => gettextrs::gettext("_Name"),
-            Self::CanonicalAlias => gettextrs::gettext("_Address"),
-            Self::InviteLink => gettextrs::gettext("_Invite Link"),
-            Self::UserId => gettextrs::gettext("_User ID"),
-            Self::RoomId => gettextrs::gettext("_Room ID"),
+            Self::Name => gettext("_Name"),
+            Self::CanonicalAlias => gettext("_Address"),
+            Self::InviteLink => gettext("_Invite Link"),
+            Self::UserId => gettext("_User ID"),
+            Self::RoomId => gettext("_Room ID"),
         }
     }
 }
 
-/// The Copy submenu: same items as [`menu`].
 pub(crate) fn submenu(handles: &Handles, action: &str) -> gio::Menu {
     let menu = gio::Menu::new();
     for (part, text) in handles.parts() {
@@ -135,7 +125,6 @@ pub(crate) fn submenu(handles: &Handles, action: &str) -> gio::Menu {
     menu
 }
 
-/// Menu of `handles`, each item targeting `action` in a group that holds [`copy_action`].
 pub(crate) fn menu(handles: &Handles, action: &str) -> gio::Menu {
     let menu = gio::Menu::new();
     for (label, text) in handles.entries() {
@@ -161,9 +150,6 @@ pub(crate) fn copy_action() -> gio::SimpleAction {
 
 const GROUP: &str = "room-copy";
 
-/// Attaches the room menu to `widget`, opened by right-click and long press. The caller handles
-/// keyboard access through [`pop_from_keyboard`]. `handles` runs when the menu opens and sees
-/// the room's current state.
 pub(crate) fn attach(
     widget: &impl IsA<gtk::Widget>,
     handles: impl Fn() -> Option<Handles> + 'static,
@@ -175,34 +161,18 @@ pub(crate) fn attach(
     crate::support::platform::on_context_press(&widget, move |widget, x, y| {
         pop_menu(widget, handles().as_ref(), x, y);
     });
-    // A label can't take focus, so the room header calls `pop_from_keyboard` for keyboard access.
 }
 
-/// Opens the menu under `widget` for keyboard use. Returns whether it was shown.
 pub(crate) fn pop_from_keyboard(widget: &gtk::Widget, handles: Option<&Handles>) -> bool {
     let (x, y) = (f64::from(widget.width()) / 2.0, f64::from(widget.height()));
     pop_menu(widget, handles, x, y)
 }
 
-// Returns whether the menu was shown.
 fn pop_menu(widget: &gtk::Widget, handles: Option<&Handles>, x: f64, y: f64) -> bool {
-    // A popover on an unrooted parent segfaults when popped up.
-    let Some(handles) = handles else {
-        return false;
-    };
-    if widget.root().is_none() {
-        return false;
-    }
-    let popover = gtk::PopoverMenu::from_model(Some(&menu(handles, &format!("{GROUP}.{COPY}"))));
-    popover.set_parent(widget);
-    popover.set_has_arrow(false);
-    popover.set_halign(gtk::Align::Start);
-    #[expect(clippy::cast_possible_truncation)]
-    let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-    popover.set_pointing_to(Some(&rect));
-    crate::support::widgets::unparent_when_closed(&popover);
-    popover.popup();
-    true
+    handles.is_some_and(|handles| {
+        let model = menu(handles, &format!("{GROUP}.{COPY}"));
+        crate::room_files::pop_menu(widget, &model, Some((x, y)))
+    })
 }
 
 #[cfg(test)]

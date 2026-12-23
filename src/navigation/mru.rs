@@ -1,6 +1,3 @@
-//! Capped list of recently visited room IDs, newest first, without duplicates. Device-local.
-//! It gives the quick switcher its default order.
-
 use std::collections::VecDeque;
 
 pub(crate) const MRU_CAP: usize = 50;

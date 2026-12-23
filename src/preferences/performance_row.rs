@@ -1,5 +1,3 @@
-//! Low-performance mode row. Its subtitle gives the effect, the state and the reason.
-
 use adw::prelude::*;
 use gettextrs::gettext;
 
@@ -29,15 +27,14 @@ fn row_subtitle(verdict: Verdict) -> String {
 }
 
 impl super::imp::Preferences {
-    // The application re-evaluates when the key changes. The subtitle reads the result after it.
     pub(super) fn setup_performance_row(&self) {
         let row = self.performance_row.get();
         row.set_subtitle(&row_subtitle(crate::support::performance::verdict()));
         crate::support::widgets::connect_combo_row(
             &row,
-            settings::performance_mode(),
+            settings::PERFORMANCE_MODE.get(),
             weak!(row, move |mode| {
-                settings::set_performance_mode(mode);
+                settings::PERFORMANCE_MODE.set(mode);
                 glib::idle_add_local_once(move || {
                     row.set_subtitle(&row_subtitle(crate::support::performance::verdict()));
                 });

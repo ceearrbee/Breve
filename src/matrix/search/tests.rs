@@ -1,7 +1,6 @@
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation as Content;
 use matrix_sdk::ruma::events::AnyTimelineEvent;
 use matrix_sdk::ruma::{event_id, room_id, user_id};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 
@@ -327,8 +326,7 @@ fn lone_edit_stays_hit() {
 // The event cache stores an edit as its own event, and replaced words match nothing.
 #[async_test]
 async fn test_device_search_reads_edit_words() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let id = room_id!("!device:localhost");
     let f = EventFactory::new()
         .room(id)
@@ -384,7 +382,8 @@ fn hit_opens_thread_or_message() {
         reply.opens(),
         HitTarget::Thread {
             room_id: "!r:example.org",
-            root: "$root"
+            root: "$root",
+            event_id: "$a",
         }
     );
 }
@@ -395,7 +394,8 @@ fn message_opens_thread_or_log() {
         HitTarget::of("!r:example.org", "$a", Some("$root")),
         HitTarget::Thread {
             room_id: "!r:example.org",
-            root: "$root"
+            root: "$root",
+            event_id: "$a",
         }
     );
     assert_eq!(
@@ -702,8 +702,7 @@ fn merge_joins_each_message_once() {
 async fn test_returned_search_token_ends_list() {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, ResponseTemplate};
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     Mock::given(method("POST"))
         .and(path("/_matrix/client/v3/search"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -736,8 +735,7 @@ async fn test_search_keeps_asked_rooms() {
     use matrix_sdk::ruma::{owned_room_id, RoomId};
     use wiremock::matchers::{body_partial_json, method, path};
     use wiremock::{Mock, ResponseTemplate};
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let result = |room: &RoomId, id: &EventId| {
         let event = EventFactory::new()
             .room(room)

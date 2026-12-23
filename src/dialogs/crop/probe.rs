@@ -1,5 +1,3 @@
-// Tells whether a picture animates before the crop dialog decodes it.
-
 #[derive(Debug, PartialEq)]
 pub(super) enum Probe {
     Moving,
@@ -13,8 +11,7 @@ pub(super) fn probe(bytes: &[u8]) -> Probe {
         Motion::Moving => Probe::Moving,
         Motion::Still => Probe::Still,
         _ if crate::support::image_size::animatable_size(bytes) => Probe::Decode,
-        // Cropping keeps only the first frame, so a format that animates and can't be read
-        // is refused.
+        // Cropping keeps only the first frame, so an unreadable animatable format is refused.
         Motion::Unknown => Probe::Moving,
         Motion::Other => Probe::Still,
     }
@@ -24,9 +21,7 @@ pub(super) fn probe(bytes: &[u8]) -> Probe {
 enum Motion {
     Moving,
     Still,
-    // A format that can animate, but the walk stopped before it could tell.
     Unknown,
-    // A format with no animation mark in its header.
     Other,
 }
 
@@ -56,8 +51,7 @@ fn motion(bytes: &[u8]) -> Motion {
     }
 }
 
-// The `acTL` frame count, 1 for a PNG with no `acTL` before `IDAT`. Walks whole chunks, so
-// chunk data can't fake a type. `None` when the chunks end before `IDAT`.
+// Walks whole chunks, so chunk data can't fake a type. `None` when the chunks end before `IDAT`.
 fn apng_frames(bytes: &[u8]) -> Option<u32> {
     let be32 = |at: usize| {
         let word = bytes.get(at..at + 4)?;
@@ -79,8 +73,7 @@ fn apng_frames(bytes: &[u8]) -> Option<u32> {
     }
 }
 
-// Whether an ISO media `ftyp` box names an AVIF or HEIF image sequence brand. `None` when
-// `bytes` has no `ftyp` box; `Unknown` when the box is too short to hold a major brand.
+// `None` when `bytes` has no `ftyp` box, `Unknown` when the box is too short to hold a major brand.
 fn ftyp_sequence(bytes: &[u8]) -> Option<Motion> {
     if bytes.get(4..8)? != b"ftyp" {
         return None;
@@ -92,7 +85,7 @@ fn ftyp_sequence(bytes: &[u8]) -> Option<Motion> {
                 .fold(0_u64, |sum, &byte| (sum << 8) | u64::from(byte)),
         )
     };
-    // Size 0 runs to the end of the file, and size 1 puts a 64-bit size after the type.
+    // Box size 0 runs to the end of the file, and size 1 puts a 64-bit size after the type.
     let (start, size) = match be(0..4)? {
         0 => (8, bytes.len()),
         1 => match be(8..16) {
@@ -105,7 +98,7 @@ fn ftyp_sequence(bytes: &[u8]) -> Option<Motion> {
     let Some(body) = bytes.get(start..size).filter(|body| body.len() >= 4) else {
         return Some(Motion::Unknown);
     };
-    // The major brand, a 4-byte minor version, then the compatible brands.
+    // The `ftyp` body is the major brand, a 4-byte minor version, then the compatible brands.
     let major = body.get(..4).into_iter();
     let compatible = body.get(8..).unwrap_or_default().as_chunks::<4>().0;
     let sequence = major

@@ -1,11 +1,6 @@
-//! Keeps the stored session current across token refreshes (see [`install_session_persistence`]).
-
 use super::*;
 use crate::support::generation::SharedGeneration;
 
-/// Starts three watchers: [`install_save_callback`] saves each rotation,
-/// [`spawn_unknown_token_watcher`] moves the keyring entry aside on a confirmed rejection,
-/// [`spawn_token_rotation`] refreshes at once and then hourly.
 pub(super) fn install_session_persistence(
     client: &Client,
     db_path: String,
@@ -20,14 +15,12 @@ pub(super) fn install_session_persistence(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TokenOrigin {
-    /// The session was just signed in, and a refresh now would revoke the access token under the
-    /// first sync.
+    /// A refresh of a just signed-in session would revoke the access token under the first sync.
     Fresh,
     Stored,
 }
 
-// A client can outlive its session, and its 401 must not end the next session or remove its
-// keyring entry.
+// A dead client's 401 must not end the next session.
 static SESSION_GENERATION: SharedGeneration = SharedGeneration::new();
 
 pub(super) fn begin_session_generation() -> u64 {
@@ -54,8 +47,8 @@ pub(crate) fn no_session_since(generation: u64) -> bool {
     !session_active() && is_current_generation(generation)
 }
 
-/// The SDK refreshes only after `M_UNKNOWN_TOKEN`, and a server can expire a refresh token
-/// before that. It doesn't expose `expires_in`. The period is fixed.
+/// The SDK refreshes only after `M_UNKNOWN_TOKEN`, and a server can expire a refresh token before
+/// that. It doesn't expose `expires_in`, so the period is fixed.
 pub(super) const REFRESH_INTERVAL: Duration = Duration::from_hours(1);
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,8 +67,8 @@ pub(super) fn rotation_step(session_active: bool, throttled: bool) -> RotationSt
     }
 }
 
-/// Refreshes now, then every [`REFRESH_INTERVAL`]. The first pass proves the stored refresh token.
-/// A failure changes nothing, and [`spawn_unknown_token_watcher`] handles a real rejection.
+/// The first pass proves the stored refresh token. A failure changes nothing, and
+/// [`spawn_unknown_token_watcher`] handles a real rejection.
 pub(super) fn spawn_token_rotation(client: &Client, generation: u64, origin: TokenOrigin) {
     if !session_can_refresh(client.session_tokens()) {
         tracing::debug!("session has no refresh token; nothing to rotate");
@@ -84,7 +77,7 @@ pub(super) fn spawn_token_rotation(client: &Client, generation: u64, origin: Tok
 
     let client = client.clone();
     crate::support::runtime::spawn_detached(async move {
-        // The caller sets `SESSION_ACTIVE` only after sign-in. The first pass has no gate.
+        // The caller sets `SESSION_ACTIVE` only after sign-in, so the first pass has no gate.
         if origin == TokenOrigin::Stored {
             rotate_once(&client, "validated the stored refresh token").await;
         }
@@ -102,7 +95,6 @@ pub(super) fn spawn_token_rotation(client: &Client, generation: u64, origin: Tok
                     tracing::debug!("session ended; stopping token rotation");
                     break;
                 }
-                // A throttle lasts minutes against an hourly period, so wait a round.
                 RotationStep::Skip => {
                     tracing::debug!("server throttling; skipping rotation");
                 }
@@ -116,8 +108,8 @@ pub(super) fn spawn_token_rotation(client: &Client, generation: u64, origin: Tok
 
 const SESSION_CHECK: Duration = Duration::from_mins(1);
 
-// Sleeps `period` in `SESSION_CHECK` steps. Returns false if the session of `generation` ended
-// first, and the caller then drops its client and stores.
+// Returns false if the session of `generation` ended first, and the caller then drops its client
+// and stores.
 async fn sleep_in_session(generation: u64, period: Duration) -> bool {
     let mut left = period;
     while !left.is_zero() {
@@ -145,8 +137,6 @@ pub(super) async fn rotate_once(client: &Client, success: &str) {
     }
 }
 
-/// True for a homeserver refusal other than a rate limit or its own failure. A transport
-/// failure, as on a start with no network, isn't final.
 pub(super) fn refresh_failure_is_final(error: &matrix_sdk::RefreshTokenError) -> bool {
     use matrix_sdk::authentication::oauth::error::RequestTokenError;
     use matrix_sdk::authentication::oauth::OAuthError;
@@ -167,8 +157,7 @@ pub(super) fn refresh_failure_is_final(error: &matrix_sdk::RefreshTokenError) ->
     }
 }
 
-/// The SDK runs the save callback before the refresh returns, which narrows the window for a lost
-/// token but doesn't close it. The reload callback returns the in-memory tokens: with one process
+/// The SDK saves before the refresh returns. The reload callback returns the in-memory tokens, as
 /// the live client is the truth.
 pub(super) fn install_save_callback(
     client: &Client,
@@ -192,7 +181,7 @@ pub(super) fn install_save_callback(
     }
 }
 
-/// A session that ended saves nothing: a sign-out deleted it. A login isn't active yet, so the
+/// A sign-out deleted the session, so an ended one saves nothing. A login isn't active yet, so the
 /// generation alone decides.
 pub(super) fn save_rotated(
     client: &Client,
@@ -213,8 +202,7 @@ pub(super) fn save_rotated(
     .and_then(std::convert::identity)
     // Log the rotation, never a token, to explain a later `M_UNKNOWN_TOKEN`.
     .inspect(|()| tracing::info!("persisted rotated session tokens after refresh"))
-    // The SDK only logs a failure and goes on while the keyring holds a refresh token the server
-    // retired.
+    // The SDK only logs a save failure, leaving a retired refresh token in the keyring.
     .inspect_err(|error| {
         tracing::warn!(%error, "saving rotated session tokens failed");
         retry_save(
@@ -227,8 +215,7 @@ pub(super) fn save_rotated(
     .map_err(|error| Box::new(error) as Box<dyn std::error::Error + Send + Sync>)
 }
 
-// The SDK holds its refresh lock for the whole save, and a locked keyring can wait on a prompt
-// nobody answers.
+// The SDK holds its refresh lock during the save, and a locked keyring can hang.
 const SAVE_LIMIT: Duration = Duration::from_secs(10);
 
 async fn within_save_limit(
@@ -243,18 +230,15 @@ async fn within_save_limit(
     })
 }
 
-// Session whose task retries a failed save, or `NO_RETRY`. A newer session takes over.
 static SAVE_RETRY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(NO_RETRY);
 const NO_RETRY: u64 = u64::MAX;
 
-// True if no retry runs for `generation` yet. An older session's task gives way.
 fn take_save_retry(generation: u64) -> bool {
     SAVE_RETRY.swap(generation, std::sync::atomic::Ordering::AcqRel) != generation
 }
 
 fn release_save_retry(generation: u64) {
     use std::sync::atomic::Ordering;
-    // A failed exchange means another session owns the retry now.
     let _owned_elsewhere =
         SAVE_RETRY.compare_exchange(generation, NO_RETRY, Ordering::AcqRel, Ordering::Acquire);
 }
@@ -303,9 +287,9 @@ enum Saved {
     SessionEnded,
 }
 
-// Saves until the written tokens match `current`. A refresh during a slow write must not leave
-// an older refresh token. `live` is checked before each write: after a sign-out or new sign-in a
-// write would restore or replace the wrong entry.
+// Saves until the written tokens match `current`, so a refresh during a slow write can't leave an
+// older refresh token. `live` is checked before each write: after a sign-out or new sign-in a write
+// would restore or replace the wrong entry.
 async fn save_current<S, Fut>(
     live: impl Fn() -> bool,
     current: impl Fn() -> Option<SessionTokens>,
@@ -329,9 +313,8 @@ where
     )))
 }
 
-// On a multi-thread runtime worker `block_in_place` moves other tasks away. Elsewhere (where it
-// panics) a new thread runs `work` on its own runtime. It returns `Err` if that runtime failed to
-// build or the thread panicked.
+// On a multi-thread runtime worker `block_in_place` moves other tasks away. Elsewhere it panics, so
+// a new thread runs `work` on its own runtime.
 fn block_until_done<F>(work: F) -> std::io::Result<F::Output>
 where
     F: std::future::Future + Send,
@@ -353,7 +336,7 @@ where
                     .map(|runtime| runtime.block_on(work))
             })
             .join()
-            // A panic payload can name a value. It isn't logged.
+            // A panic payload can name a value, so it isn't logged.
             .unwrap_or_else(|_| Err(std::io::Error::other("the token write thread panicked")))
     })
 }
@@ -362,12 +345,11 @@ const REFUSAL_WAIT: Duration = Duration::from_secs(5);
 
 const REFUSAL_CHECK_LIMIT: Duration = Duration::from_secs(15);
 
-// How often a quiet watcher checks its session. The client outlives a finished session by up
-// to this long.
+// The client outlives a finished session by up to this long.
 const WATCH_CHECK: Duration = Duration::from_secs(5);
 
-// `M_UNKNOWN_TOKEN`, or a refresh it set off that was refused (any final Matrix refresh failure,
-// OAuth `invalid_grant`). Timeouts, rate limits, 5xx and no connection prove nothing.
+// `M_UNKNOWN_TOKEN`, a final Matrix refresh failure or OAuth `invalid_grant` confirms. Timeouts,
+// rate limits, 5xx and no connection prove nothing.
 fn whoami_confirms_refusal(error: &matrix_sdk::HttpError) -> bool {
     use matrix_sdk::ruma::api::error::ErrorKind;
     use matrix_sdk::{HttpError, RefreshTokenError};
@@ -386,8 +368,8 @@ fn whoami_confirms_refusal(error: &matrix_sdk::HttpError) -> bool {
 }
 
 // The SDK sends `M_UNKNOWN_TOKEN` after any failed refresh (a lost connection too), and a lagging
-// homeserver worker can refuse a valid token. This waits `wait`, then asks `whoami` once. Only a
-// refusal confirms, and anything else leaves the sync to retry.
+// homeserver worker can refuse a valid token. So this waits `wait`, then asks `whoami` once. Only a
+// refusal confirms.
 async fn refusal_stands(client: &Client, generation: u64, wait: Duration) -> bool {
     tokio::time::sleep(wait).await;
     if !is_current_generation(generation) {
@@ -409,8 +391,6 @@ fn drain<T: Clone>(changes: &mut tokio::sync::broadcast::Receiver<T>) {
     ) {}
 }
 
-// Returns `None` once the channel closes or the session is retired, and the task then drops its
-// client. A quiet channel checks the session every `period`.
 async fn next_change(
     changes: &mut tokio::sync::broadcast::Receiver<SessionChange>,
     generation: u64,
@@ -436,8 +416,7 @@ struct Ended {
     soft_logout: bool,
 }
 
-// Last session whose refusal its watcher confirmed. The UI listener waits on it. One check
-// decides, and the entry moves aside before a rejected token ends the session.
+// Last session whose refusal its watcher confirmed. The UI listener waits on it.
 static REFUSED: std::sync::LazyLock<tokio::sync::watch::Sender<Option<Ended>>> =
     std::sync::LazyLock::new(|| tokio::sync::watch::channel(None).0);
 
@@ -448,14 +427,12 @@ fn announce(generation: u64, soft_logout: bool) {
     }));
 }
 
-// A failed or stalled park still ends the session.
 async fn park_then_announce(
     generation: u64,
     limit: Duration,
     park: impl std::future::Future<Output = Result<(), SessionError>>,
 ) {
-    // A lagging worker can refuse a valid token. The park therefore keeps the stores' passphrase
-    // for a sign-in on this device.
+    // A lagging worker can refuse a valid token, so the park keeps the stores' passphrase.
     match tokio::time::timeout(limit, park).await {
         Ok(Ok(())) => {}
         Ok(Err(error)) => tracing::warn!(%error, "failed to move rejected session aside"),
@@ -464,9 +441,6 @@ async fn park_then_announce(
     announce(generation, false);
 }
 
-/// Moves the keyring entry aside when the server rejects the token (`UnknownToken`) and a later
-/// `whoami` confirms it. The next launch then goes to login. The only task that checks a
-/// rejection.
 pub(super) fn spawn_unknown_token_watcher(client: &Client, generation: u64) {
     let changes = client.subscribe_to_session_changes();
     let park = move || super::parked::park(move || is_current_generation(generation));
@@ -479,8 +453,7 @@ pub(super) fn spawn_unknown_token_watcher(client: &Client, generation: u64) {
     ));
 }
 
-// Each `M_UNKNOWN_TOKEN` in `changes` that still stands after `wait` ends session `generation`. A
-// hard rejection parks the entry first, while a soft logout keeps it for `relogin_same_device`.
+// A hard rejection parks the entry first, while a soft logout keeps it for `relogin_same_device`.
 async fn watch_refusals<P, Fut>(
     client: Client,
     mut changes: tokio::sync::broadcast::Receiver<SessionChange>,
@@ -519,8 +492,8 @@ where
     }
 }
 
-// `Some(true)` for a soft logout and `Some(false)` for a rejected token, as `watch_refusals`
-// confirmed it. `None` once the session is retired or the channel closes.
+// `Some(true)` for a soft logout and `Some(false)` for a rejected token. `None` once the session is
+// retired or the channel closes.
 async fn expiry_signal(
     changes: &mut tokio::sync::broadcast::Receiver<SessionChange>,
     refused: &mut tokio::sync::watch::Receiver<Option<Ended>>,
@@ -533,7 +506,6 @@ async fn expiry_signal(
         if let Some(ended) = ended {
             return Some(ended.soft_logout);
         }
-        // Changes only keep the session and channel checks running.
         tokio::select! {
             change = next_change(changes, generation, period) => {
                 change?;
@@ -545,9 +517,8 @@ async fn expiry_signal(
     }
 }
 
-/// Yields `soft_logout` once when the server rejects the token, and the UI then goes back to the
-/// login screen. The signal comes from [`spawn_unknown_token_watcher`] after it checked and parked
-/// a hard rejection. This runs no check of its own.
+/// Yields `soft_logout` once when the server rejects the token. [`spawn_unknown_token_watcher`]
+/// signals it after checking and parking a hard rejection.
 pub(crate) fn listen_session_expired(client: &Client) -> mpsc::UnboundedReceiver<bool> {
     let (tx, rx) = mpsc::unbounded_channel();
     let mut changes = client.subscribe_to_session_changes();

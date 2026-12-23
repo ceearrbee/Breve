@@ -40,8 +40,7 @@ async fn test_undo_writes_whole_list() {
     use matrix_sdk_test::JoinedRoomBuilder;
     use wiremock::matchers::{body_json, method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_room_state_encryption().plain().mount().await;
     let id = room_id!("!pins:localhost");
     let pinned = EventFactory::new()
@@ -188,8 +187,7 @@ async fn test_unpin_starts_from_homeserver() {
     use wiremock::matchers::{body_json, method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let id = room_id!("!pins:localhost");
     let stale = EventFactory::new()
         .room(id)
@@ -446,8 +444,7 @@ async fn test_gone_pin_has_no_line() {
 
 #[async_test]
 async fn test_new_pin_reaches_watch() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let id = room_id!("!pins:localhost");
     let f = EventFactory::new().sender(client.user_id().expect("signed in"));
     let room = server
@@ -514,8 +511,7 @@ fn file_names_its_kind() {
 
 #[async_test]
 async fn test_pin_text_is_verbatim() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_room_state_encryption().plain().mount().await;
     let id = room_id!("!pins:localhost");
     let f = EventFactory::new()

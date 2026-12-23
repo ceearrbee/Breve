@@ -1,5 +1,5 @@
 //! Parks a refused session: its keyring item holds the only copy of the stores' passphrase, and a
-//! lagging homeserver can refuse a valid token. Signing in again reopens the stores.
+//! lagging homeserver can refuse a valid token.
 
 use super::{SessionError, StoredSession};
 #[cfg(windows)]
@@ -15,8 +15,8 @@ pub(super) fn parked_attributes() -> std::collections::HashMap<&'static str, &'s
     ])
 }
 
-// `live` (checked before copy and delete) says the refused session still runs. A sign-out
-// removes the item and a new sign-in puts its own there.
+// `live` is checked before copy and delete: a sign-out removes the item and a new sign-in puts its
+// own there.
 async fn park_in(
     keyring: &oo7::Keyring,
     tag: Option<&str>,
@@ -68,7 +68,6 @@ pub(super) async fn park(live: impl Fn() -> bool) -> Result<(), SessionError> {
     park_in(&crate::profile::keyring::open().await?, own_tag(), live).await
 }
 
-/// The parked session, if its stores are still in this home.
 pub(super) async fn read() -> Result<Option<StoredSession>, SessionError> {
     let stored = parked_in(&crate::profile::keyring::open().await?, own_tag()).await?;
     Ok(stored.and_then(|stored| usable(stored, &super::session_dir())))

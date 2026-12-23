@@ -1,13 +1,9 @@
-//! Shows a long list of rows one page at a time, under a row that appends the
-//! next page. See [`crate::domain::paging`].
-
 use std::rc::Rc;
 
 use adw::prelude::*;
 
 use crate::domain::paging::page_end;
 
-/// A container that takes rows: a list box, a preferences group or a box.
 pub(crate) trait RowHost: IsA<gtk::Widget> {
     fn put(&self, row: &gtk::Widget);
     fn take(&self, row: &gtk::Widget);
@@ -49,9 +45,6 @@ impl RowHost for gtk::Box {
     }
 }
 
-/// Appends the first page of `items` to `host`, one row from `build` per item. While
-/// items remain, a row titled `more` appends the next page in its place. The rows hold
-/// `host` weakly.
 pub(crate) fn append_paged<H: RowHost, T: 'static>(
     host: &H,
     items: Rc<Vec<T>>,

@@ -1,9 +1,3 @@
-//! Characters a user can't see that change what they read.
-
-/// Invisible or direction-changing characters: bidi marks, embeddings, overrides and
-/// isolates, zero-width characters, the word joiner, BOM, Hangul fillers, and line and
-/// paragraph separators (a label breaks on those). A right-to-left override makes
-/// `invoice\u{202E}fdp.exe` read as `invoiceexe.pdf`.
 pub(crate) fn is_hidden_format(c: char) -> bool {
     matches!(
         c,
@@ -24,15 +18,11 @@ pub(crate) fn is_hidden_format(c: char) -> bool {
     )
 }
 
-/// `text` without control or [hidden format](is_hidden_format) characters, for names that
-/// other users chose, such as file names. A joiner stays between two non-ASCII letters
-/// (Persian words and emoji sequences need it), judged on the letters that stay. Tag
-/// characters stay only in a region flag sequence, and the braille blank only beside braille.
+/// A joiner stays between two non-ASCII letters, as Persian words and emoji sequences need it.
 pub(crate) fn visible(text: &str) -> String {
     visible_with_breaks(text, false)
 }
 
-/// [`visible`] that keeps line breaks and tabs when `keep_breaks` is set (a topic needs them).
 pub(crate) fn visible_with_breaks(text: &str, keep_breaks: bool) -> String {
     let stays = |c: char| {
         (keep_breaks && matches!(c, '\n' | '\t'))
@@ -48,7 +38,6 @@ pub(crate) fn visible_with_breaks(text: &str, keep_breaks: bool) -> String {
 const BRAILLE_BLANK: char = '\u{2800}';
 const FLAG_BASE: char = '\u{1f3f4}';
 const TAG_END: char = '\u{e007f}';
-// A two-letter region plus up to five subdivision tags.
 const FLAG_TAGS_MAX: usize = 7;
 
 fn is_joiner(c: char) -> bool {
@@ -59,8 +48,8 @@ fn is_braille(c: char) -> bool {
     ('\u{2801}'..='\u{28ff}').contains(&c)
 }
 
-// Drops tag characters except those of a flag: a black flag, 2 to [`FLAG_TAGS_MAX`] tags
-// U+E0020 to U+E007E, then the end tag. A longer or unterminated run keeps none.
+// Drops tag characters except in a flag: a black flag, 2 to [`FLAG_TAGS_MAX`] tags U+E0020 to
+// U+E007E, then the end tag.
 fn without_stray_tags(chars: impl Iterator<Item = char>) -> Vec<char> {
     let chars: Vec<char> = chars.collect();
     let is_tag = |c: char| ('\u{e0000}'..=TAG_END).contains(&c);
@@ -88,8 +77,6 @@ fn without_stray_tags(chars: impl Iterator<Item = char>) -> Vec<char> {
     kept
 }
 
-// Keeps a `glue` character only if the nearest other character on each side satisfies
-// `holds`. One pass each way keeps long runs linear.
 fn between(chars: &[char], glue: impl Fn(char) -> bool, holds: impl Fn(char) -> bool) -> Vec<char> {
     let mut before = Vec::with_capacity(chars.len());
     let mut last = false;
@@ -115,7 +102,6 @@ fn between(chars: &[char], glue: impl Fn(char) -> bool, holds: impl Fn(char) -> 
         .collect()
 }
 
-/// Longest prefix of at most `max` bytes, cut at a character boundary.
 pub(crate) fn byte_prefix(text: &str, max: usize) -> &str {
     if text.len() <= max {
         return text;
@@ -127,8 +113,7 @@ pub(crate) fn byte_prefix(text: &str, max: usize) -> &str {
     &text[..at]
 }
 
-/// Cuts `text` to `max` characters and adds an ellipsis. Remote text is unbounded, so a widget
-/// must not take its width from it.
+/// Remote text is unbounded, so a widget must not take its width from it.
 pub(crate) fn clip_text(text: &str, max: usize) -> std::borrow::Cow<'_, str> {
     match text.char_indices().nth(max) {
         None => std::borrow::Cow::Borrowed(text),

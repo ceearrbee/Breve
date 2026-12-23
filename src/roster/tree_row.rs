@@ -1,6 +1,4 @@
-//! The row in the thread tree is a `gtk::TreeExpander` around a `RoomRow`, a compact thread
-//! row, or a root row of the tree layout.
-
+use gettextrs::gettext;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -25,16 +23,11 @@ mod imp {
     #[derive(Debug, Default)]
     pub struct RoomTreeRow {
         pub parts: OnceCell<Parts>,
-        // The four handlers below are disconnected on unbind.
-        /// `notify::thread-count` on the bound room, for the expander.
         pub count_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub bound_room: RefCell<Option<RoomObject>>,
-        /// `notify::expanded` on the bound `TreeListRow`, stored with it for the collapsed set.
         pub expand_handler: RefCell<Option<(gtk::TreeListRow, glib::SignalHandlerId)>>,
-        /// `notify::unread-count` on the bound space node, for the badge.
         pub node_handler:
             RefCell<Option<(super::super::tree::SpaceNodeObject, glib::SignalHandlerId)>>,
-        /// A change to the bound thread, for its preview, count and accessible text.
         pub thread_handler: RefCell<Option<(ThreadObject, glib::SignalHandlerId)>>,
     }
 
@@ -54,10 +47,8 @@ mod imp {
             let room_row = RoomRow::default();
             expander.set_child(Some(&room_row));
 
-            // Compact thread child row: "↳ preview   (N)".
             let thread_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             thread_box.set_margin_start(4);
-            // A visual mark. The list item says "Thread" in text.
             let arrow = gtk::Label::builder()
                 .label("↳")
                 .accessible_role(gtk::AccessibleRole::Presentation)
@@ -77,7 +68,6 @@ mod imp {
             thread_box.append(&preview);
             thread_box.append(&count);
 
-            // Tree-layout header row: "Space name    (N)".
             let space_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             space_box.set_margin_top(2);
             space_box.set_margin_bottom(2);
@@ -134,8 +124,6 @@ impl Default for RoomTreeRow {
 }
 
 impl RoomTreeRow {
-    /// Binds a room (expandable) or a thread child (leaf). `item` takes focus and carries the
-    /// row's accessible text.
     pub(crate) fn bind(&self, item: &gtk::ListItem, list_row: &gtk::TreeListRow) {
         let imp = self.imp();
         let parts = imp.parts();
@@ -149,7 +137,6 @@ impl RoomTreeRow {
             expander.set_child(Some(room_row));
             room_row.set_list_item(Some(item));
             room_row.bind(&room);
-            // Now on screen, so retry the avatar if it didn't load.
             room.ensure_avatar();
             self.gate(&room);
             let handler =
@@ -189,8 +176,6 @@ impl RoomTreeRow {
         item.set_accessible_label(&thread_announcement(&preview, thread.reply_count()));
     }
 
-    /// A root row also records its collapse state in `collapsed`, which
-    /// [`super::RosterView::rebuild_tree`] applies.
     pub(crate) fn bind_tree(
         &self,
         item: &gtk::ListItem,
@@ -226,8 +211,8 @@ impl RoomTreeRow {
         let handler = node.connect_unread_count_notify(show);
         imp.node_handler.replace(Some((node.clone(), handler)));
 
-        // `rebuild_tree` sets the expansion. Never mutate a list model from a
-        // factory bind callback. This only records the user's changes.
+        // Never mutate a list model from a factory bind callback. This only records the user's
+        // changes.
         let key = node.node_id();
         let handler = list_row.connect_expanded_notify(glib::clone!(
             #[strong]
@@ -244,13 +229,12 @@ impl RoomTreeRow {
             .replace(Some((list_row.clone(), handler)));
     }
 
-    // Tree layout shows the expander column. The unified list has none and uses the row toggle.
     fn gate(&self, room: &RoomObject) {
         let imp = self.imp();
         let parts = imp.parts();
         let expander = &parts.expander;
         let has = room.thread_count() > 0;
-        let tree = reserves_expander(crate::settings::roster_layout());
+        let tree = reserves_expander(crate::settings::ROSTER_LAYOUT.get());
         expander.set_hide_expander(!(tree && has));
         expander.set_indent_for_icon(tree);
         let list_row = expander.list_row();
@@ -282,8 +266,18 @@ impl RoomTreeRow {
     }
 }
 
+pub(super) fn count_text(count: u32) -> Option<String> {
+    crate::domain::unread::badge(count).map(|text| {
+        if crate::settings::ROSTER_UNREAD_COUNT.get() {
+            text
+        } else {
+            super::row::badge_text(0)
+        }
+    })
+}
+
 pub(super) fn show_count(badge: &gtk::Label, count: u32) {
-    let text = crate::domain::unread::badge(count);
+    let text = count_text(count);
     badge.set_visible(text.is_some());
     if let Some(text) = text {
         badge.set_label(&text);
@@ -301,7 +295,7 @@ const PREVIEW_CHARS: usize = 160;
 
 fn thread_announcement(preview: &str, replies: u32) -> String {
     crate::domain::announce::sentences([
-        gettextrs::gettext("Thread"),
+        gettext("Thread"),
         crate::support::chars::prefix(preview, PREVIEW_CHARS).to_owned(),
         crate::support::i18n::ngettext("{n} reply", "{n} replies", replies),
     ])
@@ -323,6 +317,23 @@ mod tests {
         );
         assert_eq!(unread_words(0), "");
         assert_eq!(unread_words(1), "1 unread message");
+    }
+
+    #[test]
+    fn space_badge_follows_count_switch() {
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        skip_without_gtk!();
+        let badge = gtk::Label::new(None);
+        show_count(&badge, 7);
+        assert_eq!(badge.label(), "7");
+        crate::settings::ROSTER_UNREAD_COUNT.set(false);
+        show_count(&badge, 7);
+        assert!(badge.get_visible());
+        assert_eq!(badge.label(), crate::roster::row::badge_text(0));
+        show_count(&badge, 0);
+        assert!(!badge.get_visible());
     }
 
     #[test]

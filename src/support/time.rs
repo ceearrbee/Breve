@@ -1,9 +1,7 @@
-//! Time labels and recency steps for the roster and timeline.
-//! They derive from message timestamps, never from presence.
+use gettextrs::gettext;
 
 pub(crate) const HOUR_MS: u64 = 60 * 60 * 1000;
 const MINUTE_MS: u64 = 60 * 1000;
-/// The recency tint lasts six hours after the last message.
 pub(crate) const WARM_AGE_MS: u64 = 6 * HOUR_MS;
 const GAP_THRESHOLD_MS: u64 = HOUR_MS;
 
@@ -11,19 +9,16 @@ pub(crate) fn now_ms() -> u64 {
     u64::try_from(glib::DateTime::now_utc().map_or(0, |now| now.to_unix())).unwrap_or(0) * 1000
 }
 
-/// Age of the last message; `None` when there is none (`ts == 0`), 0 for a future timestamp.
 pub(crate) fn age_ms(now_ms: u64, last_ts_ms: u64) -> Option<u64> {
     (last_ts_ms > 0).then(|| now_ms.saturating_sub(last_ts_ms))
 }
 
-/// Age under which a conversation reads as "now". Shorter than the recency tint.
 pub(crate) const FRESH_AGE_MS: u64 = 5 * MINUTE_MS;
 
 pub(crate) fn is_fresh(age: Option<u64>) -> bool {
     age.is_some_and(|age| age < FRESH_AGE_MS)
 }
 
-/// Length of the arrival animation, the three pulses of `.recency-arrive` in `style/list.css`.
 pub(crate) const ARRIVAL_MS: u64 = 7_200;
 
 pub(crate) fn is_arriving(age: Option<u64>) -> bool {
@@ -32,8 +27,6 @@ pub(crate) fn is_arriving(age: Option<u64>) -> bool {
 
 const _: () = assert!(ARRIVAL_MS < FRESH_AGE_MS);
 
-/// Wait until a row's recency classes next change, at the end of the arrival and of each
-/// painted tint step. `None` when no change is ahead.
 pub(crate) fn recency_recheck(age: Option<u64>) -> Option<u64> {
     let age = age?;
     std::iter::once(ARRIVAL_MS)
@@ -43,11 +36,8 @@ pub(crate) fn recency_recheck(age: Option<u64>) -> Option<u64> {
         .map(|end| end - age)
 }
 
-/// Number of recency steps. Step 0 is the newest. The last has no tint.
 pub(crate) const ACTIVITY_STEPS: u8 = 8;
 
-/// Fixed class names of the recency steps, newest first. A fixed name needs no
-/// allocation when a recycled row updates.
 pub(crate) const ACTIVITY_STEP_CLASSES: [&str; ACTIVITY_STEPS as usize] = [
     "activity-step-0",
     "activity-step-1",
@@ -73,7 +63,6 @@ impl Clock {
         }
     }
 
-    /// Hour and minute without AM or PM, such as "21:05" or "9:05".
     pub(crate) const fn short(self) -> &'static str {
         match self {
             Self::TwentyFour => "%H:%M",
@@ -82,10 +71,8 @@ impl Clock {
     }
 }
 
-// True for a 12-hour clock. Atomic: worker threads format times too.
 static TWELVE_HOUR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Fed by `crate::support::desktop_clock`.
 pub(crate) fn set_clock(clock: Clock) {
     TWELVE_HOUR.store(clock == Clock::Twelve, std::sync::atomic::Ordering::Relaxed);
 }
@@ -102,14 +89,19 @@ pub(crate) fn hour_minute() -> &'static str {
     clock().hour_minute()
 }
 
-/// Short time for the gutter of a grouped line, or empty for an unknown time.
+pub(crate) fn hour_label(hour: u8) -> String {
+    glib::DateTime::from_utc(2000, 1, 1, i32::from(hour), 0, 0.0)
+        .and_then(|time| time.format(hour_minute()))
+        .map(|label| label.trim().to_owned())
+        .unwrap_or_default()
+}
+
 pub(crate) fn short_time(ts_ms: u64) -> String {
     format_ms(ts_ms, clock().short())
 }
 
-// Accepts IANA-style names (`America/New_York`). GLib opens a path as a zone file, which a
-// remote value must never reach. A name with no area must be all letters (`GMT`) or a tzdata
-// rule name. `UTC+3` is refused: GLib reads it as a POSIX TZ with a flipped sign.
+// GLib opens a path as a zone file, which a remote value must never reach. It reads `UTC+3` as a
+// POSIX TZ with a flipped sign.
 fn zone_name_ok(zone: &str) -> bool {
     const RULE_NAMES: [&str; 4] = ["CST6CDT", "EST5EDT", "MST7MDT", "PST8PDT"];
     if !zone.contains('/') {
@@ -126,14 +118,13 @@ fn zone_name_ok(zone: &str) -> bool {
     })
 }
 
-/// Time now in `zone` (the `m.tz` of MSC4175), on the user's clock. `None` for a zone this
-/// system doesn't know, so it never shows a wrong time.
+/// `None` for a zone this system doesn't know, so it never shows a wrong time.
 pub(crate) fn time_in_zone(zone: &str) -> Option<String> {
     if !zone_name_ok(zone) {
         return None;
     }
-    // An unknown name gives no zone, but an empty one gives the local zone. Compare the
-    // identifier as well.
+    // An unknown name gives no zone, but an empty one gives the local zone, so compare the
+    // identifier too.
     let resolved = glib::TimeZone::from_identifier(Some(zone))?;
     if resolved.identifier() != zone {
         return None;
@@ -144,7 +135,6 @@ pub(crate) fn time_in_zone(zone: &str) -> Option<String> {
 
 pub(crate) fn local_zone_name() -> Option<String> {
     let name: String = glib::TimeZone::local().identifier().into();
-    // A bare offset ("+01") is not an IANA name.
     (name.contains('/') || name == "UTC").then_some(name)
 }
 
@@ -158,15 +148,13 @@ pub(crate) enum DateProblem {
 impl DateProblem {
     pub(crate) fn message(self) -> String {
         match self {
-            Self::Format => gettextrs::gettext("Write the date as YYYY-MM-DD"),
-            Self::NoSuchDay => gettextrs::gettext("That day doesn't exist"),
-            Self::InFuture => gettextrs::gettext("That date is in the future"),
+            Self::Format => gettext("Write the date as YYYY-MM-DD"),
+            Self::NoSuchDay => gettext("That day doesn't exist"),
+            Self::InFuture => gettext("That date is in the future"),
         }
     }
 }
 
-/// Local midnight of the day `input` (`YYYY-MM-DD`) names, as a Unix ms timestamp.
-/// `now_ms` bounds dates in the past.
 pub(crate) fn local_date_start_ms(input: &str, now_ms: u64) -> Result<u64, DateProblem> {
     let parts: Vec<&str> = input.trim().split('-').collect();
     let [year, month, day] = parts.as_slice() else {
@@ -182,7 +170,6 @@ pub(crate) fn local_date_start_ms(input: &str, now_ms: u64) -> Result<u64, DateP
     ) else {
         return Err(DateProblem::Format);
     };
-    // GLib refuses a day that the month doesn't have.
     let start = glib::DateTime::from_local(year, month, day, 0, 0, 0.0)
         .map_err(|_| DateProblem::NoSuchDay)?;
     let ms = u64::try_from(start.to_unix())
@@ -194,14 +181,11 @@ pub(crate) fn local_date_start_ms(input: &str, now_ms: u64) -> Result<u64, DateP
     Ok(ms)
 }
 
-/// Local `DateTime` from a Unix ms timestamp; `None` for 0 or overflow.
 pub(crate) fn datetime_from_ms(ts_ms: u64) -> Option<glib::DateTime> {
     let secs = i64::try_from(ts_ms / 1000).ok().filter(|&s| s > 0)?;
     glib::DateTime::from_unix_local(secs).ok()
 }
 
-// Upper age bound (ms) of each step but the last. The painted steps end at [`WARM_AGE_MS`],
-// one shade per step.
 const STEP_THRESHOLDS_MS: [u64; (ACTIVITY_STEPS - 1) as usize] = [
     FRESH_AGE_MS,
     15 * MINUTE_MS,
@@ -212,7 +196,6 @@ const STEP_THRESHOLDS_MS: [u64; (ACTIVITY_STEPS - 1) as usize] = [
     WARM_AGE_MS,
 ];
 
-/// Recency step of an age, `0` to `ACTIVITY_STEPS - 1`; `None` for no message.
 #[expect(clippy::expect_used, reason = "build invariant")]
 pub(crate) fn activity_step(age: Option<u64>) -> Option<u8> {
     let age = age?;
@@ -226,15 +209,14 @@ pub(crate) fn activity_step(age: Option<u64>) -> Option<u8> {
     )
 }
 
-/// Relative label of a message: "now" under a minute, "{n}m" under an hour, then empty.
 /// The caller adds the separator, which keeps punctuation out of the translated strings.
 pub(crate) fn relative_age(age: Option<u64>) -> String {
     match age {
-        Some(age) if age < MINUTE_MS => gettextrs::gettext("now"),
+        Some(age) if age < MINUTE_MS => gettext("now"),
         Some(age) if age < HOUR_MS => {
             let mins = age / MINUTE_MS;
             // Translators: a compact "minutes ago" label, such as "5m".
-            gettextrs::gettext("{n}m").replace("{n}", &mins.to_string())
+            gettext("{n}m").replace("{n}", &mins.to_string())
         }
         _ => String::new(),
     }
@@ -249,8 +231,6 @@ pub(crate) fn time_with_age(full: &str, age: &str) -> Option<String> {
     }
 }
 
-/// Label of a long pause between two messages: the local time the talk resumes.
-/// `None` for a pair out of order or a gap under an hour.
 pub(crate) fn gap_label(prev_ms: u64, ts_ms: u64) -> Option<String> {
     ts_ms
         .checked_sub(prev_ms)
@@ -260,7 +240,6 @@ pub(crate) fn gap_label(prev_ms: u64, ts_ms: u64) -> Option<String> {
         .map(|formatted| formatted.trim().to_string())
 }
 
-/// Row stamp: "HH:MM" today, weekday within the week, "Mon D" within the year, else the year.
 pub(crate) fn relative_stamp(now: &glib::DateTime, ts: &glib::DateTime) -> String {
     let format = if (now.year(), now.day_of_year()) == (ts.year(), ts.day_of_year()) {
         hour_minute().to_owned()
@@ -269,7 +248,7 @@ pub(crate) fn relative_stamp(now: &glib::DateTime, ts: &glib::DateTime) -> Strin
     } else if now.year() == ts.year() {
         // Translators: the date of a row in this year, in strftime(3) codes:
         // %b is the short month and %-d the day. Put them in your order.
-        gettextrs::gettext("%b %-d")
+        gettext("%b %-d")
     } else {
         "%Y".to_owned()
     };
@@ -280,7 +259,6 @@ pub(crate) fn relative_stamp(now: &glib::DateTime, ts: &glib::DateTime) -> Strin
 
 pub(crate) const ROW_DATE_AGE_MS: u64 = 12 * HOUR_MS;
 
-/// [`row_stamp`] of a Unix ms timestamp against now. Empty for 0.
 pub(crate) fn row_stamp_ms(timestamp_ms: u64) -> String {
     let (Some(time), Ok(now)) = (datetime_from_ms(timestamp_ms), glib::DateTime::now_local())
     else {
@@ -289,43 +267,38 @@ pub(crate) fn row_stamp_ms(timestamp_ms: u64) -> String {
     row_stamp(&now, &time)
 }
 
-/// Buddy-list row stamp: the time within [`ROW_DATE_AGE_MS`] (ahead or back), then "Mon D".
-/// Past [`ROW_DAY_AGE_DAYS`] in another year, "Mon YYYY", which keeps the row narrow.
 pub(crate) fn row_stamp(now: &glib::DateTime, ts: &glib::DateTime) -> String {
     let format = if now.difference(ts).as_milliseconds().unsigned_abs() < ROW_DATE_AGE_MS {
         hour_minute().to_owned()
     } else if now.year() == ts.year() || now.difference(ts).as_days().abs() < ROW_DAY_AGE_DAYS {
         // Translators: the date of a row in this year, in strftime(3) codes:
         // %b is the short month and %-d the day. Put them in your order.
-        gettextrs::gettext("%b %-d")
+        gettext("%b %-d")
     } else {
         // Translators: the date of a row in another year, in strftime(3)
         // codes: %b is the short month and %Y the year.
-        gettextrs::gettext("%b %Y")
+        gettext("%b %Y")
     };
     ts.format(&format)
         .map(|formatted| formatted.trim().to_string())
         .unwrap_or_default()
 }
 
-// A row of another year keeps its day for this many days.
 const ROW_DAY_AGE_DAYS: i64 = 180;
 
-/// Day a search or history load reached: "Mon D", with the year for another year than `now`.
 pub(crate) fn reach_day(now: &glib::DateTime, ts: &glib::DateTime) -> String {
     let format = if now.year() == ts.year() {
-        gettextrs::gettext("%b %-d")
+        gettext("%b %-d")
     } else {
         // Translators: a whole date in strftime(3) codes: %b is the short
         // month, %-d the day and %Y the year. Put them in your order.
-        gettextrs::gettext("%b %-d, %Y")
+        gettext("%b %-d, %Y")
     };
     ts.format(&format)
         .map(|formatted| formatted.trim().to_string())
         .unwrap_or_default()
 }
 
-/// Wait until a row stamp turns from a time to a date; `None` after that.
 pub(crate) fn row_stamp_recheck(age: Option<u64>) -> Option<u64> {
     age.filter(|age| *age < ROW_DATE_AGE_MS)
         .map(|age| ROW_DATE_AGE_MS - age)
@@ -336,11 +309,10 @@ pub(crate) fn day_heading(ts_ms: u64) -> String {
         // Translators: the heading of one day, in strftime(3) codes: %A is the
         // weekday, %-d the day with no pad, %B the month and %Y the year. Put
         // them in your order.
-        .and_then(|time| time.format(&gettextrs::gettext("%A, %-d %B %Y")).ok())
-        .map_or_else(|| gettextrs::gettext("No date"), Into::into)
+        .and_then(|time| time.format(&gettext("%A, %-d %B %Y")).ok())
+        .map_or_else(|| gettext("No date"), Into::into)
 }
 
-/// Local day of `ts_ms` as `YYYY-MM-DD`, to group by, or empty for an unknown time.
 pub(crate) fn day_key(ts_ms: u64) -> String {
     datetime_from_ms(ts_ms)
         .and_then(|time| time.format("%Y-%m-%d").ok())
@@ -348,15 +320,13 @@ pub(crate) fn day_key(ts_ms: u64) -> String {
         .unwrap_or_default()
 }
 
-/// Full local time for a tooltip, such as "Wednesday 1 July 2026 · 09:05", or empty for 0.
 pub(crate) fn format_full(ts_ms: u64) -> String {
     // Translators: a whole date, in strftime(3) codes: %A is the weekday, %-e
     // the day, %B the month and %Y the year. Put them in your order.
-    let date = gettextrs::gettext("%A %-e %B %Y");
+    let date = gettext("%A %-e %B %Y");
     format_ms(ts_ms, &format!("{date} · {}", hour_minute()))
 }
 
-/// Local time of `ts_ms` in `strftime` form `format`, or empty for an unknown time (0).
 pub(crate) fn format_ms(ts_ms: u64, format: &str) -> String {
     datetime_from_ms(ts_ms)
         .and_then(|time| time.format(format).ok())
@@ -364,13 +334,11 @@ pub(crate) fn format_ms(ts_ms: u64, format: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Seconds from `minute`:`second` to the next full hour, at least 1.
 pub(crate) fn seconds_to_next_hour(minute: i32, second: i32) -> u32 {
     let elapsed = minute.clamp(0, 59) * 60 + second.clamp(0, 59);
     u32::try_from(3600 - elapsed).unwrap_or(1).max(1)
 }
 
-/// Greeting for a local `hour` (0-23). Late night counts as evening.
 pub(crate) fn greeting(hour: u32) -> &'static str {
     match hour {
         5..=11 => crate::support::i18n::N_("Good morning"),
@@ -379,22 +347,20 @@ pub(crate) fn greeting(hour: u32) -> &'static str {
     }
 }
 
-/// Translated greeting for the local hour now, or empty with no local clock.
 pub(crate) fn local_greeting() -> String {
     glib::DateTime::now_local()
-        .map(|now| gettextrs::gettext(greeting(u32::try_from(now.hour()).unwrap_or(0))))
+        .map(|now| gettext(greeting(u32::try_from(now.hour()).unwrap_or(0))))
         .unwrap_or_default()
 }
 
 pub(crate) fn day_line(day: &glib::DateTime) -> String {
     // Translators: the date under your name, in strftime(3) codes: %A is the
     // day of the week, %B the month and %-d the day. Put them in your order.
-    day.format(&gettextrs::gettext("%A, %B %-d"))
+    day.format(&gettext("%A, %B %-d"))
         .map(Into::into)
         .unwrap_or_default()
 }
 
-/// Today's date for the identity card, or empty with no local clock.
 pub(crate) fn local_day_line() -> String {
     glib::DateTime::now_local()
         .map(|now| day_line(&now))
@@ -404,6 +370,22 @@ pub(crate) fn local_day_line() -> String {
 pub(crate) fn elapsed_label(elapsed: std::time::Duration) -> String {
     let seconds = elapsed.as_secs();
     format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+#[cfg(test)]
+mod hour_tests {
+    use super::*;
+
+    #[test]
+    fn hour_follows_desktop_clock() {
+        set_clock(Clock::TwentyFour);
+        assert_eq!(hour_label(7), "07:00");
+        assert_eq!(hour_label(20), "20:00");
+        set_clock(Clock::Twelve);
+        assert_eq!(hour_label(0), "12:00 AM");
+        assert_eq!(hour_label(20), "8:00 PM");
+        set_clock(Clock::TwentyFour);
+    }
 }
 
 #[cfg(test)]

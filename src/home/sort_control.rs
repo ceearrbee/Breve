@@ -1,23 +1,21 @@
-//! Sort control of the catch-up page: a flat icon button on the heading with a radio popover.
-
+use gettextrs::gettext;
 use gtk::pango;
 use gtk::prelude::*;
 
 use super::sort::{HomeSort, MODES};
 
-/// `on_pick` runs only for a new order, never for the active one.
 pub(crate) fn sort_button<F>(current: HomeSort, on_pick: F) -> gtk::MenuButton
 where
     F: Fn(HomeSort) + 'static,
 {
     let button = gtk::MenuButton::builder()
         .icon_name("view-sort-descending-symbolic")
-        .tooltip_text(gettextrs::gettext("Change the sort order"))
+        .tooltip_text(gettext("Change the sort order"))
         .valign(gtk::Align::Center)
         .build();
     button.add_css_class("flat");
     button.add_css_class("heading-sort");
-    button.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+    button.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Change the sort order",
     ))]);
     button.set_popover(Some(&popover(current, on_pick)));

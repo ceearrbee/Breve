@@ -1,10 +1,8 @@
-//! Pin chip in the info line. It shows the pin count and opens a popover of the pins. A row opens
-//! the timeline at its message and the last row opens the Pins tab. The list reloads on each open.
-
 use crate::support::generation::Generation;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::RoomTab;
 use crate::matrix::PinnedMessage;
@@ -99,7 +97,7 @@ impl RoomTab {
             }
         }
         let all = gtk::Button::builder()
-            .label(gettextrs::gettext("Show All Pins"))
+            .label(gettext("Show All Pins"))
             .action_name("room.pinned")
             .build();
         all.add_css_class("flat");

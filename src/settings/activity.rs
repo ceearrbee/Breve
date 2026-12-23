@@ -1,13 +1,17 @@
-//! Public read receipts and typing notices, each with its own switch. The Hidden presence turns
-//! both off, which keeps anything from contradicting the offline state the homeserver shows.
-
 use super::{PRESENCE, SEND_READ_RECEIPTS, SEND_TYPING_NOTIFICATIONS};
 
-/// Stored value of the Hidden presence, which publishes `offline`.
 pub(crate) const HIDDEN_PRESENCE: &str = "invisible";
 
 fn shares_activity(switch: bool, presence: &str) -> bool {
-    switch && presence != HIDDEN_PRESENCE
+    switch && shown_presence(presence) != HIDDEN_PRESENCE
+}
+
+pub(crate) fn shown_presence(choice: &str) -> &str {
+    if crate::support::parent_lock::blocks(crate::domain::parental::Limit::StayHidden) {
+        HIDDEN_PRESENCE
+    } else {
+        choice
+    }
 }
 
 /// False sends private receipts, which mark the room read on the user's other devices only.
@@ -15,12 +19,10 @@ pub(crate) fn public_read_receipts() -> bool {
     shares_activity(SEND_READ_RECEIPTS.get(), &PRESENCE.get())
 }
 
-/// Follows the account setting, unless the room keeps its read marks private (join sheet).
 pub(crate) fn public_receipts_in(room_id: &str) -> bool {
     public_read_receipts() && !private_receipt_rooms().iter().any(|id| id == room_id)
 }
 
-/// Returns `(public, private)` room IDs.
 pub(crate) fn split_by_receipts(ids: Vec<String>) -> (Vec<String>, Vec<String>) {
     let shared = public_read_receipts();
     let private = private_receipt_rooms();
@@ -47,6 +49,19 @@ pub(crate) fn set_private_receipts(room_id: &str, private: bool) {
     super::SETTINGS.with(|s| s.set_strv(super::keys::ROOM_PRIVATE_RECEIPTS, &rooms));
 }
 
+pub(crate) fn parental_rules_users() -> Vec<String> {
+    super::SETTINGS.with(|s| s.strv_or_empty(super::keys::PARENTAL_RULES_USERS))
+}
+
+pub(crate) fn set_parental_rules_user(user: &str, written: bool) {
+    let mut users = parental_rules_users();
+    users.retain(|id| id != user);
+    if written {
+        users.push(user.to_owned());
+    }
+    super::SETTINGS.with(|s| s.set_strv(super::keys::PARENTAL_RULES_USERS, &users));
+}
+
 pub(crate) fn sends_typing_notices() -> bool {
     shares_activity(SEND_TYPING_NOTIFICATIONS.get(), &PRESENCE.get())
 }
@@ -54,6 +69,16 @@ pub(crate) fn sends_typing_notices() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parental_controls_keep_hidden() {
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        assert_eq!(shown_presence("online"), HIDDEN_PRESENCE);
+        assert!(!shares_activity(true, "online"));
+        crate::support::parent_lock::hold(None);
+        assert_eq!(shown_presence("online"), "online");
+        assert!(shares_activity(true, "online"));
+    }
 
     #[test]
     fn private_room_sends_private_mark() {

@@ -1,6 +1,6 @@
-//! Official `YouTube` or Vimeo player in a row, in a `WebKit` view built on click. All views share
-//! one ephemeral session, so no cookie or storage outlives the run.
+//! All player views share one ephemeral session, so no cookie or storage outlives the run.
 
+use gettextrs::gettext;
 use std::cell::OnceCell;
 
 use adw::subclass::prelude::*;
@@ -15,8 +15,6 @@ const WIDTH: i32 = 392;
 const HEIGHT: i32 = 220;
 const NARROWEST: i32 = 200;
 
-// Largest player size that fits `available` pixels, else the column width at 16:9.
-// A non-positive width (not laid out yet) gets the largest size.
 fn player_size(available: i32) -> (i32, i32) {
     if available <= 0 {
         return (WIDTH, HEIGHT);
@@ -30,7 +28,6 @@ thread_local! {
 }
 
 impl ChatRow {
-    /// Replaces any player in the link slot. If it can't start, `url` opens in the browser.
     pub(super) fn embed_site_video(&self, video: &SiteVideo, url: &str) {
         self.stop_embed();
         let imp = self.imp();
@@ -43,14 +40,14 @@ impl ChatRow {
                 return;
             }
             // A recycled row may show another player by now.
-            if !row.is_showing_embed(view.upcast_ref()) {
+            if row.imp().link_embed.borrow().as_ref() != Some(view.upcast_ref()) {
                 return;
             }
             tracing::warn!(?reason, "video site player stopped");
             row.stop_embed();
             crate::support::widgets::toast_near(
                 &row,
-                &gettextrs::gettext("The player stopped. The video opens in the web browser."),
+                &gettext("The player stopped. The video opens in the web browser."),
             );
             row.open_uri(&url);
         }));
@@ -66,8 +63,8 @@ impl ChatRow {
     }
 }
 
-// In an `AppImage`, the player and its libraries live in the image mount, which the `WebKit`
-// sandbox can't see. Share the mount read-only before the first player starts.
+// In an `AppImage` the `WebKit` sandbox can't see the image mount, so share it read-only before the
+// first player starts.
 fn add_appdir_to_sandbox() {
     thread_local! {
         static SHARED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -96,7 +93,7 @@ fn player_view() -> webkit6::WebView {
     settings.set_javascript_can_open_windows_automatically(false);
     settings.set_enable_back_forward_navigation_gestures(false);
     settings.set_media_playback_requires_user_gesture(false);
-    // Allows autoplay with sound, as the click on the row is the user gesture.
+    // Autoplay with sound is allowed as the click on the row is the user gesture.
     let policies = webkit6::WebsitePolicies::builder()
         .autoplay(webkit6::AutoplayPolicy::Allow)
         .build();
@@ -108,7 +105,6 @@ fn player_view() -> webkit6::WebView {
         .website_policies(&policies)
         .user_content_manager(&content)
         .build();
-    // Breve runs the play call, which gives the player the click gesture it waits for.
     content.connect_script_message_received(
         Some(READY_HANDLER),
         weak!(view, move |_, _| {
@@ -116,9 +112,7 @@ fn player_view() -> webkit6::WebView {
         }),
     );
     view.set_halign(gtk::Align::Start);
-    view.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-        "Video player",
-    ))]);
+    view.update_property(&[gtk::accessible::Property::Label(&gettext("Video player"))]);
     view.connect_decide_policy(|view, decision, kind| {
         let action = decision
             .downcast_ref::<webkit6::NavigationPolicyDecision>()
@@ -136,8 +130,8 @@ fn player_view() -> webkit6::WebView {
         decision.ignore();
         true
     });
-    // A main-frame navigation the policy let through, such as a script setting `top.location`,
-    // goes to the browser.
+    // Catches a main-frame navigation the policy let through, such as a script setting
+    // `top.location`.
     view.connect_load_changed(|view, event| {
         if event != webkit6::LoadEvent::Started {
             return;
@@ -160,7 +154,6 @@ fn player_view() -> webkit6::WebView {
     view
 }
 
-// A new window, or a clicked link to a page that isn't the player, goes to the browser.
 fn goes_to_browser(
     kind: webkit6::PolicyDecisionType,
     link_clicked: bool,
@@ -182,12 +175,6 @@ fn target(action: &webkit6::NavigationAction) -> Option<String> {
 pub(super) fn close(widget: &gtk::Widget) {
     if let Some(view) = widget.downcast_ref::<webkit6::WebView>() {
         view.try_close();
-    }
-}
-
-impl super::ChatRow {
-    fn is_showing_embed(&self, view: &gtk::Widget) -> bool {
-        self.imp().link_embed.borrow().as_ref() == Some(view)
     }
 }
 

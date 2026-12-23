@@ -1,8 +1,6 @@
-//! The People section of a space: users with power, then the members of the space room. It
-//! shows no rooms per user and loads on first open. A new space fetches every member.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::SpaceView;
 
@@ -42,7 +40,7 @@ impl SpaceView {
         imp.member_list.remove_all();
         imp.members_requested.set(false);
         let row = crate::support::widgets::retry_row(
-            &gettextrs::gettext("Couldn't Load This Part of the Space"),
+            &gettext("Couldn't Load This Part of the Space"),
             weak!(self as view, move || {
                 let list = &view.imp().member_list;
                 list.remove_all();
@@ -60,7 +58,7 @@ impl SpaceView {
         imp.power_list.remove_all();
         if members.is_empty() {
             imp.member_list
-                .append(&crate::support::widgets::note_row(&gettextrs::gettext(
+                .append(&crate::support::widgets::note_row(&gettext(
                     "No members in this space",
                 )));
             imp.power_heading.set_visible(false);
@@ -76,7 +74,7 @@ impl SpaceView {
         }
         if rest.is_empty() {
             imp.member_list
-                .append(&crate::support::widgets::note_row(&gettextrs::gettext(
+                .append(&crate::support::widgets::note_row(&gettext(
                     "Only admins and moderators are in this space",
                 )));
             return;
@@ -84,7 +82,7 @@ impl SpaceView {
         crate::support::paged::append_paged(
             &imp.member_list.get(),
             std::rc::Rc::new(rest),
-            &gettextrs::gettext("Show More People"),
+            &gettext("Show More People"),
             std::rc::Rc::new(|member: &crate::matrix::MemberInfo| {
                 space_member_row(member).upcast()
             }),
@@ -101,7 +99,6 @@ impl SpaceView {
     }
 }
 
-// Splits at the room's default power level, and each part keeps the given order.
 fn split_by_power(
     members: Vec<crate::matrix::MemberInfo>,
 ) -> (
@@ -113,7 +110,6 @@ fn split_by_power(
         .partition(|member| member.power_level > member.default_level)
 }
 
-// Display name, else the local part of the user ID. A whitespace-only name counts as none.
 fn space_member_name(member: &crate::matrix::MemberInfo) -> String {
     member
         .display_name

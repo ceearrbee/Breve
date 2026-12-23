@@ -4,9 +4,7 @@ pub(crate) enum Title {
     Name,
 }
 
-/// Shows the tab strip when tabs are at the top (`top`), the strip is visible
-/// (`tabs_shown`, false for one tab or a hidden strip) and Home (`home`) is not over the
-/// tabs. Otherwise shows the name.
+/// `tabs_shown` is false for one tab or a hidden strip.
 pub(crate) fn title(top: bool, tabs_shown: bool, home: bool) -> Title {
     if top && tabs_shown && !home {
         Title::Tabs

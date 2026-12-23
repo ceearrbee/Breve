@@ -249,8 +249,7 @@ mod homeserver {
 
     #[tokio::test]
     async fn public_space_created_with_alias() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         create_answers(|body| {
             body["visibility"] == "public"
                 && body["power_level_content_override"]["events_default"] == 100
@@ -267,8 +266,7 @@ mod homeserver {
 
     #[tokio::test]
     async fn private_space_takes_no_address() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         create_answers(|body| {
             body["visibility"] != "public" && body.get("room_alias_name").is_none()
         })
@@ -281,8 +279,7 @@ mod homeserver {
 
     #[tokio::test]
     async fn space_address_in_use() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("POST"))
             .and(path("/_matrix/client/v3/createRoom"))
             .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
@@ -308,8 +305,7 @@ mod homeserver {
 
     #[tokio::test]
     async fn room_address_in_use() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("POST"))
             .and(path("/_matrix/client/v3/createRoom"))
             .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
@@ -327,8 +323,7 @@ mod homeserver {
 
     #[tokio::test]
     async fn address_picture_ride_request() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_authenticated_media_config()
             .ok(matrix_sdk::ruma::uint!(10_000_000))
@@ -373,8 +368,7 @@ mod homeserver {
 
     #[tokio::test]
     async fn unknown_picture_type_no_room() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         let room = NewRoom {
             avatar_file: Some((vec![1, 2, 3], "not a type".to_owned())),
             ..team()

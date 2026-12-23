@@ -1,18 +1,15 @@
-//! Text for the Pins tab (title, pin timestamp, thread or file note). It has no GTK widgets.
+use gettextrs::gettext;
 
 use crate::matrix::{PinFile, PinnedMessage};
 use crate::support::i18n::ngettext;
 
 pub(crate) fn title(count: Option<usize>) -> String {
     match count {
-        Some(count) if count > 0 => {
-            gettextrs::gettext("Pins · {n}").replace("{n}", &count.to_string())
-        }
-        _ => gettextrs::gettext("Pins"),
+        Some(count) if count > 0 => gettext("Pins · {n}").replace("{n}", &count.to_string()),
+        _ => gettext("Pins"),
     }
 }
 
-/// Formatted like the timeline: time today, "Yesterday", weekday within a week, else the date.
 pub(crate) fn stamp(now: &glib::DateTime, ts: &glib::DateTime) -> String {
     let time = format(ts, crate::support::time::hour_minute());
     let day = |time: &glib::DateTime| (time.year(), time.day_of_year());
@@ -21,19 +18,19 @@ pub(crate) fn stamp(now: &glib::DateTime, ts: &glib::DateTime) -> String {
     }
     let yesterday = now.add_days(-1).ok();
     if yesterday.as_ref().map(day) == Some(day(ts)) {
-        return gettextrs::gettext("Yesterday, {time}").replace("{time}", &time);
+        return gettext("Yesterday, {time}").replace("{time}", &time);
     }
     let days = now.difference(ts).as_days();
     let date = if (0..7).contains(&days) {
         // Translators: the date of a pin in the last week, in strftime(3) codes:
         // %a is the short weekday, %-d the day and %b the short month.
-        format(ts, &gettextrs::gettext("%a %-d %b"))
+        format(ts, &gettext("%a %-d %b"))
     } else {
         // Translators: the date of an older pin, in strftime(3) codes: %-d is
         // the day, %b the short month and %Y the year.
-        format(ts, &gettextrs::gettext("%-d %b %Y"))
+        format(ts, &gettext("%-d %b %Y"))
     };
-    gettextrs::gettext("{date}, {time}")
+    gettext("{date}, {time}")
         .replace("{date}", &date)
         .replace("{time}", &time)
 }
@@ -62,12 +59,12 @@ pub(crate) fn thread_of(pin: &PinnedMessage) -> Option<String> {
 
 pub(crate) fn earlier_note(pin: &PinnedMessage) -> Option<String> {
     let earlier = pin.earlier_room.is_some();
-    earlier.then(|| gettextrs::gettext("In the earlier room"))
+    earlier.then(|| gettext("In the earlier room"))
 }
 
 pub(crate) fn note(pin: &PinnedMessage) -> Option<String> {
     let thread = if pin.thread_root.is_some() {
-        Some(gettextrs::gettext("Reply in a thread"))
+        Some(gettext("Reply in a thread"))
     } else if pin.replies > 0 {
         Some(ngettext(
             "Thread with {n} reply",
@@ -90,10 +87,10 @@ pub(crate) fn note(pin: &PinnedMessage) -> Option<String> {
 
 fn file_kind(kind: PinFile) -> String {
     match kind {
-        PinFile::Picture => gettextrs::gettext("picture"),
-        PinFile::Video => gettextrs::gettext("video"),
-        PinFile::Audio => gettextrs::gettext("audio"),
-        PinFile::File => gettextrs::gettext("file"),
+        PinFile::Picture => gettext("picture"),
+        PinFile::Video => gettext("video"),
+        PinFile::Audio => gettext("audio"),
+        PinFile::File => gettext("file"),
     }
 }
 

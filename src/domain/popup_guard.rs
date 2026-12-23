@@ -1,18 +1,15 @@
 //! Closes autohide popovers that the compositor left open. `WSLg` doesn't always send
 //! `xdg_popup.popup_done`, which leaves a menu open after an outside click or a window change.
 
-/// CSS class of a popover the guard leaves alone.
 pub(crate) const OWN_RULES: &str = "popup-own-rules";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Trigger {
-    /// A press on an application window surface, not in a popup. On a desktop, any other
-    /// press ends a menu's grab, including in another window.
+    /// A press outside any popup. On a desktop, every other press already ends a menu's grab.
     PressInWindow,
     OtherWindowActive,
-    /// The application lost focus, which is checked after a delay.
+    /// Checked after a delay.
     AppLostFocus,
-    /// The window was minimized, maximized, resized, hidden or closed.
     WindowChanged,
 }
 
@@ -45,8 +42,7 @@ pub(crate) fn closes(trigger: Trigger, facts: PopupFacts) -> bool {
     }
 }
 
-/// The press that closes a menu does nothing else. A press on the menu button closes the menu
-/// and does not reopen it.
+/// A press on the menu button closes the menu and does not reopen it.
 pub(crate) fn claims_press(closed_any: bool) -> bool {
     closed_any
 }
@@ -65,8 +61,26 @@ mod tests {
     };
 
     #[test]
-    fn window_press_closes_menu() {
-        assert!(closes(Trigger::PressInWindow, OPEN_MENU));
+    fn menu_closes_when_user_leaves() {
+        // Each case: trigger, shown, app active, focus within, closes.
+        for (trigger, shown, app_active, focus_within, expected) in [
+            (Trigger::PressInWindow, true, true, false, true),
+            (Trigger::PressInWindow, false, true, false, false),
+            // Under `WSLg` the menu's grab makes the window inactive while the user is in it.
+            (Trigger::AppLostFocus, true, false, true, false),
+            (Trigger::AppLostFocus, true, false, false, true),
+            // Another Breve window is active.
+            (Trigger::AppLostFocus, true, true, false, false),
+            (Trigger::WindowChanged, true, true, true, true),
+        ] {
+            let menu = PopupFacts {
+                shown,
+                focus_within,
+                app_active,
+                ..OPEN_MENU
+            };
+            assert_eq!(closes(trigger, menu), expected, "{trigger:?} {menu:?}");
+        }
     }
 
     #[test]
@@ -131,48 +145,6 @@ mod tests {
                 "{trigger:?}"
             );
         }
-    }
-
-    #[test]
-    fn hidden_popover_is_left_alone() {
-        let hidden = PopupFacts {
-            shown: false,
-            ..OPEN_MENU
-        };
-        assert!(!closes(Trigger::PressInWindow, hidden));
-    }
-
-    // Under `WSLg` the menu's grab makes the window inactive while the user is in the menu.
-    #[test]
-    fn focus_loss_spares_focused_menu() {
-        let in_menu = PopupFacts {
-            app_active: false,
-            focus_within: true,
-            ..OPEN_MENU
-        };
-        assert!(!closes(Trigger::AppLostFocus, in_menu));
-    }
-
-    #[test]
-    fn lost_focus_closes_menu_user_left() {
-        let left = PopupFacts {
-            app_active: false,
-            ..OPEN_MENU
-        };
-        assert!(closes(Trigger::AppLostFocus, left));
-        assert!(
-            !closes(Trigger::AppLostFocus, OPEN_MENU),
-            "another Breve window active"
-        );
-    }
-
-    #[test]
-    fn window_change_closes_focused_menu() {
-        let in_menu = PopupFacts {
-            focus_within: true,
-            ..OPEN_MENU
-        };
-        assert!(closes(Trigger::WindowChanged, in_menu));
     }
 
     #[test]

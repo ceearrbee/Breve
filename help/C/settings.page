@@ -14,9 +14,9 @@
   <p>Open Settings from the main menu or press
   <keyseq><key>Ctrl</key><key>,</key></keyseq>. Changes apply live in a separate
   window across seven pages: General, Appearance, Layout, Notifications,
-  Conversations, Privacy and Network, and Advanced. For Account, Devices, and
-  Encryption settings, select your picture at the top of the buddy list (see
-  <link xref="account"/>).</p>
+  Conversations, Privacy and Network, and Advanced. While you're signed in,
+  three more pages come first: Account, Devices, and Encryption. Your picture at
+  the top of the buddy list opens them too (see <link xref="account"/>).</p>
 
   <media type="image" src="figures/settings.png">
     <p>The Settings window showing the sidebar pages and the Appearance page with
@@ -27,8 +27,7 @@
     <title>Searching settings</title>
     <p>Type in the search field at the top of the sidebar to filter settings
     across every page (synonyms work too: <em>dark</em> finds Color scheme, and
-    <em>gps</em> finds Remove picture details). Click a result to jump straight
-    to it.</p>
+    <em>gps</em> finds Remove picture details). Click a result to jump to it.</p>
   </section>
 
   <section id="general">
@@ -83,7 +82,7 @@
 
   <section id="appearance">
     <title>Appearance</title>
-    <p>A live conversation preview at the top reflects every change immediately:</p>
+    <p>A live conversation preview at the top shows each change:</p>
 
     <terms>
       <item>
@@ -189,29 +188,6 @@
         <link xref="home"/>).</p>
       </item>
       <item>
-        <title><gui>Group by</gui></title>
-        <p>Group the buddy list by <gui>Type</gui>, <gui>None</gui>, or
-        <gui>Space</gui>.</p>
-      </item>
-      <item>
-        <title><gui>Edit spaces</gui></title>
-        <p>Drag spaces on the icon rail, pin favorites, and mute others.</p>
-      </item>
-      <item>
-        <title><gui>Buddy list on the right</gui></title>
-        <p>Put the buddy list on the right side of the conversation. The Classic
-        layout has no such switch, because the list has its own window.</p>
-      </item>
-      <item>
-        <title><gui>Icon column on the right of the list</gui></title>
-        <p>Put the icon column on the right side of the buddy list. You can use
-        this with the list on either side.</p>
-      </item>
-      <item>
-        <title><gui>Show names only in narrow windows</gui></title>
-        <p>Compacts the buddy list to names only when the window is narrow.</p>
-      </item>
-      <item>
         <title><gui>Tab position</gui></title>
         <p>Place conversation tabs at the top bar or bottom under the composer.</p>
       </item>
@@ -247,6 +223,43 @@
         <title><gui>Show the account beside the name</gui></title>
         <p>Shows the sending account beside the name when someone has multiple
         linked accounts.</p>
+      </item>
+    </terms>
+  </section>
+
+  <section id="buddy-list">
+    <title>Buddy List</title>
+    <p>The rows at the top show the marks as you turn them on and off.</p>
+
+    <terms>
+      <item>
+        <title><gui>Group by</gui></title>
+        <p>Group the buddy list by <gui>Type</gui>, <gui>None</gui>, or
+        <gui>Space</gui>.</p>
+      </item>
+      <item>
+        <title><gui>Edit spaces</gui></title>
+        <p>Drag spaces on the icon rail, pin favorites, and mute others.</p>
+      </item>
+      <item>
+        <title><gui>Buddy list on the right</gui></title>
+        <p>Put the buddy list on the right side of the conversation. The Classic
+        layout has no such switch, because the list has its own window.</p>
+      </item>
+      <item>
+        <title><gui>Icon column on the right of the list</gui></title>
+        <p>Put the icon column on the right side of the buddy list. You can use
+        this with the list on either side.</p>
+      </item>
+      <item>
+        <title><gui>Show names only in narrow windows</gui></title>
+        <p>Compacts the buddy list to names only when the window is narrow.</p>
+      </item>
+      <item>
+        <title><gui>Buddy list marks</gui></title>
+        <p>One switch for each mark on a row, with <gui>Turn All Off</gui> and
+        <gui>Turn All On</gui> below them. See
+        <link xref="buddy-list#marks"/>.</p>
       </item>
     </terms>
   </section>
@@ -318,8 +331,8 @@
       </item>
       <item>
         <title><gui>Server rules</gui></title>
-        <p>Inspect and toggle individual push rules on your homeserver,
-        including <gui>Send a notification</gui>, <gui>Play a sound</gui>, and
+        <p>Shown with <gui>Show advanced options</gui> on. Inspect and toggle
+        individual push rules on your homeserver, including <gui>Send a notification</gui>, <gui>Play a sound</gui>, and
         <gui>Highlight the message</gui>.</p>
       </item>
     </terms>
@@ -428,8 +441,8 @@
       </item>
       <item>
         <title><gui>Look up your domain's .well-known settings</gui></title>
-        <p>Reads your domain's well-known configuration for map and call link
-        defaults.</p>
+        <p>Shown with <gui>Show advanced options</gui> on. Reads your domain's
+        well-known configuration for map and call link defaults.</p>
       </item>
       <item>
         <title><gui>Web search provider</gui> and <gui>Image search
@@ -462,17 +475,27 @@
 
   <section id="diagnostics">
     <title>Advanced</title>
+    <p><gui>Show advanced options</gui> is off by default. Turn it on to show
+    the settings for people who know Matrix well: <gui>Server rules</gui>,
+    <gui>View Source</gui>, <gui>Homeserver</gui>, <gui>Export settings</gui>
+    and <gui>Import settings</gui>, <gui>Look up
+    your domain's .well-known settings</gui>, the room ID in Room Settings, and
+    <gui>Filters</gui> in Join a Room. Welcome
+    Setup asks the same question. While Parental Controls are on, the switch is
+    gone and these stay hidden.</p>
+
     <p>Includes <gui>Breve room</gui> for community help, device logs and
     <gui>Copy diagnostics</gui> for bug reports, <gui>Pictures that didn't
-    load</gui> to retry failed media, and <gui>View Source</gui> under
-    <gui>Developer</gui> (see <link xref="troubleshooting"/>). Guided tours and
+    load</gui> to retry failed media, and, with <gui>Show advanced
+    options</gui> on, <gui>View Source</gui> under <gui>Developer</gui> (see <link xref="troubleshooting"/>). Guided tours and
     first steps live under <gui>Learn Breve</gui> in Help
     (<link xref="window-tour"/>).</p>
 
-    <p><gui>Homeserver</gui> displays your server's supported Matrix versions,
+    <p>With <gui>Show advanced options</gui> on, <gui>Homeserver</gui> displays your server's supported Matrix versions,
     capabilities, and any endpoints it didn't serve during this session.</p>
 
-    <p><gui>Export settings</gui> and <gui>Import settings</gui> back up or
+    <p>With the same switch on, <gui>Export settings</gui> and <gui>Import
+    settings</gui> back up or
     transfer your appearance, behavior, and search/GIF provider choices (without
     privacy toggles, consents, or bot settings).</p>
 

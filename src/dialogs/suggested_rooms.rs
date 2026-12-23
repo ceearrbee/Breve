@@ -1,6 +1,6 @@
-//! Shown after joining a space. Lists its suggested rooms, all unchecked, and the join button stays
-//! disabled until the user checks a room, which keeps any room from joining unasked.
+//! All rooms start unchecked, so no room is joined unasked.
 
+use gettextrs::gettext;
 use std::collections::HashSet;
 
 use adw::prelude::*;
@@ -8,8 +8,6 @@ use adw::prelude::*;
 use crate::matrix::ChildSummary;
 use crate::support::check_list::CheckList;
 
-/// Suggested rooms the user hasn't joined and can join directly or by invite, sorted by name.
-/// Sub-spaces are excluded. A room that needs a join request shows on the space page.
 pub(crate) fn offered(
     suggested: &HashSet<String>,
     summaries: &std::collections::HashMap<String, ChildSummary>,
@@ -42,12 +40,11 @@ pub(crate) fn offered(
 
 pub(crate) fn action_label(count: usize) -> String {
     match count {
-        0 | 1 => gettextrs::gettext("Join Selected Room"),
-        _ => gettextrs::gettext("Join {count} Rooms").replace("{count}", &count.to_string()),
+        0 | 1 => gettext("Join Selected Room"),
+        _ => gettext("Join {count} Rooms").replace("{count}", &count.to_string()),
     }
 }
 
-/// Fetches the suggested rooms of `space` and shows the dialog only if there are any.
 pub(crate) fn present_after_join(parent: &impl IsA<gtk::Widget>, space: matrix_sdk::Room) {
     let held = space.clone();
     crate::support::widgets::on_tokio_ok(
@@ -80,12 +77,9 @@ pub(crate) fn present_after_join(parent: &impl IsA<gtk::Widget>, space: matrix_s
 fn ask(parent: &gtk::Widget, space: &matrix_sdk::Room, rooms: &[(String, ChildSummary)]) {
     let name = crate::matrix::room_label(space);
     let dialog = crate::support::widgets::alert(
-        Some(&gettextrs::gettext("You Joined {space}").replace("{space}", &name)),
-        Some(&gettextrs::gettext("The space suggests these rooms.")),
-        &[
-            ("later", &gettextrs::gettext("Not Now")),
-            ("join", &action_label(0)),
-        ],
+        Some(&gettext("You Joined {space}").replace("{space}", &name)),
+        Some(&gettext("The space suggests these rooms.")),
+        &[("later", &gettext("Not Now")), ("join", &action_label(0))],
     );
     dialog.set_response_appearance("join", adw::ResponseAppearance::Suggested);
     dialog.set_response_enabled("join", false);
@@ -124,7 +118,6 @@ fn ask(parent: &gtk::Widget, space: &matrix_sdk::Room, rooms: &[(String, ChildSu
             return;
         };
         let space = space.clone();
-        // Same pacing as Join All. Nothing reads the progress channel.
         let (progress, _) = tokio::sync::mpsc::unbounded_channel();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         crate::support::widgets::on_tokio_ok(
@@ -134,7 +127,7 @@ fn ask(parent: &gtk::Widget, space: &matrix_sdk::Room, rooms: &[(String, ChildSu
                 if count.failed > 0 {
                     crate::support::widgets::toast_near(
                         parent,
-                        &gettextrs::gettext("Couldn't join {count} of the rooms.")
+                        &gettext("Couldn't join {count} of the rooms.")
                             .replace("{count}", &count.failed.to_string()),
                     );
                 }
@@ -144,8 +137,6 @@ fn ask(parent: &gtk::Widget, space: &matrix_sdk::Room, rooms: &[(String, ChildSu
     dialog.present(Some(parent));
 }
 
-// Shows the room's main risk, taken from its summary, under its name. If the summary doesn't
-// arrive, the member count stays.
 fn show_risk(row: &adw::ActionRow, client: &matrix_sdk::Client, id: &str, child: &ChildSummary) {
     let Ok(target) = matrix_sdk::ruma::OwnedRoomOrAliasId::try_from(id) else {
         return;
@@ -169,7 +160,7 @@ fn show_risk(row: &adw::ActionRow, client: &matrix_sdk::Client, id: &str, child:
                     row.add_css_class("warning");
                     format!("{risk} · {people}")
                 }
-                None => format!("{} · {people}", gettextrs::gettext("Encrypted")),
+                None => format!("{} · {people}", gettext("Encrypted")),
             };
             row.set_subtitle(&glib::markup_escape_text(&line));
         },

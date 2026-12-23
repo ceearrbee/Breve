@@ -1,7 +1,5 @@
-//! Editor page for one contact card, in the profile window (`crate::new_conversation::profile`).
-//! The nickname saves on apply. [`crate::support::debounce::coalesce`] debounces the note.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use crate::dialogs::sidebar_window::SidebarWindow;
 use crate::shell::cue_row::cue_at;
@@ -10,11 +8,7 @@ const NOTE_SAVE_DELAY_MS: u64 = 700;
 
 pub(crate) fn add_notes_page(shell: &SidebarWindow, user_id: &str) {
     let (page, _, _, _) = build_notes_page(user_id);
-    shell.add_page(
-        &page,
-        &gettextrs::gettext("Notes"),
-        "document-edit-symbolic",
-    );
+    shell.add_page(&page, &gettext("Notes"), "document-edit-symbolic");
 }
 
 fn build_notes_page(
@@ -29,14 +23,14 @@ fn build_notes_page(
     let card = super::card(user_id);
 
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Your notes"))
-        .description(gettextrs::gettext(
+        .title(gettext("Your notes"))
+        .description(gettext(
             "Other users can't read this, and this person never sees it. It syncs to your devices through your homeserver, which stores it unencrypted.",
         ))
         .build();
 
     let nickname = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Nickname"))
+        .title(gettext("Nickname"))
         .input_purpose(gtk::InputPurpose::Name)
         .text(card.nickname.unwrap_or_default())
         .show_apply_button(true)
@@ -47,7 +41,7 @@ fn build_notes_page(
     page.add(&group);
 
     let note_group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Note"))
+        .title(gettext("Note"))
         .build();
     let note_view = note_box(&note_group, card.note.as_deref().unwrap_or_default());
     page.add(&note_group);
@@ -58,9 +52,9 @@ fn build_notes_page(
 
 fn cue_row(stored: Option<&str>) -> adw::ComboRow {
     crate::shell::cue_row::cue_row(
-        &gettextrs::gettext("Sound"),
-        &gettextrs::gettext("Sound played for messages from this person"),
-        &gettextrs::gettext("Standard theme"),
+        &gettext("Sound"),
+        &gettext("Sound played for messages from this person"),
+        &gettext("Standard theme"),
         stored,
     )
 }
@@ -75,7 +69,7 @@ fn note_box(group: &adw::PreferencesGroup, text: &str) -> gtk::TextView {
         .right_margin(8)
         .accessible_role(gtk::AccessibleRole::TextBox)
         .build();
-    view.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+    view.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Note about this person",
     ))]);
     view.buffer().set_text(text);
@@ -90,16 +84,14 @@ fn note_box(group: &adw::PreferencesGroup, text: &str) -> gtk::TextView {
     view
 }
 
-// Saves on nickname apply, on cue change and once typing in the note pauses. Each write
-// contains the whole card.
 fn connect_save(
     nickname: &adw::EntryRow,
     note: &gtk::TextView,
     cue: &adw::ComboRow,
     user_id: &str,
 ) {
-    // Weak. The handlers live on these widgets, and a strong capture would be a cycle that
-    // keeps the page alive after its window closes.
+    // Weak: the handlers live on these widgets, and a strong capture would be a cycle that keeps
+    // the page alive.
     let save = {
         let (nickname, note, cue, user_id) = (
             nickname.downgrade(),
@@ -119,7 +111,7 @@ fn connect_save(
             if !super::set_card(&user_id, &nickname.text(), &text, cue_at(cue.selected())) {
                 crate::support::widgets::toast_near(
                     &nickname,
-                    &gettextrs::gettext("The contact cards haven't loaded. Try again."),
+                    &gettext("The contact cards haven't loaded. Try again."),
                 );
             }
         }
@@ -135,7 +127,6 @@ fn connect_save(
         move |_| save()
     });
 
-    // Only a note typed since the last save writes the card on unmap.
     let unsaved = std::rc::Rc::new(std::cell::Cell::new(false));
     let deferred = crate::support::debounce::coalesce_kept(NOTE_SAVE_DELAY_MS, {
         let (save, unsaved) = (std::rc::Rc::clone(&save), std::rc::Rc::clone(&unsaved));

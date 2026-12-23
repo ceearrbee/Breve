@@ -1,11 +1,10 @@
-//! Runs work that needs a widget's layout. An idle can fire before the first layout of a
-//! just-mapped widget and read a size of zero. The frame clock ticks after each layout.
+//! An idle can fire before the first layout of a just-mapped widget and read a size of zero. The
+//! frame clock ticks after each layout.
 
 use std::cell::Cell;
 
 use gtk::prelude::*;
 
-/// Frames to wait for a size before dropping the work: about one second at 60 fps.
 pub(crate) const MAX_FRAMES: u32 = 60;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -15,7 +14,6 @@ pub(crate) enum Frame {
     GiveUp,
 }
 
-/// The step of [`when_laid_out`] for one frame. Pure.
 pub(crate) fn frame(ready: bool, frames: u32) -> Frame {
     if ready {
         Frame::Run
@@ -26,8 +24,6 @@ pub(crate) fn frame(ready: bool, frames: u32) -> Frame {
     }
 }
 
-/// Runs `then` on the first frame after layout where `ready` holds for `widget`. The work is
-/// dropped if the widget isn't ready within [`MAX_FRAMES`].
 pub(crate) fn when_laid_out<W: IsA<gtk::Widget>>(
     widget: &W,
     ready: impl Fn(&W) -> bool + 'static,

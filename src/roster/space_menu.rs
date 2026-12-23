@@ -1,6 +1,4 @@
-//! Context menu of a space tile on the icon strip, a `gio::Menu` in a `gtk::PopoverMenu` with its
-//! own `space.*` action group. A move that can't happen is a disabled action.
-
+use gettextrs::gettext;
 use gtk::gio;
 
 use super::bulk_read::mark_space_read;
@@ -19,9 +17,7 @@ const HEADING_ID: &str = "heading";
 struct SpaceMenuFacts {
     muted: bool,
     pinned: bool,
-    /// The user turned on arranging the icon strip.
     arrange: bool,
-    /// True for a root tile. A sub-space always travels with its parent.
     root: bool,
 }
 
@@ -35,31 +31,8 @@ fn item_with_key(label: &str, action: &str, accel: &str) -> gio::MenuItem {
     item
 }
 
-fn notifications() -> gio::Menu {
-    use crate::matrix::NotifMode;
-    let menu = gio::Menu::new();
-    for (label, mode) in [
-        (gettextrs::gettext("_Account Default"), NotifMode::Default),
-        (gettextrs::gettext("A_ll Messages"), NotifMode::All),
-        (
-            gettextrs::gettext("Mentions and _Keywords"),
-            NotifMode::Mentions,
-        ),
-        (gettextrs::gettext("_Mute"), NotifMode::Mute),
-    ] {
-        let choice = gio::MenuItem::new(Some(&label), None);
-        choice.set_action_and_target_value(
-            Some(&format!("{GROUP}.notify")),
-            Some(&mode.index().to_variant()),
-        );
-        menu.append_item(&choice);
-    }
-    menu
-}
-
 fn space_menu(facts: SpaceMenuFacts) -> gio::Menu {
     let menu = gio::Menu::new();
-    // A touch never sees the tooltip. The menu names its space.
     let head = gio::Menu::new();
     let heading = gio::MenuItem::new(None, None);
     heading.set_attribute_value("custom", Some(&HEADING_ID.to_variant()));
@@ -68,29 +41,23 @@ fn space_menu(facts: SpaceMenuFacts) -> gio::Menu {
 
     let first = gio::Menu::new();
     first.append_item(&item_with_key(
-        &gettextrs::gettext("_Space Settings"),
+        &gettext("_Space Settings"),
         "settings",
         "<Alt>Return",
     ));
-    first.append_item(&item(&gettextrs::gettext("_Mark All as Read"), "mark-read"));
+    first.append_item(&item(&gettext("_Mark All as Read"), "mark-read"));
     menu.append_section(None, &first);
 
-    // Pin and the moves reorder tiles without dragging. Selecting one turns the rail
-    // arrangement on, which dragging also uses.
     let arrange = gio::Menu::new();
-    arrange.append_item(&item(&gettextrs::gettext("_Pin to Top"), "pin"));
+    arrange.append_item(&item(&gettext("_Pin to Top"), "pin"));
     arrange.append_submenu(
-        Some(&gettextrs::gettext("_Room Notifications")),
-        &notifications(),
+        Some(&gettext("_Room Notifications")),
+        &super::row_menu::notifications(GROUP),
     );
     if facts.root {
+        arrange.append_item(&item_with_key(&gettext("Move _Up"), "move-up", "<Alt>Up"));
         arrange.append_item(&item_with_key(
-            &gettextrs::gettext("Move _Up"),
-            "move-up",
-            "<Alt>Up",
-        ));
-        arrange.append_item(&item_with_key(
-            &gettextrs::gettext("Move _Down"),
+            &gettext("Move _Down"),
             "move-down",
             "<Alt>Down",
         ));
@@ -147,8 +114,7 @@ impl RosterView {
             true,
             Box::new(|_, space| mark_space_read(space)),
         );
-        // A mode sets the push rules of each room in the space. Mute also moves the tile to
-        // the end. The rooms can have different modes. The menu marks none.
+        // A mode sets the push rules of each room in the space.
         let notify = gio::SimpleAction::new("notify", Some(glib::VariantTy::UINT32));
         let (view, held) = (self.downgrade(), space.downgrade());
         notify.connect_activate(move |_, target| {
@@ -182,7 +148,6 @@ impl RosterView {
             ("move-up", crate::domain::spaces_store::Nudge::Front),
             ("move-down", crate::domain::spaces_store::Nudge::Back),
         ] {
-            // Disabled at the edge of its bucket.
             let can = crate::domain::spaces_store::can_nudge_space(
                 &roots,
                 &space_id,
@@ -224,7 +189,6 @@ impl RosterView {
         }
     }
 
-    /// Popover with its actions installed, for the menu button of the space's page.
     pub(crate) fn space_menu_popover(&self, space: &RoomObject) -> gtk::PopoverMenu {
         let facts = self.space_facts(space);
         let popover = gtk::PopoverMenu::from_model(Some(&space_menu(facts)));
@@ -277,7 +241,6 @@ impl RosterView {
         if can_nudge_space(&self.displayed_roots(), &id, direction, &pinned(), &muted()) {
             arrange_on();
             self.nudge_space(&id, direction);
-            // The icon strip rebuilds its tiles. Focus moves to the new one.
             let badge = self.imp().space.badges.borrow().get(&id).cloned();
             if let Some(tile) = badge.and_then(|b| b.ancestor(gtk::ToggleButton::static_type())) {
                 tile.grab_focus();
@@ -434,7 +397,7 @@ mod tests {
     #[test]
     fn notifications_offer_four_modes() {
         use crate::matrix::NotifMode;
-        let menu = super::notifications();
+        let menu = super::super::row_menu::notifications(super::GROUP);
         let modes: Vec<Option<u32>> = (0..menu.n_items())
             .map(|at| {
                 menu.item_attribute_value(at, gio::MENU_ATTRIBUTE_TARGET, None)

@@ -1,8 +1,6 @@
-//! Details of one user or room in Manage, in place of the list, with Back. Reasons, dates,
-//! actions and the Ban in All Rooms result live here, which keeps the lists short.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::SpaceView;
 use crate::domain::space_manage::{self, Mark};
@@ -12,7 +10,6 @@ thread_local! {
         std::cell::RefCell::default();
 }
 
-// Guard for one user's Ban in All Rooms. A second ban for them waits until it drops.
 struct Banning(String);
 
 impl Banning {
@@ -69,12 +66,10 @@ impl SpaceView {
                 let ban = room.bans.iter().find(|ban| ban.user == user);
                 let by = ban.map(|ban| ban.by.clone()).unwrap_or_default();
                 match ban.and_then(|ban| ban.reason.clone()) {
-                    Some(reason) => gettextrs::gettext("Banned by {by}: {reason}")
+                    Some(reason) => gettext("Banned by {by}: {reason}")
                         .replace("{by}", &by)
                         .replace("{reason}", &reason),
-                    None => {
-                        gettextrs::gettext("Banned by {by} (no reason given)").replace("{by}", &by)
-                    }
+                    None => gettext("Banned by {by} (no reason given)").replace("{by}", &by),
                 }
             } else {
                 mark.words()
@@ -90,7 +85,7 @@ impl SpaceView {
             return;
         }
         let button = gtk::Button::builder()
-            .label(gettextrs::gettext("Ban from All Space Rooms…"))
+            .label(gettext("Ban from All Space Rooms…"))
             .halign(gtk::Align::End)
             .css_classes(["destructive-action"])
             .build();
@@ -123,10 +118,10 @@ impl SpaceView {
                 .build()
         };
         if !risks.is_empty() {
-            list.append(&fact(gettextrs::gettext("Risks"), risks.join(" · ")));
+            list.append(&fact(gettext("Risks"), risks.join(" · ")));
         }
         if let Some(version) = &room.version {
-            list.append(&fact(gettextrs::gettext("Room version"), version.clone()));
+            list.append(&fact(gettext("Room version"), version.clone()));
         }
         let names = |users: Vec<&String>| {
             users
@@ -145,12 +140,12 @@ impl SpaceView {
             .collect();
         if !banned_here.is_empty() {
             list.append(&fact(
-                gettextrs::gettext("Banned here, but a member of another room in the space"),
+                gettext("Banned here, but a member of another room in the space"),
                 names(banned_here),
             ));
         }
         let open = gtk::Button::builder()
-            .label(gettextrs::gettext("Open Room Settings"))
+            .label(gettext("Open Room Settings"))
             .halign(gtk::Align::End)
             .build();
         let id = room.id.clone();
@@ -169,31 +164,22 @@ impl SpaceView {
 
     fn confirm_ban_all(&self, user: &str, name: &str, targets: &space_manage::BanTargets) {
         let body = space_manage::ban_body(name, targets);
-        let dialog = adw::AlertDialog::new(
-            Some(&gettextrs::gettext("Ban {name} in the Space?").replace("{name}", name)),
-            Some(&body),
-        );
         let reason = gtk::Entry::builder()
-            .placeholder_text(gettextrs::gettext("Reason (optional)"))
+            .placeholder_text(gettext("Reason (optional)"))
             .build();
-        let delete =
-            gtk::CheckButton::with_label(&gettextrs::gettext("Also delete this person's messages"));
+        let delete = gtk::CheckButton::with_label(&gettext("Also delete this person's messages"));
         let extra = gtk::Box::new(gtk::Orientation::Vertical, 6);
         extra.append(&reason);
         extra.append(&delete);
-        dialog.set_extra_child(Some(&extra));
-        dialog.add_response("cancel", &gettextrs::gettext("Cancel"));
-        dialog.add_response(
-            "ban",
-            &gettextrs::gettext("Ban in {count} Rooms")
-                .replace("{count}", &targets.can.len().to_string()),
-        );
-        dialog.set_response_appearance("ban", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
+        let heading = gettext("Ban {name} in the Space?").replace("{name}", name);
+        let verb =
+            gettext("Ban in {count} Rooms").replace("{count}", &targets.can.len().to_string());
         let (user, rooms, name) = (user.to_owned(), targets.can.clone(), name.to_owned());
-        dialog.connect_response(
-            Some("ban"),
+        let dialog = crate::support::widgets::confirm_dialog(
+            &heading,
+            &body,
+            &verb,
+            adw::ResponseAppearance::Destructive,
             glib::clone!(
                 #[weak(rename_to = view)]
                 self,
@@ -201,7 +187,7 @@ impl SpaceView {
                 reason,
                 #[weak]
                 delete,
-                move |_, _| {
+                move || {
                     let text = reason.text().trim().to_owned();
                     let reason = (!text.is_empty()).then_some(text);
                     let ban = BanAll {
@@ -212,6 +198,7 @@ impl SpaceView {
                 }
             ),
         );
+        dialog.set_extra_child(Some(&extra));
         dialog.present(Some(self));
     }
 
@@ -220,7 +207,7 @@ impl SpaceView {
             return;
         };
         let Some(banning) = Banning::start(user) else {
-            crate::support::widgets::toast_near(self, &gettextrs::gettext("Banning in progress"));
+            crate::support::widgets::toast_near(self, &gettext("Banning in progress"));
             return;
         };
         let (user, name) = (user.to_owned(), name.to_owned());
@@ -269,7 +256,7 @@ impl SpaceView {
         if outcome.undeleted > 0 {
             crate::support::widgets::toast_near(
                 self,
-                &gettextrs::gettext("The homeserver didn't delete {count} of the messages.")
+                &gettext("The homeserver didn't delete {count} of the messages.")
                     .replace("{count}", &outcome.undeleted.to_string()),
             );
         }
@@ -277,7 +264,7 @@ impl SpaceView {
         if refused.is_empty() {
             crate::support::widgets::toast_near(
                 self,
-                &gettextrs::gettext("Banned {name} in {count} rooms.")
+                &gettext("Banned {name} in {count} rooms.")
                     .replace("{name}", name)
                     .replace("{count}", &done.to_string()),
             );
@@ -285,17 +272,14 @@ impl SpaceView {
             let names = self.room_names(refused).join(", ");
             let dialog = adw::AlertDialog::new(
                 Some(
-                    &gettextrs::gettext("Banned in {done} of {all} Rooms")
+                    &gettext("Banned in {done} of {all} Rooms")
                         .replace("{done}", &done.to_string())
                         .replace("{all}", &asked.len().to_string()),
                 ),
-                Some(
-                    &gettextrs::gettext("The ban didn't go through in: {rooms}.")
-                        .replace("{rooms}", &names),
-                ),
+                Some(&gettext("The ban didn't go through in: {rooms}.").replace("{rooms}", &names)),
             );
-            dialog.add_response("again", &gettextrs::gettext("Try Again"));
-            dialog.add_response("close", &gettextrs::gettext("Close"));
+            dialog.add_response("again", &gettext("Try Again"));
+            dialog.add_response("close", &gettext("Close"));
             dialog.set_default_response(Some("close"));
             dialog.set_close_response("close");
             let (user, name, refused) = (user.to_owned(), name.to_owned(), refused.clone());
@@ -310,7 +294,6 @@ impl SpaceView {
             );
             dialog.present(Some(self));
         }
-        // The marks change, so read Manage again.
         let space = self.imp().space.borrow().clone();
         if let Some(space) = space {
             self.start_manage(&space, true);
@@ -332,7 +315,6 @@ impl SpaceView {
 #[derive(Debug, Clone)]
 struct BanAll {
     reason: Option<String>,
-    /// Also delete the user's messages (the moderation dialog's option).
     redact: bool,
 }
 
@@ -346,11 +328,10 @@ fn in_another(rooms: &[space_manage::RoomFacts], here: &str, user: &str) -> bool
     })
 }
 
-// Toast text for a ban whose page closed before it ended.
 fn ban_summary(name: &str, outcome: &crate::matrix::BanOutcome) -> String {
     let refused = outcome.refused.len();
     let mut words = if refused == 0 {
-        crate::support::i18n::fill(&gettextrs::gettext("Banned {name}."), &[("{name}", name)])
+        crate::support::i18n::fill(&gettext("Banned {name}."), &[("{name}", name)])
     } else {
         let words = crate::support::i18n::ngettext(
             "The ban of {name} didn't go through in {n} room.",
@@ -363,7 +344,7 @@ fn ban_summary(name: &str, outcome: &crate::matrix::BanOutcome) -> String {
     if outcome.undeleted > 0 {
         words.push(' ');
         words.push_str(
-            &gettextrs::gettext("The homeserver didn't delete {count} of the messages.")
+            &gettext("The homeserver didn't delete {count} of the messages.")
                 .replace("{count}", &outcome.undeleted.to_string()),
         );
     }

@@ -1,14 +1,12 @@
-//! Read-only power level group on the General page of Room Settings.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::RoomSettingsWindow;
 
 impl RoomSettingsWindow {
     pub(super) fn set_capabilities(&self, caps: &crate::matrix::RoomCapabilities) {
         let group = &self.imp().caps_group;
-        // A power level change runs this again.
         for old in self.imp().caps_rows.take() {
             group.remove(&old);
         }
@@ -18,7 +16,7 @@ impl RoomSettingsWindow {
             caps.level.to_string()
         };
         let header = adw::ActionRow::builder()
-            .title(gettextrs::gettext("Level and role"))
+            .title(gettext("Level and role"))
             .subtitle(format!(
                 "{level} · {}",
                 crate::domain::roles::label(caps.role)
@@ -48,20 +46,18 @@ impl RoomSettingsWindow {
     }
 }
 
-// The marks are text, so no icon theme can change or remove them.
 fn capability_cell(label: &str, can: bool) -> gtk::Box {
     let cell = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let mark = gtk::Label::new(Some(if can { "✓" } else { "✗" }));
-    // Screen readers read this label instead of the glyph.
     mark.update_property(&[gtk::accessible::Property::Label(&if can {
-        gettextrs::gettext("You can")
+        gettext("You can")
     } else {
-        gettextrs::gettext("You can't")
+        gettext("You can't")
     })]);
     mark.add_css_class(if can { "success" } else { "dimmed" });
     mark.set_width_chars(1);
     let text = gtk::Label::builder()
-        .label(gettextrs::gettext(label))
+        .label(gettext(label))
         .xalign(0.0)
         .hexpand(true)
         .wrap(true)

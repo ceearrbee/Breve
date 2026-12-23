@@ -1,4 +1,4 @@
-//! Stickers tab of the expression picker: one section per pack (MSC2545 `im.ponies`).
+use gettextrs::gettext;
 
 use super::stickers::PackSource;
 use super::*;
@@ -41,7 +41,6 @@ impl super::ChatView {
         });
     }
 
-    /// A sticker is already on the homeserver: no download, upload or confirm dialog.
     pub(super) fn use_sticker(&self, sticker: &crate::chat::stickers::Sticker) {
         match self.imp().picker.target() {
             PickTarget::Send => {
@@ -100,20 +99,18 @@ impl super::ChatView {
         });
         crate::support::widgets::when_ready(self, work, move |view, result| match result {
             Ok(()) => {
-                view.toast(&gettextrs::gettext("Removed from stickers"));
+                view.toast(&gettext("Removed from stickers"));
                 if let Some(grid) = grid.upgrade() {
                     view.refresh_sticker_packs(&grid);
                 }
             }
             Err(error) => {
                 tracing::warn!(%error, "failed to remove sticker");
-                view.toast(&gettextrs::gettext("Breve couldn't remove the sticker"));
+                view.toast(&gettext("Breve couldn't remove the sticker"));
             }
         });
     }
 
-    /// Reloads packs only when stale. Add, import and remove use [`Self::refresh_sticker_packs`],
-    /// which always reloads.
     pub(super) fn open_sticker_grid(&self, grid: &StickerGrid) {
         let stale = stickers_are_stale(
             self.imp().composer.complete.stickers_fetched.get(),
@@ -181,7 +178,7 @@ impl super::ChatView {
         let grid = grid.downgrade();
         crate::support::files::ask_one(
             window.as_ref(),
-            &gettextrs::gettext("Select a sticker image"),
+            &gettext("Select a sticker image"),
             &crate::support::files::Kinds::images(),
             glib::clone!(
                 #[weak(rename_to = view)]
@@ -221,7 +218,7 @@ impl super::ChatView {
         let added = add_sticker_from(chosen, room, source);
         crate::support::widgets::when_ready(self, added, move |view, result| match result {
             Ok(()) => {
-                view.toast(&gettextrs::gettext("Added to stickers"));
+                view.toast(&gettext("Added to stickers"));
                 if let Some(grid) = grid.upgrade() {
                     view.refresh_sticker_packs(&grid);
                 }
@@ -231,24 +228,32 @@ impl super::ChatView {
     }
 
     pub(super) fn import_pack_dialog(&self, grid: &StickerGrid) {
+        let held = grid.clone();
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::AddingStickers,
+            weak!(self as view, move || view.import_pack_dialog(&held)),
+        ) {
+            return;
+        }
         let Some(room) = self.imp().room.borrow().as_ref().and_then(RoomObject::room) else {
             return;
         };
         let entry = gtk::Entry::new();
         entry.set_placeholder_text(Some("#stickers:example.org"));
-        let leave = gtk::CheckButton::with_label(&gettextrs::gettext("Leave room after importing"));
+        let leave = gtk::CheckButton::with_label(&gettext("Leave room after importing"));
         leave.set_active(true);
-        leave.set_tooltip_text(Some(&gettextrs::gettext(
+        leave.set_tooltip_text(Some(&gettext(
             "Only applies if Breve joined the room for this import.",
         )));
         let grid = grid.downgrade();
         let dialog = crate::support::widgets::confirm_dialog(
-            &gettextrs::gettext("Import a Sticker Pack"),
-            &gettextrs::gettext(
+            &gettext("Import a Sticker Pack"),
+            &gettext(
                 "Paste the ID or address of a room with a sticker pack, such as one from a \
                  sticker bot. Breve joins the room and copies its stickers into your personal pack.",
             ),
-            &gettextrs::gettext("Import"),
+            &gettext("Import"),
             adw::ResponseAppearance::Suggested,
             glib::clone!(
                 #[weak(rename_to = view)]
@@ -291,9 +296,12 @@ impl super::ChatView {
                                         view.refresh_sticker_packs(&grid);
                                     }
                                 }
-                                Err(error) => {
+                                Err(crate::chat::stickers::ImportError::Parental) => {
+                                    view.toast(&crate::support::parent_prompt::refusal_text());
+                                }
+                                Err(crate::chat::stickers::ImportError::Failed(error)) => {
                                     tracing::warn!(%error, "failed to import pack");
-                                    view.toast(&gettextrs::gettext(
+                                    view.toast(&gettext(
                                         "Breve couldn't import the pack",
                                     ));
                                 }
@@ -315,19 +323,19 @@ impl super::ChatView {
 fn import_notice(imported: crate::chat::stickers::Imported) -> String {
     if imported.added == 0 {
         return if imported.left {
-            gettextrs::gettext("That pack has no stickers. Left the room.")
+            gettext("That pack has no stickers. Left the room.")
         } else if imported.leave_failed {
-            gettextrs::gettext("That pack has no stickers. You're still in the room.")
+            gettext("That pack has no stickers. You're still in the room.")
         } else {
-            gettextrs::gettext("That pack has no stickers")
+            gettext("That pack has no stickers")
         };
     }
     if imported.left {
-        gettextrs::gettext("Stickers imported; left the room")
+        gettext("Stickers imported; left the room")
     } else if imported.leave_failed {
-        gettextrs::gettext("Stickers imported. You're still in the room.")
+        gettext("Stickers imported. You're still in the room.")
     } else {
-        gettextrs::gettext("Stickers imported")
+        gettext("Stickers imported")
     }
 }
 
@@ -351,7 +359,7 @@ fn sticker_grid_step(stale: bool, empty: bool) -> GridStep {
 const TILE_CACHE_CAP: usize = 512;
 
 thread_local! {
-    // Decoded tile per sticker URL, kept per session like packs. Reopening decodes only new ones.
+    // Cached per session: a reopen must not decode every tile again.
     static TILES: crate::support::session_scope::LocalScoped<std::collections::HashMap<String, gdk::Paintable>> =
         const { crate::support::session_scope::LocalScoped::new(std::collections::HashMap::new) };
 }
@@ -371,8 +379,8 @@ pub(super) fn keep_tile(url: String, paintable: &gdk::Paintable) {
 
 const STICKER_TTL: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// `fetched` is the time of the last fetch and the pack-change count then, or `None` before the
-/// first fetch. A sticker added anywhere in the app changes the count.
+/// `fetched` is the last fetch time and the pack-change count then. A sticker added anywhere in the
+/// app changes the count.
 pub(super) fn stickers_are_stale(
     fetched: Option<(std::time::Instant, u64)>,
     now: std::time::Instant,
@@ -401,7 +409,7 @@ async fn add_sticker_from(
             .unwrap_or_default()
     else {
         tracing::warn!("failed to read sticker file");
-        return Err(gettextrs::gettext("Breve couldn't read that file"));
+        return Err(gettext("Breve couldn't read that file"));
     };
     let dims = crate::models::image_size(&data).await;
     let mime = crate::matrix::media::mime_of(&path, &data)
@@ -428,7 +436,7 @@ async fn add_sticker_from(
     .map_err(|error| {
         tracing::warn!(%error, "failed to add sticker");
         crate::domain::error_text::Failure::text(error)
-            .after(&gettextrs::gettext("Breve couldn't add the sticker"))
+            .after(&gettext("Breve couldn't add the sticker"))
     })
 }
 

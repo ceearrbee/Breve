@@ -1,5 +1,5 @@
-//! State and recent messages of an unjoined room, read only where the homeserver holds a copy.
-//! Federation has no peeking (MSC2444). No `Room` exists, so the SDK store gets nothing.
+//! Reads an unjoined room's state and recent messages only where the homeserver holds a copy:
+//! federation has no peeking (MSC2444). No `Room` exists, so the SDK store gets nothing.
 
 mod bridges;
 mod history;
@@ -19,12 +19,10 @@ pub(crate) enum Preview<T> {
     Read(T),
     NoCopy,
     NotReadable,
-    /// Any other failure, after which the next selection asks again.
     Unavailable,
 }
 
 impl<T> Preview<T> {
-    /// Where the directory marks the room readable, a refusal means this homeserver has no copy.
     pub(crate) fn for_readable(self, world_readable: bool) -> Self {
         match self {
             Self::NotReadable if world_readable => Self::NoCopy,

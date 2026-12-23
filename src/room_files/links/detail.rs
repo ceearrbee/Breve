@@ -1,14 +1,11 @@
-//! Details pane of a link: the URL preview and the messages that sent it.
-//! The preview comes from the homeserver and only where the room allows previews.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::item::LinkObject;
 use crate::matrix::{LinkShare, RoomLink};
 use crate::room_files::{Action, FileTarget, RoomFilesView};
 
-// Reserved so the pane doesn't jump.
 const PREVIEW_PX: i32 = 180;
 const MAX_PREVIEW_EDGE: i32 = 256;
 const SHOWN_SHARES: usize = 50;
@@ -82,9 +79,9 @@ fn wrapped_label(classes: &[&str]) -> gtk::Label {
 
 fn link_buttons(view: &RoomFilesView, link: &RoomLink) -> gtk::Box {
     let row = gtk::Box::builder().spacing(6).homogeneous(true).build();
-    let open = gtk::Button::with_mnemonic(&gettextrs::gettext("_Open"));
+    let open = gtk::Button::with_mnemonic(&gettext("_Open"));
     open.add_css_class("suggested-action");
-    let copy = gtk::Button::with_mnemonic(&gettextrs::gettext("_Copy Link"));
+    let copy = gtk::Button::with_mnemonic(&gettext("_Copy Link"));
     let url = link.url.clone();
     open.connect_clicked(glib::clone!(
         #[weak]
@@ -121,7 +118,7 @@ fn shares_list(view: &RoomFilesView, link: &RoomLink) -> gtk::ListBox {
             .subtitle(glib::markup_escape_text(&share_line(share)))
             .subtitle_lines(2)
             .activatable(true)
-            .tooltip_text(gettextrs::gettext("Show in conversation"))
+            .tooltip_text(gettext("Show in conversation"))
             .build();
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         let (share, link) = (share.clone(), link.clone());
@@ -172,13 +169,11 @@ pub(super) fn invoke(view: &RoomFilesView, action: Action, share: &LinkShare, li
     );
 }
 
-// Same rule as the timeline: the main setting plus the setting for encrypted rooms.
 fn preview_room(view: &RoomFilesView) -> Option<matrix_sdk::Room> {
     let room = view.imp().room.borrow().clone()?;
     crate::chat::previews_allowed(&room).then_some(room)
 }
 
-// Only where the room allows previews. The pane ignores the result once it shows another link.
 fn fetch_preview(
     view: &RoomFilesView,
     item: &LinkObject,
@@ -265,13 +260,11 @@ mod tests {
     // An encrypted room sends no preview request while its setting is off: the URL would leak.
     #[test]
     fn encrypted_preview_off_by_default() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         skip_without_gtk!();
         let made = std::sync::Arc::new(std::sync::Mutex::new(None));
         let keep = std::sync::Arc::clone(&made);
         crate::test_support::on_app_runtime(async move {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .mock_room_state_encryption()
                 .encrypted()

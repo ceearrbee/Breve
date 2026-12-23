@@ -1,13 +1,9 @@
-//! Settings export and import as a JSON file, with the `GVariant` text of each key the user
-//! changed. Only keys in [`TRANSFERABLE`] move between computers.
-
 use gtk::gio;
 use gtk::prelude::*;
 
 const FORMAT: u32 = 1;
 
-/// The application's look and behavior keys. Trust, privacy and device-state keys are
-/// excluded and an imported file can't change them.
+/// Trust, privacy and device-state keys are excluded, so an imported file can't change them.
 pub(crate) const TRANSFERABLE: &[&str] = &[
     "color-scheme",
     "text-scale",
@@ -24,6 +20,16 @@ pub(crate) const TRANSFERABLE: &[&str] = &[
     "message-style",
     "own-messages-on-right",
     "roster-identity-colour",
+    "roster-recency-tint",
+    "roster-fresh-edge",
+    "roster-space-dot",
+    "roster-space-name",
+    "space-rail-colours",
+    "roster-open-window-edge",
+    "roster-typing-dots",
+    "roster-call-mark",
+    "roster-lock-mark",
+    "roster-unread-count",
     "tab-position",
     "tab-tiny-after",
     "tab-grouping",
@@ -52,6 +58,7 @@ pub(crate) const TRANSFERABLE: &[&str] = &[
     "animation-autoplay",
     "animation-hover",
     "show-message-source",
+    "advanced-options",
     "send-on-enter",
     "spellcheck-enabled",
     "composer-wysiwyg",
@@ -103,12 +110,9 @@ fn settings() -> Option<gio::Settings> {
 
 type Keys = std::collections::BTreeMap<String, String>;
 
-/// A transferable key as the store holds it.
 #[derive(Debug)]
 pub(super) struct Held {
-    /// The `GVariant` text of the value, the default included.
     pub(super) text: String,
-    /// False for a key never set, which holds its default.
     pub(super) user_set: bool,
 }
 
@@ -116,7 +120,6 @@ pub(super) fn text_of(settings: &gio::Settings, key: &str) -> String {
     settings.value(key).print(true).to_string()
 }
 
-/// Every transferable key of `settings`.
 pub(super) fn held_of(
     settings: &gio::Settings,
 ) -> Option<std::collections::BTreeMap<String, Held>> {
@@ -138,7 +141,6 @@ pub(super) fn held_of(
     )
 }
 
-/// Each transferable key the user changed, which is what a settings file holds.
 pub(crate) fn export_keys() -> Option<Keys> {
     let held = held_of(&settings()?)?;
     Some(
@@ -176,14 +178,10 @@ fn read_file(text: &str) -> Result<Vec<(String, String)>, ImportError> {
         .collect())
 }
 
-/// Skips a key this build doesn't know and a value of the wrong type or out of range.
-/// Returns the number of keys that changed.
 pub(crate) fn import(text: &str) -> Result<usize, ImportError> {
     import_keys(read_file(text)?)
 }
 
-/// `None` if the key isn't transferable, this build doesn't have it, or the value has the
-/// wrong type or is out of range.
 pub(super) fn parsed(settings: &gio::Settings, key: &str, text: &str) -> Option<glib::Variant> {
     let schema = settings.settings_schema()?;
     if !transferable(key) || !schema.has_key(key) {
@@ -194,7 +192,6 @@ pub(super) fn parsed(settings: &gio::Settings, key: &str, text: &str) -> Option<
     schema_key.range_check(&value).then_some(value)
 }
 
-/// Writes `entries` (key and `GVariant` text) like [`import`]. Skips a key that isn't transferable.
 pub(crate) fn import_keys(
     entries: impl IntoIterator<Item = (String, String)>,
 ) -> Result<usize, ImportError> {
@@ -213,8 +210,6 @@ pub(crate) fn import_keys(
     Ok(changed)
 }
 
-/// In-memory settings over the build's compiled schema. `None` where the build has none, which
-/// fails the test under `BREVE_REQUIRE_GTK=1`.
 #[cfg(test)]
 pub(super) fn schema_settings() -> Option<gio::Settings> {
     let tree = concat!(env!("CARGO_MANIFEST_DIR"), "/_build/data");
@@ -242,6 +237,7 @@ mod tests {
         assert!(transferable("single-window"), "window in name");
         for key in [
             "dehydrated-device-user",
+            "parental-rules-users",
             "last-homeserver",
             "window-width",
             "gif-consents",

@@ -1,7 +1,5 @@
-//! Timeline view opened at an unloaded message (search result, pin, quote), fetched from the
-//! homeserver. It isn't live and sends no receipts. Go to Newest or a new message goes live again.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 
 use super::place::Place;
@@ -33,7 +31,6 @@ impl ChatView {
                 .is_some_and(|room| room.room().is_some())
     }
 
-    /// Keeps the current timeline until the view is ready. A failure leaves it and says why.
     pub(super) fn open_focused(&self, event_id: &str) {
         let Some(sdk_room) = self
             .imp()
@@ -48,8 +45,8 @@ impl ChatView {
             self.end_trip_to(event_id);
             return;
         };
-        // A second request for the message that's loading gets its own open, and the first
-        // answer still applies.
+        // A second request for the loading message gets its own open, and the first answer still
+        // applies.
         self.imp()
             .focus
             .stamp
@@ -84,8 +81,6 @@ impl ChatView {
         });
     }
 
-    // Keeps the pending jump to the message, and saves the live scroll position for Back to
-    // Where You Were.
     fn adopt_focused(
         &self,
         event_id: &str,
@@ -106,7 +101,6 @@ impl ChatView {
         self.show_return_pills();
     }
 
-    /// `None` goes to the newest message. Returns `false` if the view is already live.
     pub(super) fn leave_focus(&self, place: Option<Place>) -> bool {
         if !self.is_focused() {
             return false;
@@ -120,22 +114,14 @@ impl ChatView {
             super::place::remember(&room.room_id(), Place::Bottom);
             self.imp().focus.force_bottom.set(true);
         }
-        // Opening the room from a message view doesn't save a scroll position, and its reset
-        // clears the focus.
+        // Opening the room from a message view saves no scroll position, and its reset clears the
+        // focus.
         self.open(&room);
         true
     }
 
-    pub(super) fn forget_focus(&self) {
-        self.imp().focus.forget();
-    }
-
-    pub(super) fn take_force_bottom(&self) -> bool {
-        self.imp().focus.force_bottom.replace(false)
-    }
-
     /// Holds a post from a message view until the live timeline opens. The switch happens after
-    /// this main-loop turn, so every file in a batch waits. Returns other commands unchanged.
+    /// this main-loop turn, so every file in a batch waits.
     pub(super) fn hold_post(&self, command: TimelineCommand) -> Option<TimelineCommand> {
         if !command.posts_message() || !self.is_focused() {
             return Some(command);
@@ -154,8 +140,8 @@ impl ChatView {
         None
     }
 
-    /// Sends the held posts to the live timeline once it opens. If it can't take them (the view
-    /// left the room, became a thread, or closed), the text goes to that room's draft.
+    /// If the live timeline can't take the held posts (view left the room, became a thread, or
+    /// closed), text goes to that room's draft.
     pub(super) fn flush_posts(&self) {
         let imp = self.imp();
         if imp.focus.posts.borrow().is_empty() {
@@ -178,8 +164,6 @@ impl ChatView {
         }
     }
 
-    /// Saves held text to the room's draft and a held voice message as the kept recording.
-    /// Files and polls can't be saved, so the toast asks the user to send them again.
     pub(crate) fn keep_held_posts(&self) {
         let imp = self.imp();
         let (posts, room) = imp.focus.take_posts();
@@ -200,8 +184,8 @@ impl ChatView {
             .count()
             .saturating_sub(voice_kept);
         let kept = keep_as_draft(&room, &posts);
-        // The room's composer would overwrite the draft at the next key press, and ending
-        // an edit restores the text from before it.
+        // Show the draft now: the composer would overwrite it at the next key press, and ending an
+        // edit restores older text.
         if kept == Kept::Draft && self.draft_key().as_deref() == Some(room.as_str()) {
             self.show_saved_draft(&room);
         }
@@ -233,7 +217,6 @@ impl ChatView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kept {
     Draft,
-    // The store refused the draft, after a sign-out.
     Refused,
     NoText,
 }
@@ -241,25 +224,23 @@ enum Kept {
 fn held_posts_notice(kept: Kept, lost: usize) -> Vec<String> {
     let mut words = Vec::new();
     match kept {
-        Kept::Draft => words.push(gettextrs::gettext(
+        Kept::Draft => words.push(gettext(
             "The message wasn't sent. Its text is saved as a draft in the conversation.",
         )),
-        Kept::Refused => words.push(gettextrs::gettext(
+        Kept::Refused => words.push(gettext(
             "The message wasn't sent, and its text couldn't be saved.",
         )),
         Kept::NoText => {}
     }
     if lost > 0 {
-        words.push(gettextrs::gettext(
+        words.push(gettext(
             "A file, voice message, sticker, poll, or location wasn't sent. Send it again.",
         ));
     }
     words
 }
 
-// Keeps each held voice message as a kept recording of `room`, in order. The conversation
-// opens with them stopped. Returns how many were kept. A kept file is deleted, and one that
-// wasn't kept waits in the voice cache for the sweep at quit.
+// A kept file is deleted, and one that wasn't kept waits in the voice cache for the sweep at quit.
 fn keep_held_recordings(room: Option<&str>, posts: &[TimelineCommand]) -> usize {
     let Some(room) = room else {
         return 0;
@@ -282,7 +263,6 @@ fn keep_held_recordings(room: Option<&str>, posts: &[TimelineCommand]) -> usize 
         .filter(|recording| {
             let saved = super::voice::kept::stash(&key, recording);
             if saved {
-                // The kept copy is private, and the cache file would only wait for the sweep.
                 crate::logging::warn_err(
                     "failed to delete held voice recording",
                     crate::support::files::remove_if_present(&recording.path),

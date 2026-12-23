@@ -1,5 +1,3 @@
-//! Unread count badge beside a bar button's icon, used by the Requests button.
-
 use gtk::prelude::*;
 
 pub(crate) fn counted_icon(icon_name: &str) -> (gtk::Box, gtk::Label) {
@@ -14,7 +12,6 @@ pub(crate) fn counted_icon(icon_name: &str) -> (gtk::Box, gtk::Label) {
     (content, badge)
 }
 
-/// Shows `count` on `badge`, hiding it at 0. `button` announces the count to screen readers.
 pub(crate) fn show(badge: &gtk::Label, button: &impl IsA<gtk::Widget>, count: u32) {
     let text = crate::domain::unread::badge(count);
     badge.set_visible(text.is_some());

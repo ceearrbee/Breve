@@ -1,9 +1,5 @@
-//! Maps the stored color scheme to libadwaita's. A scheme the user chose overrides the system's.
-//! libadwaita reads the system's scheme and accent itself, through the portal.
-
 use crate::settings::ColorScheme;
 
-/// Following the system returns `Default`, which makes libadwaita follow the system.
 pub(crate) fn scheme(stored: ColorScheme) -> adw::ColorScheme {
     match stored {
         ColorScheme::Light => adw::ColorScheme::ForceLight,

@@ -1,8 +1,6 @@
-//! Actions of the selected room.
-//! A room that a ban list names asks before joining.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::{OwnedRoomOrAliasId, OwnedServerName};
 
 use super::RoomDirectoryDialog;
@@ -14,7 +12,6 @@ enum Send {
     Knock(OwnedRoomOrAliasId, Vec<OwnedServerName>),
 }
 
-/// The join that waits for the ban list scan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Waiting {
     Primary,
@@ -56,8 +53,20 @@ impl RoomDirectoryDialog {
         self.sheet_then(send, plan.confirm_first);
     }
 
-    // Shows the sheet before a join, on every join path. A ban list asks once more after it.
     fn sheet_then(&self, send: Send, confirm_first: bool) {
+        // The password that opened this window allows no join.
+        let (held, asked) = (send.clone(), self.current_details());
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::Joining,
+            weak!(self as dialog, move || {
+                if dialog.current_details() == asked {
+                    dialog.sheet_then(held, confirm_first);
+                }
+            }),
+        ) {
+            return;
+        }
         let (Some(client), Some(data)) = (self.client(), self.data()) else {
             return;
         };
@@ -102,8 +111,7 @@ impl RoomDirectoryDialog {
         self.sheet_then(send, plan.confirm_first);
     }
 
-    /// True when the ban list scan is done. Otherwise `waiting` resumes after the scan, which runs
-    /// for this selection, and this returns false. A list can name the room.
+    /// When false, `waiting` resumes after the ban list scan, as a list can name the room.
     pub(super) fn lists_scanned(&self, waiting: Waiting) -> bool {
         if self.imp().known.borrow().snapshot.is_some() {
             return true;
@@ -114,11 +122,10 @@ impl RoomDirectoryDialog {
         self.imp()
             .pending_join
             .set(Some((self.current_details(), waiting)));
-        self.toast(&gettextrs::gettext("Checking your ban lists…"));
+        self.toast(&gettext("Checking your ban lists…"));
         false
     }
 
-    /// Runs the join that waited for the scan, if its selection still shows.
     pub(super) fn resume_after_scan(&self) {
         match self.imp().pending_join.take() {
             Some((details, waiting)) if details == self.current_details() => match waiting {
@@ -134,32 +141,16 @@ impl RoomDirectoryDialog {
             .data()
             .map(|data| data.room.display_name)
             .unwrap_or_default();
-        let ask = adw::AlertDialog::builder()
-            .heading(gettextrs::gettext("Listed on a Ban List"))
-            .body(
-                gettextrs::gettext(
-                    "A ban list that you joined names {room}. Its moderators think the room contains spam or abuse.",
-                )
-                .replace("{room}", &name),
+        crate::support::widgets::confirm(
+            self,
+            &gettext("Listed on a Ban List"),
+            &gettext(
+                "A ban list that you joined names {room}. Its moderators think the room contains spam or abuse.",
             )
-            .default_response("cancel")
-            .close_response("cancel")
-            .build();
-        ask.add_responses(&[
-            ("cancel", &gettextrs::gettext("Cancel")),
-            ("join", &gettextrs::gettext("Continue Anyway")),
-        ]);
-        ask.set_response_appearance("join", adw::ResponseAppearance::Destructive);
-        ask.connect_response(
-            None,
-            weak!(self as dialog, move |_, response| {
-                if response == "join" {
-                    dialog.send(send.clone(), choices.clone());
-                }
-            }),
+            .replace("{room}", &name),
+            &gettext("Continue Anyway"),
+            weak!(self as dialog, move || dialog.send(send.clone(), choices.clone())),
         );
-        crate::support::dialog::close_on_ctrl_w(&ask);
-        ask.present(Some(self));
     }
 
     fn send(&self, send: Send, choices: crate::dialogs::join_sheet::Choices) {
@@ -177,7 +168,6 @@ impl RoomDirectoryDialog {
         let stamp = crate::support::generation::start_open();
         let knock = matches!(send, Send::Knock(..));
         let is_space = self.data().is_some_and(|data| data.room.is_space);
-        // The room of this join, before the selection can change.
         let asked_room = self.data().map(|data| data.room.room_id.to_string());
         let held_client = client.clone();
         let reason = choices.reason.clone();
@@ -203,7 +193,6 @@ impl RoomDirectoryDialog {
                     if let Some(room) = held_client.get_room(&room_id) {
                         crate::dialogs::join_sheet::apply_after_join(room, &choices);
                     }
-                    // A space then offers its suggested rooms, each unchecked.
                     let space = is_space.then(|| held_client.get_room(&room_id)).flatten();
                     let parent = dialog.imp().opener.upgrade();
                     gtk::prelude::GtkWindowExt::close(dialog);
@@ -221,12 +210,12 @@ impl RoomDirectoryDialog {
                         data.busy = false;
                         data.knocked = true;
                     });
-                    dialog.toast(&gettextrs::gettext("Request to join sent."));
+                    dialog.toast(&gettext("Request to join sent."));
                     dialog.rerender(super::details::Section::after(super::details::Cause::Join));
                 }
                 Err(error) => {
                     tracing::warn!(%error, knock, "join from Join a Room failed");
-                    let words = crate::matrix::join_failure_message(error.join_failure());
+                    let words = error.join_words();
                     dialog.update(generation, |data| {
                         data.busy = false;
                         data.failure = Some(words.clone());
@@ -248,7 +237,7 @@ impl RoomDirectoryDialog {
             &data.via,
         );
         self.clipboard().set_text(&link);
-        self.toast(&gettextrs::gettext("Link copied"));
+        self.toast(&gettext("Link copied"));
     }
 
     pub(super) fn install_details_actions(&self, holder: &gtk::Box) {
@@ -257,7 +246,7 @@ impl RoomDirectoryDialog {
         copy.connect_activate(weak!(self as dialog, move |_, _| {
             if let Some(data) = dialog.data() {
                 dialog.clipboard().set_text(data.room.room_id.as_str());
-                dialog.toast(&gettextrs::gettext("Room ID copied"));
+                dialog.toast(&gettext("Room ID copied"));
             }
         }));
         group.add_action(&copy);
@@ -267,7 +256,6 @@ impl RoomDirectoryDialog {
         holder.insert_action_group("room-details", Some(&group));
     }
 
-    /// Reports to the moderators of the user's homeserver.
     pub(crate) fn report_room(&self) {
         let (Some(client), Some(data)) = (self.client(), self.data()) else {
             return;
@@ -283,37 +271,27 @@ impl RoomDirectoryDialog {
     }
 
     pub(crate) fn message_user(&self, user_id: &str) {
-        let ask = adw::AlertDialog::builder()
-            .heading(gettextrs::gettext("Send a Direct Message?"))
-            .body(
-                gettextrs::gettext("Open or start a direct message with {person}?")
-                    .replace("{person}", user_id),
-            )
-            .default_response("message")
-            .close_response("cancel")
-            .build();
-        ask.add_responses(&[
-            ("cancel", &gettextrs::gettext("Cancel")),
-            ("message", &gettextrs::gettext("Message")),
-        ]);
-        ask.set_response_appearance("message", adw::ResponseAppearance::Suggested);
-        let user_id = user_id.to_owned();
-        ask.connect_response(
-            None,
-            weak!(self as dialog, move |_, response| {
-                if response == "message" {
-                    dialog.open_direct_message(user_id.clone());
-                }
-            }),
+        let person = user_id.to_owned();
+        crate::support::widgets::ask(
+            self,
+            &gettext("Send a Direct Message?"),
+            &gettext("Open or start a direct message with {person}?").replace("{person}", user_id),
+            &gettext("Message"),
+            weak!(self as dialog, move || dialog
+                .open_direct_message(person.clone())),
         );
-        crate::support::dialog::close_on_ctrl_w(&ask);
-        ask.present(Some(self));
     }
 
     fn open_direct_message(&self, user_id: String) {
         let Some(client) = self.client() else {
             return;
         };
+        let held = user_id.clone();
+        let again = weak!(self as dialog, move || dialog.open_direct_message(held));
+        let on = Some(self.upcast_ref());
+        if crate::new_conversation::refuses_message(on, &client, &user_id, again) {
+            return;
+        }
         let stamp = crate::support::generation::start_open();
         crate::support::widgets::on_tokio_try(
             self,
@@ -329,9 +307,7 @@ impl RoomDirectoryDialog {
                 }
                 Err(error) => {
                     tracing::warn!(%error, "direct message from Join a Room failed");
-                    dialog.toast(&gettextrs::gettext(
-                        "Breve couldn't open the direct message.",
-                    ));
+                    dialog.toast(&gettext("Breve couldn't open the direct message."));
                 }
             },
         );

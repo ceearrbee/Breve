@@ -1,20 +1,27 @@
-//! Add a phone number. The homeserver texts a code, the code goes to its `submit_url`, and then
-//! the add asks for the password.
+use adw::prelude::*;
+use gettextrs::gettext;
 
 use crate::matrix::threepid::{self, ContactCheck};
 
 impl super::AccountPages {
     pub(super) fn ask_for_phone(&self) {
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::ContactDetails,
+            weak!(self as window, move || window.ask_for_phone()),
+        ) {
+            return;
+        }
         self.ask_text(
-            &gettextrs::gettext("Add a Phone Number"),
-            &gettextrs::gettext(
+            &gettext("Add a Phone Number"),
+            &gettext(
                 "Your homeserver sends a code in a text message to this number. Start the number with + and the country code.",
             ),
             gtk::InputPurpose::Phone,
-            &gettextrs::gettext("Send"),
+            &gettext("Send"),
             |window, text| match threepid::phone_number(&text) {
                 Some(number) => window.send_phone_check(number),
-                None => window.toast(&gettextrs::gettext(
+                None => window.toast(&gettext(
                     "That isn't a phone number. Start the number with + and the country code.",
                 )),
             },
@@ -33,37 +40,32 @@ impl super::AccountPages {
             move |window, result| match result {
                 Ok(check) if check.takes_code() => window.ask_for_code(address, check),
                 Ok(check) => window.wait_for_text(address, check),
-                Err(failure) => window.toast(&failure.after(&gettextrs::gettext(
-                    "The homeserver couldn't send the text message",
-                ))),
+                Err(failure) => window.toast(
+                    &failure.after(&gettext("The homeserver couldn't send the text message")),
+                ),
             },
         );
     }
 
     fn ask_for_code(&self, address: String, check: ContactCheck) {
-        let body = gettextrs::gettext("Enter the code from the text message sent to {number}.")
+        let body = gettext("Enter the code from the text message sent to {number}.")
             .replace("{number}", &address);
         self.ask_text(
-            &gettextrs::gettext("Enter Verification Code"),
+            &gettext("Enter Verification Code"),
             &body,
             gtk::InputPurpose::Digits,
-            &gettextrs::gettext("Continue"),
+            &gettext("Continue"),
             move |window, code| window.submit_code(address.clone(), check.clone(), code),
         );
     }
 
     /// Without a `submit_url` the homeserver confirms the number itself.
     pub(super) fn wait_for_text(&self, address: String, check: ContactCheck) {
-        let body = gettextrs::gettext(
+        let body = gettext(
             "Your homeserver sent a text message to {number}. Follow the steps in it, then select Continue.",
         )
         .replace("{number}", &address);
-        self.wait_then_add(
-            &gettextrs::gettext("Check Your Text Messages"),
-            &body,
-            address,
-            check,
-        );
+        self.wait_then_add(&gettext("Check Your Text Messages"), &body, address, check);
     }
 
     fn submit_code(&self, address: String, check: ContactCheck, code: String) {
@@ -77,18 +79,18 @@ impl super::AccountPages {
             move |window, result| match result {
                 Ok(true) => window.begin_add(address, check),
                 Ok(false) => {
-                    window.toast(&gettextrs::gettext("The code isn't correct."));
+                    window.toast(&gettext("The code isn't correct."));
                     window.ask_for_code(address, check);
                 }
-                Err(failure) => window.toast(
-                    &failure.after(&gettextrs::gettext("The homeserver didn't accept the code")),
-                ),
+                Err(failure) => {
+                    window.toast(&failure.after(&gettext("The homeserver didn't accept the code")));
+                }
             },
         );
     }
 }
 
-// Takes the country from the desktop locale for the homeserver. With a `+` number it's only a hint.
+// The country comes from the desktop locale. With a `+` number it is only a hint.
 fn country_hint() -> String {
     crate::gif::locale_parts(&glib::language_names())
         .1

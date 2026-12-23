@@ -16,7 +16,6 @@ mod imp {
     #[derive(Default, Properties)]
     #[properties(wrapper_type = super::IdentityObject)]
     pub struct IdentityObject {
-        /// The anchor account's user ID, which every surface that colors a user hashes.
         #[property(get, set)]
         pub key: RefCell<String>,
         #[property(get, set)]
@@ -29,7 +28,6 @@ mod imp {
         pub default_level: Cell<i64>,
         #[property(get, set)]
         pub power_role: RefCell<String>,
-        /// Number of accounts for this user. A count of one is an ordinary row.
         #[property(get, set)]
         pub account_count: Cell<u32>,
         pub accounts: RefCell<Vec<MemberObject>>,
@@ -52,8 +50,6 @@ mod imp {
     }
 }
 
-/// Grouping result, an account snapshot and each name after nicknames. Equal sources make equal
-/// rows.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Source {
     identity: Identity,
@@ -102,7 +98,6 @@ impl Source {
         crate::identity::account_line(&accounts)
     }
 
-    /// Highest level for accounts linked by hand, lowest for a group formed by name.
     pub(crate) fn power_level(&self) -> i64 {
         self.identity.power_level
     }
@@ -156,7 +151,6 @@ impl IdentityObject {
         self.imp().source.borrow().as_ref() == Some(source)
     }
 
-    /// Role from [`Self::power_level`]. The user counts as muted only if every account is muted.
     pub(crate) fn role(&self) -> Role {
         Role::from_facts(self.power_level(), self.default_level(), self.muted())
     }
@@ -202,7 +196,6 @@ impl IdentityObject {
         self.account_count() > 1
     }
 
-    /// `None` for a single account. The tree row shows no expander arrow.
     pub(crate) fn child_model(&self) -> Option<gio::ListModel> {
         if !self.has_multiple_accounts() {
             return None;
@@ -214,8 +207,6 @@ impl IdentityObject {
         Some(store.upcast())
     }
 
-    /// Whether `needle` matches this person or one of their accounts. A search finds a grouped
-    /// account.
     pub(crate) fn matches(&self, needle: &str) -> bool {
         if crate::support::casefold::contains(&self.display_name(), needle) {
             return true;

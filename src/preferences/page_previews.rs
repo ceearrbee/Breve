@@ -1,7 +1,7 @@
-//! Previews at the top of Settings pages. They take no pointer or focus input. The rows are
-//! the controls.
+//! Previews take no pointer or focus input.
 
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use crate::shell::samples;
 
@@ -44,14 +44,17 @@ impl super::imp::Preferences {
             self,
             #[weak]
             privacy,
-            move || fill(
-                &privacy,
-                &shared(
-                    this.read_receipts_row.is_active(),
-                    this.typing_row.is_active(),
-                    this.url_preview_row.is_active(),
-                )
-            )
+            move || {
+                let on = |row: &adw::SwitchRow| row.is_active() && row.get_sensitive();
+                fill(
+                    &privacy,
+                    &shared(
+                        on(&this.read_receipts_row),
+                        on(&this.typing_row),
+                        on(&this.url_preview_row),
+                    ),
+                );
+            }
         );
         redraw_privacy();
         for row in [
@@ -61,17 +64,19 @@ impl super::imp::Preferences {
         ] {
             let redraw = redraw_privacy.clone();
             row.connect_active_notify(move |_| redraw());
+            let redraw = redraw_privacy.clone();
+            row.connect_sensitive_notify(move |_| redraw());
         }
     }
 }
 
-fn holder(group: &adw::PreferencesGroup) -> gtk::Box {
+pub(super) fn holder(group: &adw::PreferencesGroup) -> gtk::Box {
     let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
     group.add(&holder);
     holder
 }
 
-fn fill(holder: &gtk::Box, preview: &gtk::Widget) {
+pub(super) fn fill(holder: &gtk::Box, preview: &gtk::Widget) {
     crate::support::widgets::empty_box(holder);
     holder.append(preview);
 }
@@ -108,19 +113,19 @@ pub(super) fn notification(
     }
     let words = gtk::Box::new(gtk::Orientation::Vertical, 2);
     words.set_hexpand(true);
-    let sender = gettextrs::gettext("Priya Shah");
+    let sender = gettext("Priya Shah");
     let heading = title(
-        &gettextrs::gettext("Design"),
-        Some(&gettextrs::gettext("Studio")),
+        &gettext("Design"),
+        Some(&gettext("Studio")),
         &sender,
         false,
         layout,
     );
     words.append(&text(&heading, &["heading"]));
     let words_of = if show_content {
-        gettextrs::gettext("Can you look at the slides before the meeting?")
+        gettext("Can you look at the slides before the meeting?")
     } else {
-        gettextrs::gettext("New message")
+        gettext("New message")
     };
     let body = if show_content {
         format!("{sender}: {words_of}")
@@ -128,15 +133,12 @@ pub(super) fn notification(
         words_of
     };
     words.append(&text(&body, &[]));
-    words.append(&text(
-        &gettextrs::gettext("Breve · now"),
-        &["caption", "dimmed"],
-    ));
+    words.append(&text(&gettext("Breve · now"), &["caption", "dimmed"]));
     inner.append(&words);
     if sound {
         let bell = gtk::Image::from_icon_name("audio-volume-high-symbolic");
         bell.set_valign(gtk::Align::Start);
-        bell.set_tooltip_text(Some(&gettextrs::gettext("With a sound")));
+        bell.set_tooltip_text(Some(&gettext("With a sound")));
         inner.append(&bell);
     }
     card.append(&inner);
@@ -144,7 +146,6 @@ pub(super) fn notification(
     card.upcast()
 }
 
-/// Message showing what other users see of you: read avatars, typing notice and link preview.
 pub(super) fn shared(receipts: bool, typing: bool, previews: bool) -> gtk::Widget {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
     column.add_css_class("card");
@@ -154,10 +155,10 @@ pub(super) fn shared(receipts: bool, typing: bool, previews: bool) -> gtk::Widge
     inner.set_margin_start(12);
     inner.set_margin_end(12);
     inner.append(&samples::message_line(
-        &gettextrs::gettext("You"),
+        &gettext("You"),
         &format!(
             "{} https://example.org/notes",
-            gettextrs::gettext("The notes are here:")
+            gettext("The notes are here:")
         ),
         true,
     ));
@@ -170,7 +171,7 @@ pub(super) fn shared(receipts: bool, typing: bool, previews: bool) -> gtk::Widge
         words.set_margin_start(10);
         words.set_margin_end(10);
         words.append(&text("example.org", &["caption", "dimmed"]));
-        words.append(&text(&gettextrs::gettext("Meeting notes"), &["heading"]));
+        words.append(&text(&gettext("Meeting notes"), &["heading"]));
         card.append(&words);
         card.set_margin_start(56);
         inner.append(&card);
@@ -178,21 +179,15 @@ pub(super) fn shared(receipts: bool, typing: bool, previews: bool) -> gtk::Widge
     if receipts {
         let avatars = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         avatars.set_halign(gtk::Align::End);
-        for name in [
-            gettextrs::gettext("Priya Shah"),
-            gettextrs::gettext("Sam Okafor"),
-        ] {
+        for name in [gettext("Priya Shah"), gettext("Sam Okafor")] {
             avatars.append(&adw::Avatar::new(18, Some(&name), true));
         }
-        avatars.append(&text(
-            &gettextrs::gettext("Seen by 2"),
-            &["caption", "dimmed"],
-        ));
+        avatars.append(&text(&gettext("Seen by 2"), &["caption", "dimmed"]));
         inner.append(&avatars);
     }
     if typing {
         inner.append(&text(
-            &gettextrs::gettext("Other people see: You're typing…"),
+            &gettext("Other people see: You're typing…"),
             &["caption", "dimmed"],
         ));
     }
@@ -217,6 +212,24 @@ mod tests {
             child = current.next_sibling();
         }
         out
+    }
+
+    #[gtk::test]
+    fn parent_limits_reach_privacy_preview() {
+        use adw::subclass::prelude::ObjectSubclassIsExt;
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        skip_without_gtk!();
+        crate::settings::SEND_TYPING_NOTIFICATIONS.set(true);
+        crate::support::parent_lock::hold(None);
+        let prefs = crate::preferences::Preferences::default();
+        let shown = || words(prefs.imp().privacy_preview_group.upcast_ref());
+        assert!(shown().contains("typing"));
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        crate::support::advanced::refresh();
+        assert!(!shown().contains("typing"));
+        crate::support::parent_lock::hold(None);
     }
 
     #[gtk::test]

@@ -1,3 +1,4 @@
+use gettextrs::gettext;
 use std::path::PathBuf;
 
 use matrix_sdk::ruma::events::poll::end::PollEndEventContent;
@@ -45,14 +46,28 @@ pub(crate) fn emote_with_mentions(body: String) -> RoomMessageEventContent {
     RoomMessageEventContent::emote_markdown(body).add_mentions(mentions)
 }
 
-/// Reply typed in a notification. The send queue retries it, and an open conversation shows the
-/// echo.
 pub(super) async fn send_text(
     room: &matrix_sdk::Room,
     body: String,
+    thread: Option<&crate::matrix::notify_actions::NotifThread>,
 ) -> Result<matrix_sdk::send_queue::SendHandle, matrix_sdk::send_queue::RoomSendQueueError> {
-    let content = AnyMessageLikeEventContent::RoomMessage(markdown_with_mentions(body));
+    let content = AnyMessageLikeEventContent::RoomMessage(notification_reply(body, thread));
     room.send_queue().send(content).await
+}
+
+// A thread reply carries the fallback to the newest reply, which older clients show as a reply.
+fn notification_reply(
+    body: String,
+    thread: Option<&crate::matrix::notify_actions::NotifThread>,
+) -> RoomMessageEventContent {
+    let mut content = markdown_with_mentions(body);
+    if let Some(thread) = thread {
+        content.relates_to = Some(Relation::Thread(Thread::plain(
+            thread.root.clone(),
+            thread.latest.clone(),
+        )));
+    }
+    content
 }
 
 /// A sent echo has no handle. Use the queue or a redaction instead.
@@ -65,7 +80,6 @@ async fn event_item(timeline: &Timeline, id: &TimelineEventItemId) -> Option<Eve
         .find(|event| &event.identifier() == id)
 }
 
-/// With `clean`, an image goes without metadata, sent from a copy that is removed afterwards.
 pub(super) async fn send_attachment(
     timeline: &Timeline,
     path: PathBuf,
@@ -87,7 +101,6 @@ pub(super) async fn send_attachment(
                 Some((path, mime))
             }
             Some(crate::support::image_metadata::Cleaning::AsItIs) => None,
-            // An image that failed to clean is not sent with its metadata.
             None => {
                 return Err(Failure {
                     text: "the details of a picture were not removed".to_owned(),
@@ -136,7 +149,6 @@ async fn send_file(
             .unwrap_or_default()
     };
     let (caption, mentions) = caption_content(caption);
-    // The timeline's `AttachmentConfig` has public fields and no builder.
     let config = AttachmentConfig {
         caption,
         mentions,
@@ -155,8 +167,7 @@ async fn send_file(
 
 const VOICE_FILE_NAME: &str = "Voice message.ogg";
 
-/// The SDK writes the MSC3245 voice mark and MSC1767 waveform from `AttachmentInfo::Voice`. The
-/// file is removed once the queue has the message. A failed read or enqueue leaves it on disk.
+/// The file is removed once the queue has the message. A failed read or enqueue leaves it on disk.
 pub(super) async fn send_voice(
     timeline: &Timeline,
     path: PathBuf,
@@ -198,8 +209,8 @@ pub(super) async fn send_voice(
     result
 }
 
-/// Deletes the recording once the queue has its message (the queue keeps its own copy). On failure
-/// the file stays and the view keeps it (`chat::voice`).
+/// Deletes the recording once queued (the queue keeps its own copy). On failure the file stays and
+/// the view keeps it (`chat::voice`).
 pub(super) fn settle_recording(path: &std::path::Path, result: &Sent) {
     if result.is_err() {
         tracing::warn!("voice message not sent; file kept");
@@ -211,8 +222,7 @@ pub(super) fn settle_recording(path: &std::path::Path, result: &Sent) {
     );
 }
 
-/// Sends an explicit HTML body (`/spoiler`, `/rainbow`, `/html`). With empty `html`, it sends
-/// plain text without Markdown parsing (`/plain`).
+/// With empty `html`, it sends plain text without Markdown parsing (`/plain`).
 pub(super) async fn send_formatted(
     timeline: &Timeline,
     plain: String,
@@ -249,7 +259,6 @@ pub(super) fn reply_content(body: ReplyBody) -> RoomMessageEventContentWithoutRe
     .into()
 }
 
-/// An `m.emote` stays an emote when edited. Everything else becomes text.
 pub(super) fn edit_content(body: String, action: bool) -> RoomMessageEventContentWithoutRelation {
     reply_content(if action {
         ReplyBody::Emote(body)
@@ -268,9 +277,7 @@ pub(super) async fn is_action_item(timeline: &Timeline, id: &TimelineEventItemId
         .is_some_and(|event| crate::matrix::is_action(event.content()))
 }
 
-/// Relation for a sticker replying to `reply`. It is a plain reply in the main timeline and a
-/// reply inside `thread_root` in a thread view. `None` with no reply: the timeline adds the
-/// thread relation itself.
+/// `None` with no reply: the timeline adds the thread relation itself.
 pub(crate) fn sticker_relation(
     reply: Option<OwnedEventId>,
     thread_root: Option<OwnedEventId>,
@@ -285,13 +292,10 @@ pub(crate) fn sticker_relation(
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PollBuildError {
     EmptyQuestion,
-    /// MSC3381 requires at least one non-empty answer.
     NoAnswers,
     TooManyAnswers,
 }
 
-/// Takes a question and 1 to 20 answers. Trims the text, drops blank answers and assigns ordinal
-/// IDs.
 pub(super) fn build_poll_content(
     question: &str,
     answers: &[String],
@@ -318,14 +322,13 @@ pub(super) fn build_poll_content(
 
     let mut block = UnstablePollStartContentBlock::new(question, answers);
     block.kind = kind;
-    // Clamp to at least 1, as the spec requires. The UI already bounds it.
+    // Clamp to at least 1, as the spec requires.
     block.max_selections = u32::from(max_selections.max(1)).into();
     Ok(UnstablePollStartEventContent::New(
         NewUnstablePollStartEventContent::new(block),
     ))
 }
 
-/// Without `mention`, the sender is not added to `m.mentions`, so the reply doesn't notify them.
 pub(super) async fn reply(
     timeline: &Timeline,
     in_reply_to: OwnedEventId,
@@ -343,7 +346,6 @@ pub(super) async fn reply(
     sent(timeline.send(content.into()).await)
 }
 
-// Does not mention the sender. In a thread view the reply stays in the thread.
 fn quiet_reply(event_id: OwnedEventId, threaded: bool) -> matrix_sdk::room::reply::Reply {
     use matrix_sdk::room::reply::{EnforceThread, Reply};
     use matrix_sdk::ruma::events::room::message::{AddMentions, ReplyWithinThread};
@@ -358,15 +360,14 @@ fn quiet_reply(event_id: OwnedEventId, threaded: bool) -> matrix_sdk::room::repl
     }
 }
 
-/// Re-enables the queue (a recoverable failure stops it) and unwedges this echo, or the failed
-/// edit or redaction of a sent one.
+/// A recoverable failure stops the queue, so this re-enables it and unwedges the echo, or the
+/// failed edit or redaction of a sent one.
 pub(super) async fn retry_send(timeline: &Timeline, id: &TimelineEventItemId) -> Sent {
     super::finish_upload::repair_stored(timeline.room()).await;
     timeline.room().send_queue().set_enabled(true);
     for target in [SendTarget::Event, SendTarget::Edit, SendTarget::Redaction] {
         match timeline.retry_send(id, target).await {
             Ok(false) => {}
-            // A Discard of the same echo ran first, so nothing is left to send.
             Err(matrix_sdk_ui::timeline::Error::EventNotInTimeline(_)) => return Ok(()),
             result => return sent(result),
         }
@@ -374,18 +375,16 @@ pub(super) async fn retry_send(timeline: &Timeline, id: &TimelineEventItemId) ->
     Ok(())
 }
 
-/// Aborts via the send handle: a redaction waits behind the same wedge. Use `redact` for a sent
-/// echo.
+/// Abort via the send handle: a redaction waits behind the same wedge.
 pub(super) async fn discard_send(timeline: &Timeline, id: &TimelineEventItemId) -> Sent {
-    // Redaction reason for a message that went out during the abort; `abort_with_reason` keeps it
-    // with the pending redaction across a restart.
+    // `abort_with_reason` keeps the reason with the pending redaction across a restart, for a
+    // message that went out meanwhile.
     let event = event_item(timeline, id).await;
     let unsent = event
         .as_ref()
         .and_then(EventTimelineItem::send_state)
         .is_some_and(|state| !matches!(state, EventSendState::Sent { .. }));
     if !unsent {
-        // A sent message keeps its handle. Only its failed edit or deletion is dropped.
         for target in [SendTarget::Edit, SendTarget::Redaction] {
             if timeline.abort_send(id, target).await? {
                 break;
@@ -406,7 +405,7 @@ async fn discard_with(
     id: &TimelineEventItemId,
     handle: Option<matrix_sdk::send_queue::SendHandle>,
 ) -> Sent {
-    let reason = discard_reason();
+    let reason = gettext("The sender discarded this message before it was sent");
     if let Some(handle) = handle {
         // `false` means the message went in the meantime, so it gets redacted.
         if handle.abort_with_reason(Some(reason.clone())).await? {
@@ -414,10 +413,6 @@ async fn discard_with(
         }
     }
     sent(timeline.redact(id, Some(&reason)).await)
-}
-
-fn discard_reason() -> String {
-    gettextrs::gettext("The sender discarded this message before it was sent")
 }
 
 pub(super) async fn send_sticker(
@@ -431,8 +426,8 @@ pub(super) async fn send_sticker(
     )
 }
 
-/// A stable poll start takes a stable `m.poll.response`. The tally of a stable poll ignores
-/// unstable votes.
+/// The tally of a stable poll ignores unstable votes, so a stable poll start takes a stable
+/// `m.poll.response`.
 pub(crate) fn poll_response_content(
     poll_id: OwnedEventId,
     answers: Vec<String>,
@@ -451,7 +446,7 @@ pub(crate) fn poll_response_content(
 }
 
 pub(crate) fn poll_end_content(poll_id: OwnedEventId, stable: bool) -> AnyMessageLikeEventContent {
-    let text = gettextrs::gettext("The poll has ended.");
+    let text = gettext("The poll has ended.");
     if stable {
         AnyMessageLikeEventContent::PollEnd(PollEndEventContent::with_plain_text(text, poll_id))
     } else {
@@ -473,7 +468,6 @@ pub(super) async fn send_poll_response(
     )
 }
 
-/// Sent through the timeline so the poll gets an immediate local echo.
 pub(super) async fn send_poll(
     timeline: &Timeline,
     question: &str,
@@ -481,7 +475,6 @@ pub(super) async fn send_poll(
     kind: PollKind,
     max_selections: u8,
 ) -> Sent {
-    // The UI validates before it dispatches. An error is a second guard.
     let content = build_poll_content(question, answers, kind, max_selections)
         .map_err(|error| Failure::text(format!("the poll is not valid: {error:?}")))?;
     sent(
@@ -496,14 +489,14 @@ pub(super) async fn end_poll(timeline: &Timeline, poll_id: String, stable: bool)
     sent(timeline.send(poll_end_content(poll_id, stable)).await)
 }
 
-/// The body is the fallback for clients without maps and carries the `geo:` URI instead of
+/// The body is the fallback for clients without maps, so it carries the `geo:` URI instead of
 /// staying empty.
 pub(super) async fn send_location(
     timeline: &Timeline,
     geo_uri: String,
     in_reply_to: Option<OwnedEventId>,
 ) -> Sent {
-    let body = gettextrs::gettext("Location: {uri}").replace("{uri}", &geo_uri);
+    let body = gettext("Location: {uri}").replace("{uri}", &geo_uri);
     sent(
         timeline
             .send_location(body, geo_uri, None, None, None, in_reply_to)
@@ -724,13 +717,34 @@ mod tests {
         assert_eq!(listed, vec![("0", "Pizza"), ("1", "Tacos")]);
     }
 
+    #[test]
+    fn notification_reply_goes_in_thread() {
+        use matrix_sdk::ruma::event_id;
+        let thread = crate::matrix::notify_actions::NotifThread {
+            root: event_id!("$root:example.org").to_owned(),
+            latest: event_id!("$reply:example.org").to_owned(),
+        };
+        let Some(Relation::Thread(sent)) =
+            super::notification_reply("ok".into(), Some(&thread)).relates_to
+        else {
+            panic!("a thread relation");
+        };
+        assert_eq!(sent.event_id, thread.root);
+        assert_eq!(
+            sent.in_reply_to.map(|reply| reply.event_id),
+            Some(thread.latest)
+        );
+        assert!(sent.is_falling_back);
+        assert!(super::notification_reply("ok".into(), None)
+            .relates_to
+            .is_none());
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn notification_reply_sent_to_room() {
         use matrix_sdk::ruma::{event_id, room_id};
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server.mock_room_state_encryption().plain().mount().await;
         server
             .mock_room_send()
@@ -746,7 +760,7 @@ mod tests {
             .sync_joined_room(&client, room_id!("!r:localhost"))
             .await;
 
-        super::send_text(&room, "on my way".to_owned())
+        super::send_text(&room, "on my way".to_owned(), None)
             .await
             .expect("the reply is queued");
 
@@ -770,11 +784,10 @@ mod tests {
     async fn lost_discard_race_redacts() {
         use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
         use matrix_sdk::ruma::{event_id, room_id};
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
         use matrix_sdk_ui::timeline::RoomExt as _;
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server.mock_room_state_encryption().plain().mount().await;
         server
             .mock_room_send()
@@ -851,11 +864,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn voice_has_mark_and_waveform() {
         use matrix_sdk::ruma::{event_id, mxc_uri, room_id};
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
         use matrix_sdk_ui::timeline::RoomExt as _;
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server.mock_room_state_encryption().plain().mount().await;
         server
             .mock_authenticated_media_config()

@@ -1,5 +1,4 @@
-//! Who deleted an event, and when, from `unsigned.redacted_because` of an already deleted event.
-//! No request is made and no reason is kept: it can hold a user's words.
+//! No request is made and no reason is kept: a reason can hold a user's words.
 
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::serde::Raw;
@@ -12,7 +11,7 @@ struct Unsigned {
     redacted_because: Option<Because>,
 }
 
-/// The deleting event. For a deleting ban (MSC4293) it is a member event with the same two fields.
+/// For a deleting ban (MSC4293) the deleting event is a member event with the same two fields.
 #[derive(Deserialize)]
 struct Because {
     sender: String,
@@ -47,8 +46,8 @@ pub(super) fn edit_of(event: &Raw<AnySyncTimelineEvent>) -> Option<String> {
     (relates.rel_type == "m.replace").then_some(relates.event_id)
 }
 
-/// No stable room version keeps `m.relates_to` in a redaction, so the hint is read only for a
-/// version this build has no rules for.
+/// The hint is read only for a room version this build has no rules for, as known stable ones strip
+/// `m.relates_to`.
 pub(crate) fn relations_kept(version: Option<&matrix_sdk::ruma::RoomVersionId>) -> bool {
     version.is_some_and(|version| version.rules().is_none())
 }

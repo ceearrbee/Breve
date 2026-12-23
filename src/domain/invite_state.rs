@@ -1,8 +1,8 @@
+use gettextrs::gettext;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InviteState {
-    /// No membership, or the user left. An invite can be sent.
     Open,
     Joined,
     Invited,
@@ -23,19 +23,16 @@ impl InviteState {
         self == Self::Open
     }
 
-    /// Label next to a user who can't get an invite. `None` if an invite can be sent.
     pub(crate) fn label(self) -> Option<String> {
         match self {
             Self::Open => None,
-            Self::Joined => Some(gettextrs::gettext("In the room")),
-            Self::Invited => Some(gettextrs::gettext("Invited")),
-            Self::Banned => Some(gettextrs::gettext("Banned")),
+            Self::Joined => Some(gettext("In the room")),
+            Self::Invited => Some(gettext("Invited")),
+            Self::Banned => Some(gettext("Banned")),
         }
     }
 }
 
-/// Offers only a room, not a space or DM, where the user can invite and the invitee can get an
-/// invite.
 pub(crate) fn offers_invite(
     can_invite: bool,
     direct: bool,

@@ -1,18 +1,12 @@
-//! The earlier room above an upgraded room's timeline. This decides when it joins the new
-//! timeline, what the start row of each part shows, and which actions its rows offer.
-
-/// What the view knows when the new room's timeline reaches its start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EarlierRoomFacts<'a> {
     pub room: &'a str,
-    /// The room this one continues. Set only if that room's tombstone names this room.
+    /// Set only if that room's tombstone names this room.
     pub verified_earlier: Option<&'a str>,
     pub earlier_joined: bool,
 }
 
-/// Whether the earlier room's timeline goes above this one. A create event that names the
-/// room itself is a loop and doesn't count. A thread or a view of one message never asks
-/// (`ChatView::maybe_show_earlier_room`).
+/// A create event that names the room itself is a loop.
 pub(crate) fn is_showing_earlier_room(facts: EarlierRoomFacts<'_>) -> bool {
     facts.earlier_joined
         && facts
@@ -22,14 +16,11 @@ pub(crate) fn is_showing_earlier_room(facts: EarlierRoomFacts<'_>) -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StartMark {
-    /// "Beginning of the conversation", and nothing more.
     Plain,
-    /// The button that opens the earlier room, which isn't shown above.
     OlderButton,
     Divider,
 }
 
-/// `joined_above` is true on the start row of the part that has the earlier timeline above it.
 pub(crate) fn start_mark(is_start: bool, joined_above: bool, has_predecessor: bool) -> StartMark {
     match (is_start, joined_above, has_predecessor) {
         (true, true, _) => StartMark::Divider,
@@ -48,13 +39,12 @@ const EARLIER_ROW_ACTIONS: [&str; 7] = [
     "open-media",
 ];
 
-/// Rows of the earlier room are read-only. A reply, reaction, edit or delete would go to the old
-/// room, or to the new room by mistake.
+/// Read-only, as a reply, reaction, edit or delete could go to the wrong room.
 pub(crate) fn earlier_row_offers(action: &str) -> bool {
     EARLIER_ROW_ACTIONS.contains(&action)
 }
 
-/// The read marker doesn't show. The new room owns "New messages".
+/// The new room owns "New messages".
 pub(crate) fn is_showing_earlier_row(read_marker: bool) -> bool {
     !read_marker
 }

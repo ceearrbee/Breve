@@ -1,4 +1,3 @@
-/// `consents` plus `key`, without duplicating it.
 pub(super) fn with(consents: &[String], key: &str) -> Vec<String> {
     let mut out = consents.to_vec();
     if !out.iter().any(|kept| kept == key) {
@@ -8,12 +7,12 @@ pub(super) fn with(consents: &[String], key: &str) -> Vec<String> {
 }
 
 pub(super) fn stored() -> Vec<String> {
-    crate::settings::integration_manager_consents()
+    crate::settings::INTEGRATION_MANAGER_CONSENTS.get()
 }
 
 pub(super) fn allow(user: &str, api_url: &str) {
     let key = crate::matrix::integrations::consent_key(user, api_url);
-    crate::settings::set_integration_manager_consents(&with(&stored(), &key));
+    crate::settings::INTEGRATION_MANAGER_CONSENTS.set(&with(&stored(), &key));
 }
 
 #[cfg(test)]

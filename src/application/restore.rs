@@ -1,12 +1,9 @@
-//! Startup: opens the saved session or explains why it didn't open.
-//! A failed open shows Try Again, as a new sign-in can delete the saved session.
-
 use super::*;
 use crate::matrix::{FailureKind, SessionError};
 use crate::support::generation::Generation;
 
-// A saved session whose stores are gone isn't opened. The sign-in form shows, the keyring item
-// stays, and a sign-in replaces it only after asking.
+// A saved session whose stores are gone isn't opened. The keyring item stays, and a sign-in
+// replaces it only after asking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RestoreRoute {
     Session,
@@ -14,26 +11,21 @@ pub(super) enum RestoreRoute {
     Failed(FailureKind),
 }
 
-/// True only when a saved session was read.
 pub(super) fn should_show_opening_session<T>(read: &Result<Option<T>, SessionError>) -> bool {
     matches!(read, Ok(Some(_)))
 }
 
 thread_local! {
-    // The number of the newest start attempt. Try Again on a slow start begins a second attempt
-    // while the first can still finish.
     static ATTEMPT: Generation = Generation::default();
 }
 
 thread_local! {
-    // The task that opens the newest attempt. Two clients on one store would write its crypto
-    // state at the same time.
+    // Two clients on one store would write its crypto state at the same time, so an older attempt's
+    // task is stopped.
     static OPENING: std::cell::RefCell<Option<tokio::task::AbortHandle>> =
         const { std::cell::RefCell::new(None) };
 }
 
-// Runs `open` for `attempt` and stops the task of an older attempt. Returns `None` if `attempt`
-// isn't the newest, or if a newer attempt stopped it.
 async fn open_alone<T: Send + 'static>(
     attempt: u64,
     open: impl std::future::Future<Output = T> + Send + 'static,
@@ -59,8 +51,7 @@ fn is_newest(attempt: u64) -> bool {
     ATTEMPT.with(|attempts| attempts.is_current(attempt))
 }
 
-// Runs `keep` on an opened session. Returns `None` if `attempt` is no longer the newest. Such an
-// attempt keeps nothing, takes no session generation and installs no token persistence.
+// A stale attempt must keep nothing, take no session generation and install no token persistence.
 fn settle<O, T>(
     attempt: u64,
     result: Result<Option<O>, SessionError>,
@@ -111,9 +102,14 @@ impl MatrixClientApplication {
             #[weak]
             window,
             async move {
+                crate::support::parent_lock::load().await;
                 let read =
                     crate::support::runtime::spawn_tokio_try(crate::matrix::read_saved_session())
                         .await;
+                // The keyring just answered, so limits it couldn't give before can load now.
+                if read.is_ok() && !crate::support::parent_lock::is_known() {
+                    crate::support::parent_lock::load().await;
+                }
                 if should_show_opening_session(&read) && is_newest(attempt) {
                     window.show_opening_session();
                 }
@@ -148,7 +144,6 @@ impl MatrixClientApplication {
                     }
                     (RestoreRoute::Failed(kind), Err(error)) => {
                         tracing::warn!(%error, "failed to restore session");
-                        // The sign-in form explains it too, for a user who goes on to sign in.
                         window.login_view().explain_return(
                             crate::shell::login::Return::RestoreFailed(kind),
                             None,

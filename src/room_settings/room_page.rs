@@ -1,8 +1,6 @@
-//! Room page of Room Settings.
-//! A field the user can't change shows as text.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::head::Load;
 use super::{RoomObject, RoomSettingsWindow};
@@ -41,13 +39,7 @@ pub(super) fn field_text(value: &str, empty: &str) -> String {
 }
 
 pub(super) fn encryption_text(encrypted: Option<bool>) -> Option<String> {
-    encrypted.map(|on| {
-        if on {
-            gettextrs::gettext("On")
-        } else {
-            gettextrs::gettext("Off")
-        }
-    })
+    encrypted.map(|on| if on { gettext("On") } else { gettext("Off") })
 }
 
 impl RoomSettingsWindow {
@@ -58,7 +50,6 @@ impl RoomSettingsWindow {
             .connect_apply(weak!(self as window, move |row| window.apply_name(&row.text())));
         imp.topic_row
             .connect_apply(weak!(self as window, move |row| window.apply_topic(&row.text())));
-        // Aliases are edited on the Access page, next to the other aliases and the directory.
         imp.main_alias_text.set_activatable(true);
         imp.main_alias_text
             .add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
@@ -79,8 +70,7 @@ impl RoomSettingsWindow {
         }
     }
 
-    /// A failure shows the reason on the page, with Try Again. Blank fields would look like a room
-    /// with no settings.
+    /// A failure shows with Try Again, as blank fields would look like a room with no settings.
     pub(super) fn load_details(&self, sdk_room: matrix_sdk::Room) {
         self.set_room_load(&Load::Pending);
         self.load_required(&sdk_room, &super::head::ROOM_TYPES, |imp| {
@@ -127,22 +117,19 @@ impl RoomSettingsWindow {
         imp.populating.set(true);
         imp.name_row.set_text(&details.name);
         imp.topic_row.set_text(&details.topic);
-        // This shows the canonical alias, while the room ID has its own row.
         imp.main_alias_text.set_subtitle(&field_text(
             details.alias.as_deref().unwrap_or_default(),
-            &gettextrs::gettext("No address"),
+            &gettext("No address"),
         ));
         imp.room_id_row.set_subtitle(&details.room_id);
         imp.members_row.set_subtitle(&crate::matrix::members_line(
             details.member_count,
             details.service_count,
         ));
-        // Show nothing for a state that didn't load.
         let encryption = encryption_text(details.encrypted);
         imp.encryption_row.set_visible(encryption.is_some());
         imp.encryption_row
             .set_subtitle(&encryption.unwrap_or_default());
-        // This shows the homeserver's retention, while the Archive shows what this device holds.
         imp.retention_row
             .set_subtitle(&crate::matrix::retention_line(details.retention));
         imp.retention_row.set_visible(details.retention.is_some());
@@ -189,13 +176,13 @@ impl RoomSettingsWindow {
                 &imp.name_row,
                 &imp.name_text,
                 gates.name,
-                gettextrs::gettext("No name"),
+                gettext("No name"),
             ),
             (
                 &imp.topic_row,
                 &imp.topic_text,
                 gates.topic,
-                gettextrs::gettext("No topic"),
+                gettext("No topic"),
             ),
         ];
         for (entry, text, can, empty) in fields {

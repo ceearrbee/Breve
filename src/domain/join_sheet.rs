@@ -1,5 +1,4 @@
-//! The lines of the sheet shown before a join, about what can happen to your messages. A safe
-//! fact is a green line, a risk is orange, and a ban list is a stop.
+use gettextrs::gettext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tone {
@@ -34,34 +33,32 @@ pub(crate) struct SheetFacts {
     pub history: Option<String>,
     pub world_readable: bool,
     pub bridges: Vec<String>,
-    /// How many days the homeserver keeps a message.
     pub retention_days: Option<u64>,
-    /// A ban list that includes the room: the list's name and its reason.
+    /// The list's name and its reason.
     pub flagged: Option<(String, Option<String>)>,
 }
 
-/// The lines for "Your messages", with the stop first.
 pub(crate) fn lines(facts: &SheetFacts) -> Vec<Line> {
     let mut out = Vec::new();
     if let Some((list, reason)) = &facts.flagged {
         out.push(Line::new(
             Tone::Stop,
-            gettextrs::gettext("Listed on ban list {list}").replace("{list}", list),
+            gettext("Listed on ban list {list}").replace("{list}", list),
             reason
                 .as_ref()
-                .map(|reason| gettextrs::gettext("Reason: {reason}").replace("{reason}", reason)),
+                .map(|reason| gettext("Reason: {reason}").replace("{reason}", reason)),
         ));
     }
     match facts.encrypted {
         Some(true) => out.push(Line::new(
             Tone::Safe,
-            gettextrs::gettext("Encrypted"),
-            Some(gettextrs::gettext("Only members can read messages.")),
+            gettext("Encrypted"),
+            Some(gettext("Only members can read messages.")),
         )),
         Some(false) => out.push(Line::new(
             Tone::Risk,
-            gettextrs::gettext("Not encrypted"),
-            Some(gettextrs::gettext(
+            gettext("Not encrypted"),
+            Some(gettext(
                 "Admins of each homeserver in the room can read messages.",
             )),
         )),
@@ -75,20 +72,20 @@ pub(crate) fn lines(facts: &SheetFacts) -> Vec<Line> {
     match history {
         Some("world_readable") => out.push(Line::new(
             Tone::Risk,
-            gettextrs::gettext("Anyone can read, even without an account"),
-            Some(gettextrs::gettext(
+            gettext("Anyone can read, even without an account"),
+            Some(gettext(
                 "Messages may appear in search engines and public archives.",
             )),
         )),
         Some("shared") => out.push(Line::new(
             Tone::Risk,
-            gettextrs::gettext("People who join later can read earlier messages"),
+            gettext("People who join later can read earlier messages"),
             None,
         )),
         Some("joined" | "invited") => out.push(Line::new(
             Tone::Safe,
-            gettextrs::gettext("Members can only read messages sent after they join"),
-            Some(gettextrs::gettext(
+            gettext("Members can only read messages sent after they join"),
+            Some(gettext(
                 "People who join later can't read earlier messages.",
             )),
         )),
@@ -97,19 +94,17 @@ pub(crate) fn lines(facts: &SheetFacts) -> Vec<Line> {
     for bridge in &facts.bridges {
         out.push(Line::new(
             Tone::Risk,
-            gettextrs::gettext("Bridged to {network}").replace("{network}", bridge),
+            gettext("Bridged to {network}").replace("{network}", bridge),
             Some(
-                gettextrs::gettext(
-                    "People on {network} can see your messages, display name, and picture.",
-                )
-                .replace("{network}", bridge),
+                gettext("People on {network} can see your messages, display name, and picture.")
+                    .replace("{network}", bridge),
             ),
         ));
     }
     if let Some(days) = facts.retention_days {
         out.push(Line::new(
             Tone::Note,
-            gettextrs::gettext("The homeserver keeps messages for {days} days.")
+            gettext("The homeserver keeps messages for {days} days.")
                 .replace("{days}", &days.to_string()),
             None,
         ));
@@ -117,7 +112,6 @@ pub(crate) fn lines(facts: &SheetFacts) -> Vec<Line> {
     out
 }
 
-/// The main risks of a room, as one line in a list of rooms (the suggested rooms, Join All).
 pub(crate) fn main_risk(facts: &SheetFacts) -> Option<String> {
     let risks: Vec<String> = lines(facts)
         .into_iter()
@@ -128,17 +122,16 @@ pub(crate) fn main_risk(facts: &SheetFacts) -> Option<String> {
     (!risks.is_empty()).then(|| risks.join(" · "))
 }
 
-// The most servers the sheet names. A link can list many.
+// A link can list many.
 const SHOWN_SERVERS: usize = 5;
 
-/// The servers a link or `/join` routes the join through, or `None` when it names none. The
-/// link text can differ from its target. The sheet shows them.
+/// The link text can differ from its target, so the sheet shows the servers.
 pub(crate) fn via_line(via: &[&str]) -> Option<String> {
     if via.is_empty() {
         return None;
     }
     let shown: Vec<&str> = via.iter().take(SHOWN_SERVERS).copied().collect();
-    let mut line = gettextrs::gettext("Through {servers}").replace("{servers}", &shown.join(", "));
+    let mut line = gettext("Through {servers}").replace("{servers}", &shown.join(", "));
     if via.len() > SHOWN_SERVERS {
         let more = u32::try_from(via.len() - SHOWN_SERVERS).unwrap_or(u32::MAX);
         line = crate::support::i18n::ngettext(
@@ -151,9 +144,8 @@ pub(crate) fn via_line(via: &[&str]) -> Option<String> {
     Some(line)
 }
 
-/// Whether the sheet asks to join: the caller said so, or the loaded join rule only takes
-/// a request. An invite or a membership lets the account join whatever the rule. A
-/// knock-restricted room lets members of its spaces join, and the sheet tries a join.
+/// An invite or a membership lets the account join whatever the rule. A knock-restricted room lets
+/// members of its spaces join, so the sheet tries a join.
 pub(crate) fn asks(
     given: bool,
     rule: Option<crate::domain::directory::JoinRule>,
@@ -166,8 +158,6 @@ pub(crate) fn asks(
     given || rule == Some(JoinRule::Knock)
 }
 
-/// Whether a refused join can become a request: the room takes one, and the account is neither
-/// banned nor already invited, joined or asking.
 pub(crate) fn asks_after_refusal(
     rule: Option<crate::domain::directory::JoinRule>,
     held: Option<crate::domain::directory::Membership>,
@@ -176,12 +166,11 @@ pub(crate) fn asks_after_refusal(
     rule == Some(JoinRule::KnockRestricted) && matches!(held, None | Some(Membership::Leave))
 }
 
-/// The line under a user who runs the room, with the number of rooms shared with them.
 pub(crate) fn shared_line(shared: usize) -> String {
     match shared {
-        0 => gettextrs::gettext("No rooms with you"),
-        1 => gettextrs::gettext("In 1 room with you"),
-        n => gettextrs::gettext("In {count} rooms with you").replace("{count}", &n.to_string()),
+        0 => gettext("No rooms with you"),
+        1 => gettext("In 1 room with you"),
+        n => gettext("In {count} rooms with you").replace("{count}", &n.to_string()),
     }
 }
 

@@ -1,7 +1,6 @@
-//! Block a user by user ID from the Blocked users group, through the same path as `/ignore`.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 
 use crate::domain::matrix_uri::{self, Target};
@@ -13,7 +12,6 @@ pub(super) enum Refusal {
     Yourself,
 }
 
-/// Accepts a user ID or a link to a user.
 pub(super) fn block_target(typed: &str, own: Option<&UserId>) -> Result<OwnedUserId, Refusal> {
     let typed = typed.trim();
     if typed.is_empty() {
@@ -32,11 +30,9 @@ pub(super) fn block_target(typed: &str, own: Option<&UserId>) -> Result<OwnedUse
 
 fn refusal_words(refusal: Refusal) -> String {
     match refusal {
-        Refusal::Empty => gettextrs::gettext("Type a user ID, such as @name:example.org."),
-        Refusal::NotAnId => {
-            gettextrs::gettext("That isn't a user ID. Use the form @name:example.org.")
-        }
-        Refusal::Yourself => gettextrs::gettext("You can't block yourself."),
+        Refusal::Empty => gettext("Type a user ID, such as @name:example.org."),
+        Refusal::NotAnId => gettext("That isn't a user ID. Use the form @name:example.org."),
+        Refusal::Yourself => gettext("You can't block yourself."),
     }
 }
 
@@ -52,12 +48,10 @@ impl super::AccountPages {
 
     fn ask_to_block(&self) {
         self.ask_text(
-            &gettextrs::gettext("Block a Person"),
-            &gettextrs::gettext(
-                "Breve hides messages and invites from this person. Type their user ID.",
-            ),
+            &gettext("Block a Person"),
+            &gettext("Breve hides messages and invites from this person. Type their user ID."),
             gtk::InputPurpose::FreeForm,
-            &gettextrs::gettext("Block"),
+            &gettext("Block"),
             |window, text| window.block(&text),
         );
     }
@@ -83,11 +77,10 @@ impl super::AccountPages {
             |window, (blocked, id)| {
                 if blocked {
                     window.toast(
-                        &gettextrs::gettext("Breve now hides messages from {user}.")
-                            .replace("{user}", &id),
+                        &gettext("Breve now hides messages from {user}.").replace("{user}", &id),
                     );
                 } else {
-                    window.toast(&gettextrs::gettext("Breve can't block that person."));
+                    window.toast(&gettext("Breve can't block that person."));
                 }
             },
         );

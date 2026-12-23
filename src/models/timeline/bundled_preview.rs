@@ -1,6 +1,3 @@
-//! Link preview the sender put in the message (MSC4095, `com.beeper.linkpreviews`).
-//! A card reads it first and the homeserver doesn't fetch the link's page.
-
 const KEY: &str = "com.beeper.linkpreviews";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -8,11 +5,9 @@ pub(crate) struct Bundled {
     pub url: String,
     pub title: String,
     pub description: String,
-    /// Image `mxc://` URI. An encrypted image is skipped.
     pub image: Option<String>,
 }
 
-/// The preview in `content` whose `matched_url` is `url`; `None` without a title and image.
 pub(crate) fn bundled(content: &serde_json::Value, url: &str) -> Option<Bundled> {
     let previews = content.get(KEY)?.as_array()?;
     let preview = previews

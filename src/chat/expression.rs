@@ -1,10 +1,8 @@
-//! Expression picker popover (Emoji, GIFs, Stickers tabs) and the shared grid and search code.
+use gettextrs::gettext;
 
 use super::expression_shell::PickerShell;
 use super::*;
 
-/// Both search sides use [`crate::support::casefold::key`]. A grid child stores its key in this
-/// form, which keeps the filter from building a string per child.
 pub(super) use crate::support::casefold::key as search_key;
 
 impl super::ChatView {
@@ -44,8 +42,7 @@ impl super::ChatView {
         self.imp().picker.shell.replace(Some(shell));
     }
 
-    /// Drops the Send picker. Its tabs hold the room it was built for, so the next click builds
-    /// one for the room shown then.
+    /// The picker's tabs hold the room it was built for, so the next click must build a new one.
     pub(super) fn drop_send_picker(&self) {
         if let Some(shell) = self.imp().picker.shell.take() {
             shell.0.popdown();
@@ -57,7 +54,7 @@ impl super::ChatView {
 
     pub(super) fn present_expression_picker(&self, anchor: &gtk::Widget, id: TimelineEventItemId) {
         let anchor = popover_free_anchor(anchor);
-        // Without a root there is no surface, and a popup would crash GTK.
+        // A popup without a root crashes GTK.
         if anchor.root().is_none() {
             return;
         }
@@ -69,7 +66,6 @@ impl super::ChatView {
         popover.popup();
     }
 
-    /// Pages fill when the popover opens. Without the image tabs only Emoji shows, no switcher.
     pub(super) fn build_expression_shell(&self, target: &PickTarget) -> PickerShell {
         let react = matches!(target, PickTarget::React(_));
         let image_tabs = image_tabs_visible(target, crate::settings::IMAGE_REACTIONS_ENABLED.get());
@@ -77,8 +73,8 @@ impl super::ChatView {
 
         let stack = adw::ViewStack::new();
         stack.set_vexpand(true);
-        // Homogeneous pages give every tab the tallest height, which a short screen can't fit.
-        // Width stays shared: a popover that changes width on a tab switch jumps.
+        // A short screen can't fit homogeneous height. Width stays homogeneous, or a tab switch
+        // jumps.
         stack.set_vhomogeneous(false);
         let switcher: gtk::Widget = adw::InlineViewSwitcher::builder()
             .stack(&stack)
@@ -110,33 +106,32 @@ impl super::ChatView {
         stack.add_titled_with_icon(
             &emoji_tab,
             Some("emoji"),
-            &gettextrs::gettext("Emoji"),
+            &gettext("Emoji"),
             "face-smile-symbolic",
         );
         let gif_page = stack.add_titled_with_icon(
             &gif.container,
             Some("gifs"),
-            &gettextrs::gettext("GIFs"),
+            &gettext("GIFs"),
             "image-x-generic-symbolic",
         );
         stack.add_titled_with_icon(
             &sticker.container,
             Some("stickers"),
-            &gettextrs::gettext("Stickers"),
+            &gettext("Stickers"),
             "face-laugh-symbolic",
         );
-        stack.add_titled_with_icon(
+        let search_page = stack.add_titled_with_icon(
             &search_tab.container,
             Some("search"),
-            &gettextrs::gettext("Search"),
+            &gettext("Search"),
             "system-search-symbolic",
         );
-        // With no API key the GIFs tab explains how to get one. Stickers always shows to let Add
-        // and Import work before a pack exists.
         gif_page.set_visible(image_tabs);
-        for page in [&sticker.container, &search_tab.container] {
-            page.set_visible(image_tabs);
-        }
+        sticker.container.set_visible(image_tabs);
+        let blocked =
+            crate::support::parent_lock::blocks(crate::domain::parental::Limit::WebSearch);
+        search_page.set_visible(image_tabs && !(react && blocked));
 
         #[cfg(feature = "web-embed")]
         if image_tabs {
@@ -164,7 +159,6 @@ impl super::ChatView {
             },
             &refresh_gifs,
         );
-        // One search slot per view, and only the composer picker fills it.
         self.setup_search_tab(&search_tab, &search, &stack, !react);
         empty_on_close(&shell, &gif, &sticker, &search_tab);
         shell.connect_closed(weak!(self as view, move || view
@@ -218,11 +212,11 @@ impl super::ChatView {
                     button,
                     &words.heading,
                     &words.body,
-                    &gettextrs::gettext("Remove"),
+                    &gettext("Remove"),
                     weak!(button, move || {
                         crate::gif::saved::clear(crate::gif::active(), which);
-                        // The dialog can close the picker. The close empties the grids and the
-                        // next open fills them.
+                        // The dialog can close the picker, which empties the grids. The next open
+                        // fills them.
                         if button.is_mapped() {
                             refresh_gifs();
                         }
@@ -248,8 +242,8 @@ impl super::ChatView {
             ..
         } = parts;
 
-        // The needle follows `changed`, so a child the grid adds during typing gets the
-        // current filter. The full sweep waits for `search-changed`.
+        // The needle follows `changed`, so a child added during typing gets the current filter. The
+        // full sweep waits for `search-changed`.
         search.connect_changed(glib::clone!(
             #[strong]
             needle,
@@ -293,8 +287,7 @@ impl super::ChatView {
         self.connect_lazy_population(shell, parts, refresh_gifs);
     }
 
-    // Enter on the Emoji tab sends the typed text as the reaction (a Matrix reaction key
-    // can be any text). Other tabs keep Enter for their search.
+    // A Matrix reaction key can be any text.
     fn connect_custom_reaction(
         &self,
         shell: &PickerShell,
@@ -371,8 +364,7 @@ impl super::ChatView {
         ));
     }
 
-    /// Blank needle matches everything. Both sides are already in [`search_key`] form, so nothing
-    /// is folded here.
+    /// Both sides must already be in [`search_key`] form, as nothing is folded here.
     pub(super) fn flow_child_matches(child: &gtk::FlowBoxChild, needle: &str) -> bool {
         needle.is_empty()
             || child
@@ -403,7 +395,7 @@ impl super::ChatView {
             .unwrap_or_default() else {
                 crate::support::widgets::toast_near(
                     &view,
-                    &gettextrs::gettext("Breve couldn't read that picture"),
+                    &gettext("Breve couldn't read that picture"),
                 );
                 return;
             };
@@ -412,7 +404,6 @@ impl super::ChatView {
         }));
     }
 
-    // Uploads the image, then reacts to `id` with its MXC URI.
     pub(super) fn react_with_bytes(
         &self,
         id: TimelineEventItemId,
@@ -432,9 +423,7 @@ impl super::ChatView {
                 }
                 Err(error) => {
                     tracing::warn!(%error, "failed to upload image reaction");
-                    view.toast(&gettextrs::gettext(
-                        "Breve couldn't send this image reaction",
-                    ));
+                    view.toast(&gettext("Breve couldn't send this image reaction"));
                 }
             },
         );
@@ -447,7 +436,7 @@ impl super::ChatView {
     }
 }
 
-// Closed pickers keep no decoded animation or texture, and the show handler refills the grids.
+// Closed pickers must keep no decoded animation or texture. The show handler refills the grids.
 fn empty_on_close(shell: &PickerShell, gif: &GifTab, sticker: &StickerTab, search: &SearchTab) {
     let (gif_flow, image_flow) = (gif.flow.clone(), search.image_flow.clone());
     let (web_list, status) = (search.web_list.clone(), search.status.clone());
@@ -480,12 +469,10 @@ pub(super) fn empty_picker_grids(
     web_list: &gtk::ListBox,
     status: &gtk::Label,
 ) {
-    super::expression_search::clear_flow(gif_flow);
-    super::expression_search::clear_flow(image_flow);
-    while let Some(section) = sticker_sections.first_child() {
-        sticker_sections.remove(&section);
-    }
-    super::expression_search::clear_list(web_list);
+    gif_flow.remove_all();
+    image_flow.remove_all();
+    crate::support::widgets::empty_box(sticker_sections);
+    web_list.remove_all();
     status.set_text("");
 }
 
@@ -497,7 +484,6 @@ fn saved_list(fav_btn: &gtk::ToggleButton) -> crate::gif::saved::List {
     }
 }
 
-/// Scrolls a picker tab vertically at the shared height of 300 pixels.
 pub(super) fn picker_scroller(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder()
         .vexpand(true)

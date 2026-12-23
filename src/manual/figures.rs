@@ -12,17 +12,16 @@ use super::figure::SCALE;
 use crate::onboarding::checklist::Item;
 use crate::onboarding::examples;
 
-/// Width of an image, the 440 pixels at which a tour example is laid out.
-pub(super) const WIDTH: i32 = 440;
+pub(super) const WIDTH: i32 = examples::EXAMPLE_WIDTH;
 
 const LAYOUT_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 type Draw = fn() -> gtk::Widget;
 
-/// Every image: its file name under `figures/` and what draws it, at [`WIDTH`] and its own height.
 pub(super) const FIGURES: &[(&str, Draw)] = &[
     ("window.png", examples::overview),
     ("buddy-list.png", examples::buddy_list),
+    ("marks.png", marks),
     ("fold.png", examples::collapse),
     ("home.png", examples::home),
     ("tabs.png", tabs),
@@ -103,7 +102,22 @@ pub(crate) fn tabs() -> gtk::Widget {
     example
 }
 
-/// With the text of the real row over the buddy list.
+// Two marks are off by default, and the picture explains every mark.
+pub(crate) fn marks() -> gtk::Widget {
+    let hidden = [
+        crate::settings::ROSTER_SPACE_NAME,
+        crate::settings::ROSTER_LOCK_MARK,
+    ];
+    for key in &hidden {
+        key.set(true);
+    }
+    let sample = crate::shell::samples::marks();
+    for key in &hidden {
+        key.set(false);
+    }
+    sample
+}
+
 pub(crate) fn recovery() -> gtk::Widget {
     let (title, button) =
         crate::matrix::recovery_banner_copy(crate::matrix::RecoveryAffordance::Create)
@@ -123,8 +137,13 @@ pub(crate) fn recovery() -> gtk::Widget {
 }
 
 pub(crate) fn first_steps() -> gtk::Widget {
-    crate::onboarding::checklist_card::sample(&[Item::Recovery, Item::Verify, Item::Conversation])
-        .upcast()
+    crate::onboarding::checklist_card::sample(&[
+        Item::SetAvatar,
+        Item::Recovery,
+        Item::Verify,
+        Item::Layout,
+    ])
+    .upcast()
 }
 
 fn speech(points: usize) -> Vec<f32> {
@@ -187,7 +206,6 @@ pub(crate) fn requests() -> gtk::Widget {
     shell.window.upcast()
 }
 
-/// The history this device kept of the sample conversation. The members supply the sender names.
 pub(crate) fn search_history() -> gtk::Widget {
     let room = SERVER.with(|(_, room)| room.clone());
     let members = glib::MainContext::new().block_on(crate::test_support::on_runtime({
@@ -238,7 +256,6 @@ fn hide_hints(widget: &gtk::Widget) {
     }
 }
 
-// A stand-in `app.` action for each named button. Off screen there is no application.
 fn stand_in_actions(widget: &gtk::Widget, group: &gtk::gio::SimpleActionGroup) {
     let name = widget
         .dynamic_cast_ref::<gtk::Actionable>()
@@ -284,7 +301,6 @@ fn present_offscreen(widget: &gtk::Widget) -> Option<(gtk::Window, bool)> {
     Some((window, loads))
 }
 
-/// Snapshots `widget` off screen at `scale`, returning the render node and scaled pixel size.
 pub(crate) fn widget_node(
     widget: &gtk::Widget,
     scale: f32,
@@ -333,8 +349,6 @@ pub(crate) fn widget_node(
     node.map(|rendered| (rendered, width, height))
 }
 
-// Draws `widget` into `path` at [`SCALE`]x. A window keeps its default size, and any other widget
-// is [`WIDTH`] wide.
 fn render(widget: &gtk::Widget, path: &str) {
     #[expect(clippy::cast_precision_loss)]
     let Some((node, _, _)) = widget_node(widget, SCALE as f32) else {
@@ -387,6 +401,7 @@ fn render_draws_unshown_window() {
 #[test]
 #[ignore = "writes PNG files; `just help-figures` runs it"]
 fn render_the_manual_figures() {
+    assert!(crate::test_support::use_build_schema(), "a compiled schema");
     skip_without_gtk!();
     let directory = std::env::var("BREVE_FIGURE_DIR").unwrap_or_else(|_| ".".to_owned());
     let display = gtk::gdk::Display::default().expect("a display");
@@ -394,12 +409,11 @@ fn render_the_manual_figures() {
     crate::support::fonts::register_bundled();
     crate::home::figures::load_style();
     crate::settings::MOTION_ENABLED.set(false);
-    // Screenshot windows start no onboarding walk and show a single close button.
     let walks: Vec<String> = crate::onboarding::walks::ALL_WALKS
         .iter()
         .map(|walk| walk.as_key().to_owned())
         .collect();
-    crate::settings::set_walks_seen(&walks);
+    crate::settings::ONBOARDING_WALKS_SEEN.set(&walks);
     if let Some(settings) = gtk::Settings::default() {
         settings.set_gtk_decoration_layout(Some(":close"));
     }

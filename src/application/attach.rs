@@ -1,12 +1,8 @@
-//! Attaches a new window to a client that is still running after the last window closed. The
-//! window reuses the client, sync and listeners instead of starting new ones.
-
 use super::*;
 
 impl MatrixClientApplication {
     pub(super) fn start_session(&self, window: &MatrixClientWindow, client: Client) {
         self.imp().session.replace(Some(client.clone()));
-        // Runs on sign-in and restore. Installs that predate the record get one.
         super::link_profile::note_account(&client);
         crate::chat::begin_drafts(&client);
         crate::matrix::set_session_active(true);
@@ -17,15 +13,13 @@ impl MatrixClientApplication {
         crate::contacts::set_client(client.clone());
         crate::saved::set_client(client.clone());
         crate::shell::settings_sync::set_client(client.clone());
-        // Most-used emoji, in Element's format.
         crate::domain::recent_emoji::set_client(client.clone());
-        // Media and invite avatar settings, shared with Element.
         crate::matrix::media_preview::set_client(client.clone(), || {
             emit(Signal::MediaPreview);
         });
         crate::matrix::set_names_client(client.clone());
-        // Element's per-room link preview setting.
         crate::matrix::watch_preview_settings(&client);
+        glib::spawn_future_local(super::parental_rules::write_rules(client.clone(), false));
         self.watch_session_expiry(&client);
         self.listen_for_verification(&client);
         self.attach_window(window, &client);
@@ -36,14 +30,13 @@ impl MatrixClientApplication {
         self.attach_window(window, client);
         let imp = self.imp();
         if imp.room_feed.borrow().is_none() && !imp.sync_starting.get() {
-            // The start failed before the last window closed, so this offers a retry.
             window.roster_view().show_sync_failed();
         }
     }
 
     fn attach_window(&self, window: &MatrixClientWindow, client: &Client) {
-        // Before `show_session`, which picks Home or the last room by the number of conversations
-        // to reopen. The replay opens them later.
+        // Reopen before `show_session`, which picks Home or the last room by the number of
+        // conversations to reopen.
         let reopened = self.reopen_saved_rooms();
         if reopened > 0 {
             tracing::info!(reopened, "reopening saved conversations");
@@ -58,7 +51,6 @@ impl MatrixClientApplication {
         if let Some(connection) = self.imp().shown_connection.get() {
             roster.show_connection(connection);
         }
-        // Mentions that arrived while no window was open, or in the last one that closed.
         roster.mark_mentions(self.imp().mentions.unseen());
         self.offer_waiting_verifications(window);
         self.bind_room_feed(window);
@@ -94,7 +86,6 @@ impl MatrixClientApplication {
             .push((window.downgrade(), source));
     }
 
-    /// Stops this window's tasks. The session continues for the next window.
     pub(super) fn release_window(&self, window: &MatrixClientWindow) {
         window.roster_view().stop_session_tasks();
         let imp = self.imp();
@@ -120,7 +111,6 @@ impl MatrixClientApplication {
         }
     }
 
-    // A request that arrives with no window open waits for the next one.
     fn listen_for_verification(&self, client: &Client) {
         let mut incoming = crate::matrix::listen_incoming(client);
         self.imp().waiting_verifications.borrow_mut().clear();
@@ -166,10 +156,10 @@ impl MatrixClientApplication {
     }
 }
 
-// Cap on requests kept while no window is open. Any room member can send many.
+// Cap on requests kept while no window is open, as any room member can send many.
 const WAITING_VERIFICATIONS: usize = 4;
 
-// How long a request waits for a window. The SDK ends a request after ten minutes.
+// The SDK ends a verification request after ten minutes.
 const WAITING_FOR: std::time::Duration = std::time::Duration::from_mins(9);
 
 pub(crate) type Waiting = (crate::matrix::IncomingVerification, std::time::Instant);
@@ -202,10 +192,7 @@ mod tests {
     #[test]
     fn reattach_starts_no_second_sync() {
         skip_without_gtk!();
-        let app = MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         let client = crate::test_support::offline_client();
         let (feed, mut requests) = crate::matrix::RoomFeed::for_test();
         app.imp().session.replace(Some(client.clone()));
@@ -229,10 +216,7 @@ mod tests {
     #[test]
     fn closing_window_ends_its_futures() {
         skip_without_gtk!();
-        let app = MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         let window = MatrixClientWindow::new(&app);
         let held = std::rc::Rc::new(());
         let inside = held.clone();
@@ -256,10 +240,7 @@ mod tests {
         // before GTK starts: GLib reads them once.
         let _dirs = crate::test_support::isolate_user_dirs();
         skip_without_gtk!();
-        let app = MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         let (feed, _requests) = crate::matrix::RoomFeed::for_test();
         app.imp().room_feed.replace(Some(feed));
         app.imp().sync_starting.set(true);
@@ -271,10 +252,7 @@ mod tests {
     #[test]
     fn next_window_explains_unseen_expiry() {
         skip_without_gtk!();
-        let app = MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         let window = MatrixClientWindow::new(&app);
         assert!(!app.explain_unseen_expiry(&window), "nothing waits");
         app.imp().expired_unseen.replace(Some((
@@ -336,10 +314,7 @@ mod tests {
     #[test]
     fn closed_window_releases_room_list() {
         skip_without_gtk!();
-        let app = MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         let window = MatrixClientWindow::new(&app);
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         window.roster_view().bind(rx);

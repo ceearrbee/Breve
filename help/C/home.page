@@ -52,13 +52,13 @@
       </item>
       <item>
         <title>Rooms</title>
-        <p>Rooms with unread messages, showing their space name, the latest
-        mention, and how many people are in a call.</p>
+        <p>Rooms with unread messages, showing the latest mention and how many
+        people are in a call.</p>
       </item>
     </terms>
 
     <p>Muted conversations without mentions go into a single collapsed
-    row at the bottom so they don't clutter the view. When nothing is waiting,
+    row at the bottom. When nothing is waiting,
     Home lets you start a conversation or join a room, and ends with what is new
     in this version and the first steps card.</p>
   </section>

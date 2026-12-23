@@ -1,7 +1,5 @@
-//! Picks the name and avatar a profile shows, from the room's member event, the account profile
-//! and the nickname. Names arrive cleaned by `matrix::names::shown_name`.
+//! Names arrive cleaned by `matrix::names::shown_name`.
 
-/// Membership in the room the profile was opened from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Membership {
     Join,
@@ -34,20 +32,15 @@ pub(crate) enum Caption {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProfileHeader {
-    /// `None` when no name is known, in which case the caller shows the localpart.
     pub header_name: Option<String>,
-    /// `None` shows initials.
     pub header_avatar: Option<String>,
     pub caption: Caption,
-    /// The name in the room. It is set only when the header shows a nickname instead.
+    /// Set only when the header shows a nickname instead.
     pub room_name_row: Option<String>,
-    /// Set when the account profile differs from the header. Its avatar is `None` if the
-    /// account has none.
+    /// Set when the account profile differs from the header.
     pub account_row: Option<Profile>,
 }
 
-/// `account` is `None` when the homeserver did not return the profile. `member` is `None`
-/// when the room has no member event for the user.
 pub(crate) fn profile_header(
     account: Option<&Profile>,
     member: Option<(Membership, &Profile)>,
@@ -89,8 +82,7 @@ pub(crate) fn profile_header(
     }
 }
 
-/// Uses the name chosen in this room, else the localpart of the user ID. Never the
-/// nickname, which only the local user sees.
+/// Never the nickname, which only the local user sees.
 pub(crate) fn pill_name(member: Option<(Membership, &Profile)>, user_id: &str) -> String {
     member
         .filter(|(membership, _)| membership.has_room_profile())

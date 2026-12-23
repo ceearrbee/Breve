@@ -1,6 +1,6 @@
-//! Who deleted a message and why, read from `unsigned.redacted_because`. A live deletion drops
-//! the raw event. That row only says the message is deleted. No request is made.
+//! A live deletion drops the raw event, so that row only says the message is deleted.
 
+use gettextrs::gettext;
 use matrix_sdk_ui::timeline::EventTimelineItem;
 use serde_json::Value;
 
@@ -26,7 +26,6 @@ fn redaction_in(json: &str) -> Option<Redaction> {
     })
 }
 
-// One line, hidden characters removed, cut at [`REASON_CHARS`]. `None` if nothing is left.
 fn tidy_reason(reason: &str) -> Option<String> {
     let one_line = reason.split_whitespace().collect::<Vec<_>>().join(" ");
     let clean = crate::matrix::shown_name(Some(&one_line))?;
@@ -39,11 +38,10 @@ fn tidy_reason(reason: &str) -> Option<String> {
     })
 }
 
-/// `by` is the user who deleted it, if not the sender. `reason` is the one they gave.
 pub(super) fn deleted_line(by: Option<&str>, reason: Option<&str>) -> String {
     let mut line = match by {
-        Some(by) => gettextrs::gettext("Message deleted by {name}").replace("{name}", by),
-        None => gettextrs::gettext("Message deleted"),
+        Some(by) => gettext("Message deleted by {name}").replace("{name}", by),
+        None => gettext("Message deleted"),
     };
     if let Some(reason) = reason {
         line.push_str(": ");
@@ -52,7 +50,6 @@ pub(super) fn deleted_line(by: Option<&str>, reason: Option<&str>) -> String {
     format!("🗑 {line}")
 }
 
-// `deleted_line` for the JSON of a deleted event from `sender`. `None` if it names no redaction.
 fn line_in(json: &str, sender: &str, name_of: impl Fn(&str) -> Option<String>) -> Option<String> {
     let redaction = redaction_in(json)?;
     let by = redaction
@@ -63,7 +60,6 @@ fn line_in(json: &str, sender: &str, name_of: impl Fn(&str) -> Option<String>) -
     Some(deleted_line(by.as_deref(), reason.as_deref()))
 }
 
-/// `None` if the SDK kept no raw event, as for a deletion that arrived live.
 pub(super) fn deleted_line_of(event: &EventTimelineItem) -> Option<String> {
     let json = event.original_json()?.json().get();
     line_in(

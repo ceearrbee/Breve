@@ -43,10 +43,21 @@ template $MemberRow: Adw.Bin {
       hexpand: true;
 
       // The name, in the color the timeline gives the person.
-      Gtk.Label name_label {
-        xalign: 0;
-        ellipsize: end;
-        styles ["member-name"]
+      Gtk.Box {
+        spacing: 4;
+
+        Gtk.Label name_label {
+          xalign: 0;
+          ellipsize: end;
+          styles ["member-name"]
+        }
+
+        // Only for a person you verified, or whose verification no longer holds.
+        Gtk.Image trust_icon {
+          visible: false;
+          valign: center;
+          pixel-size: 12;
+        }
       }
 
       // Under a grouped person, the name of each account. Under a single account, its user ID. A

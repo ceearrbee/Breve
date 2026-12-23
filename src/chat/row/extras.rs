@@ -1,6 +1,5 @@
-//! Rarely used parts of a message row, built when the first event needs one.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 
 use super::ChatRow;
@@ -98,7 +97,6 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Orientable;
 }
 
-/// Errs toward true. Building a part that goes unused costs only memory.
 pub(in crate::chat) fn needs_extras(item: &TimelineItemObject) -> bool {
     item.kind() == ItemKind::Poll
         || item.reply_count() > 0
@@ -120,7 +118,6 @@ impl ChatRow {
         self.imp().extras.get().map(ObjectSubclassIsExt::imp)
     }
 
-    /// The first build also binds the preview of `item` and lays it out.
     #[expect(clippy::expect_used, reason = "build invariant")]
     pub(in crate::chat) fn ensure_extras(&self, item: &TimelineItemObject) -> &imp::ChatRowExtras {
         if self.built_extras().is_none() {
@@ -159,13 +156,12 @@ impl ChatRow {
     fn setup_extras(&self) {
         let x = self.built_extras().expect("built");
         let metrics = crate::appearance::metrics();
-        // Maximum inline image width, which each bound image narrows (`media::cap_media_width`).
         x.media_clamp.set_maximum_size(metrics.image_max_w);
         x.media_clamp.set_tightening_threshold(metrics.image_max_w);
         x.video_play_overlay.set_pixel_size(metrics.icon_action);
         crate::support::widgets::make_activatable(
             &*x.media_picture,
-            &gettextrs::gettext("Open the picture"),
+            &gettext("Open the picture"),
             weak!(self as row, move || row.open_media_viewer()),
         );
         let motion = gtk::EventControllerMotion::new();
@@ -180,7 +176,10 @@ impl ChatRow {
             let room = imp.room.borrow().clone();
             if let (Some(item), Some(room)) = (item, room) {
                 if item.media_hidden() {
-                    item.reveal_media(room);
+                    let again = weak!(row, move || row.extras().media_retry.emit_clicked());
+                    if !row.refuses_hidden_media(again) {
+                        item.reveal_media(room);
+                    }
                 } else {
                     item.retry_media(room);
                 }

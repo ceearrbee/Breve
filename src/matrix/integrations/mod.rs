@@ -1,5 +1,5 @@
-//! Integration manager client. A manager is a third party, so each function that sends to one
-//! requires a [`Consent`]. Tokens never reach the log.
+//! A manager is a third party, so each function that sends to one requires a [`Consent`]. Tokens
+//! never reach the log.
 
 pub(crate) mod discovery;
 pub(crate) mod register;
@@ -11,7 +11,7 @@ pub(crate) mod widget_url;
 
 use discovery::Manager;
 
-/// No variant holds a URL or a token.
+/// No variant may hold a URL or a token.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum Error {
     #[error(transparent)]
@@ -39,7 +39,6 @@ pub(crate) fn consent_key(user: &str, api_url: &str) -> String {
     format!("{user}|{api_url}")
 }
 
-/// Only [`Consent::given`] makes one, so no request goes out before consent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Consent {
     user: String,
@@ -47,7 +46,6 @@ pub(crate) struct Consent {
 }
 
 impl Consent {
-    /// `Some` if `consents` (stored [`consent_key`]s) holds the key for this user and manager.
     pub(crate) fn given(manager: &Manager, user: &str, consents: &[String]) -> Option<Self> {
         let key = consent_key(user, &manager.api_url);
         consents.contains(&key).then(|| Self {

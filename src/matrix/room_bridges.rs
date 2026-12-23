@@ -1,11 +1,7 @@
-//! Reads the bridges (MSC2346) of a joined room for Room Settings, from store state first and
-//! else from the history search that Join a Room uses.
-
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::Room;
 
-/// With `ask_homeserver` off (`directory-find-bridges`) only the store is read.
 pub(crate) async fn room_bridges(room: &Room, ask_homeserver: bool) -> Vec<String> {
     let stored = stored(room).await;
     if !stored.is_empty() || !ask_homeserver {

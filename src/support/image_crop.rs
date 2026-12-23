@@ -1,6 +1,3 @@
-//! Crops a rectangle out of a still image, rotated first to its EXIF orientation. JPEG stays JPEG,
-//! other formats become PNG, and the new file has no EXIF data.
-
 use std::path::{Path, PathBuf};
 
 use gtk::gdk_pixbuf::Pixbuf;
@@ -19,8 +16,7 @@ pub(crate) enum CropError {
     NotWritten,
 }
 
-/// Refuses an image whose header declares more than `MAX_PIXELS`, before any decode.
-/// The loaders allocate the full size first.
+/// Must run before any decode: the loaders allocate the full declared size first.
 pub(crate) fn check_size(path: &Path) -> Result<(), CropError> {
     let Ok(Some((width, height))) = super::image_size::file_size(path) else {
         return Err(CropError::Unreadable);
@@ -36,7 +32,6 @@ pub(crate) fn load_oriented(path: &Path) -> Result<Pixbuf, CropError> {
     decode_oriented(path)
 }
 
-/// [`load_oriented`] for a caller that ran [`check_size`] itself.
 pub(crate) fn decode_oriented(path: &Path) -> Result<Pixbuf, CropError> {
     let pixbuf = Pixbuf::from_file(path).map_err(|_| CropError::Unreadable)?;
     Ok(pixbuf.apply_embedded_orientation().unwrap_or(pixbuf))
@@ -46,7 +41,6 @@ fn is_jpeg(mime: &str) -> bool {
     matches!(mime, "image/jpeg" | "image/jpg" | "image/pjpeg")
 }
 
-/// Returns the bytes of `rect` and their MIME type.
 pub(crate) fn crop_pixbuf(
     pixbuf: &Pixbuf,
     rect: CropRect,
@@ -79,22 +73,18 @@ pub(crate) fn crop_pixbuf(
 
 const MAX_STEM_BYTES: usize = 200;
 
-/// `name` with the extension of `mime` (`cat.webp` becomes `cat.png`). The rest stays.
-/// A sticker takes its name from it and the user sees it.
+/// A sticker takes its name from the file name and the user sees it.
 pub(crate) fn cropped_name(name: &str, mime: &str) -> String {
     let stem = Path::new(name)
         .file_stem()
         .and_then(|stem| stem.to_str())
         .filter(|stem| !stem.is_empty())
         .unwrap_or("picture");
-    // A stem near the 255-byte limit of a file name has no room for the extension.
     let stem = super::chars::byte_prefix(stem, MAX_STEM_BYTES);
     let extension = if mime == "image/jpeg" { "jpg" } else { "png" };
     format!("{stem}.{extension}")
 }
 
-/// Crops the image at `path` to `rect`, writes a private file, and returns its path and
-/// MIME type.
 pub(crate) fn crop_file(
     path: &Path,
     mime: &str,
@@ -112,7 +102,6 @@ pub(crate) fn crop_file(
     Ok((out, out_mime))
 }
 
-/// Deletes a crop and its folder, for a crop finished after its dialog closed.
 pub(crate) fn discard(path: &Path) {
     if let Some(folder) = path.parent() {
         crate::logging::warn_err(
@@ -122,8 +111,7 @@ pub(crate) fn discard(path: &Path) {
     }
 }
 
-// Deletes crops older than [`KEEP_FOR`]. A send reads its file within that time. A failure
-// only leaves the old file.
+// A send reads its crop file within [`KEEP_FOR`].
 fn sweep(folder: &Path) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;

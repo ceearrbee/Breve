@@ -1,5 +1,5 @@
-//! Reads the state of an unjoined room with one request per event type, a few at a time. Every room
-//! has `m.room.create`, and its answer decides readability. Any other missing event is just absent.
+//! Every room has `m.room.create`, so its answer decides readability. Any other missing event is
+//! just absent.
 
 use futures_util::StreamExt;
 use matrix_sdk::ruma::api::client::state::get_state_event_for_key::v3::{
@@ -31,20 +31,16 @@ const TYPES: [&str; 10] = [
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PreviewState {
     pub creator: Option<String>,
-    /// Other creators of a room version 12 (MSC4289).
     pub additional_creators: Vec<String>,
     pub room_version: Option<String>,
     pub power_users: Vec<(String, i64)>,
     pub replacement: Option<String>,
     pub alias: Option<String>,
     pub alt_aliases: Vec<String>,
-    /// Plain topic and the HTML part of `m.topic` (MSC3765).
     pub topic: Option<String>,
     pub topic_html: Option<String>,
     pub retention: Option<Retention>,
-    /// The room names a policy server (MSC4284).
     pub policy_server: bool,
-    /// `joined`, `invited`, `shared` or `world_readable`; `None` where the room doesn't say.
     pub history: Option<String>,
     pub encrypted: bool,
 }
@@ -107,7 +103,7 @@ async fn event(
     Ok(serde_json::from_str(response.event_or_content.get()).unwrap_or(Value::Null))
 }
 
-// A homeserver that ignores `format` returns the content alone. Both shapes are read.
+// A homeserver may ignore `format` and return content alone.
 fn read_state(events: &[Option<Value>]) -> PreviewState {
     let content = |at: usize| -> Option<&Value> {
         let value = events.get(at)?.as_ref()?;
@@ -156,7 +152,6 @@ fn strings(value: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
-// Levels can be strings before room version 10.
 fn power_users(content: Option<&Value>) -> Vec<(String, i64)> {
     content
         .and_then(|c| c.get("users"))
@@ -172,7 +167,6 @@ fn power_users(content: Option<&Value>) -> Vec<(String, i64)> {
         .collect()
 }
 
-/// Reads `m.topic` as a list, or as an object with `m.text` (Matrix 1.15).
 fn topic_html(content: &Value) -> Option<String> {
     let block = content.get("m.topic")?;
     let list = block.get("m.text").unwrap_or(block).as_array()?;
@@ -357,8 +351,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_readable_state_missing_event_absent() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         mount(&server, "m.room.create", ResponseTemplate::new(200).set_body_json(json!({
             "type": "m.room.create", "sender": "@maker:example.org", "state_key": "", "content": {"room_version": "11"}
         }))).await;
@@ -390,8 +383,7 @@ mod sdk_tests {
                 Preview::Unavailable,
             ),
         ] {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             Mock::given(method("GET"))
                 .and(path_regex(r"/state/"))
                 .respond_with(template)
@@ -406,8 +398,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_rate_limit_is_retried_once() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/state/m\.room\.create/?$"))
             .respond_with(
@@ -437,8 +428,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_non_json_body_reads_absent() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/state/"))
             .respond_with(ResponseTemplate::new(200).set_body_string("{cut"))

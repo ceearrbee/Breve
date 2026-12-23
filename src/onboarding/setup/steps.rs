@@ -1,32 +1,28 @@
-//! Decides which steps of the welcome setup show, what mark each gets and where a run resumes.
-//! It uses only `std`. The dialog passes the facts in and writes the settings.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Step {
     Welcome,
     Words,
+    Encryption,
+    Conversation,
     Layout,
     Appearance,
-    /// Only while this device is not verified.
-    Encryption,
     Tour,
     Features,
-    Conversation,
 }
 
 pub(crate) const ALL: [Step; 8] = [
     Step::Welcome,
     Step::Words,
+    Step::Encryption,
+    Step::Conversation,
     Step::Layout,
     Step::Appearance,
-    Step::Encryption,
     Step::Tour,
     Step::Features,
-    Step::Conversation,
 ];
 
 impl Step {
-    /// The value of `onboarding-setup-step`. It is stored and a name never changes.
+    /// The value of `onboarding-setup-step`. It is stored, so a name never changes.
     pub(crate) const fn key(self) -> &'static str {
         match self {
             Self::Welcome => "welcome",
@@ -44,7 +40,6 @@ impl Step {
         ALL.into_iter().find(|step| step.key() == key)
     }
 
-    /// Skip is offered here only, and every other step goes on with Next.
     pub(crate) const fn skippable(self) -> bool {
         matches!(self, Self::Encryption)
     }
@@ -52,23 +47,24 @@ impl Step {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Facts {
-    pub(crate) verified: bool,
+    pub(crate) encryption_done: bool,
 }
 
 pub(crate) fn shown(facts: Facts) -> Vec<Step> {
     ALL.into_iter()
         .filter(|step| match step {
-            Step::Encryption => !facts.verified,
+            Step::Encryption => !facts.encryption_done,
             _ => true,
         })
         .collect()
 }
 
-/// Where the setup opens at start, or `None`. A stored step resumes a run that restarted for a
-/// new wording set. Only Layout is a resume point, and any other value is stale.
+/// Only Encryption is a resume point after a restart for new words, and other stored values are
+/// stale.
 pub(crate) fn opening(setup_seen: bool, earlier_user: bool, stored: &str) -> Option<Step> {
     match Step::from_key(stored) {
-        Some(Step::Layout) => Some(Step::Layout),
+        // Before 0.3.0 the restart stored Layout, with Encryption after it.
+        Some(Step::Encryption | Step::Layout) => Some(Step::Encryption),
         _ if setup_seen || earlier_user => None,
         _ => Some(Step::Welcome),
     }
@@ -91,7 +87,6 @@ pub(crate) struct Run {
 }
 
 impl Run {
-    /// A run over the steps of `facts`, opened at `at`. The steps before it count as done.
     pub(crate) fn new(facts: Facts, at: Step) -> Self {
         let steps = shown(facts);
         let current = steps.iter().position(|step| *step >= at).unwrap_or(0);
@@ -131,14 +126,12 @@ impl Run {
         }
     }
 
-    /// Handles Next on the current step and returns false on the last one.
     pub(crate) fn next(&mut self) -> bool {
         let step = self.current();
         self.mark_done(step);
         self.advance()
     }
 
-    /// Skips a skippable step and keeps an amber mark.
     pub(crate) fn skip(&mut self) -> bool {
         let step = self.current();
         if !step.skippable() {
@@ -159,9 +152,6 @@ impl Run {
         true
     }
 
-    /// Back keeps every choice: each step writes its setting when made. It skips the steps
-    /// that `passed` says no longer apply, such as Encryption once the device is verified. Returns
-    /// false, without moving, when no earlier step remains.
     pub(crate) fn back_past(&mut self, passed: impl Fn(Step) -> bool) -> bool {
         match self.steps[..self.current]
             .iter()
@@ -197,7 +187,7 @@ impl Run {
         }
     }
 
-    /// (steps marked done, steps shown), for the count under the step list.
+    /// Returns (steps marked done, steps shown).
     pub(crate) fn done_count(&self) -> (usize, usize) {
         let done = self
             .steps
@@ -207,7 +197,6 @@ impl Run {
         (done, self.steps.len())
     }
 
-    /// "Step N of M" in the header bar, counted from 1.
     pub(crate) fn position(&self) -> (usize, usize) {
         (self.current + 1, self.steps.len())
     }
@@ -234,7 +223,6 @@ pub(crate) const fn next_action_label(
     }
 }
 
-/// Next on Words restarts Breve if the chosen set differs from this run's. Outside English, never.
 pub(crate) fn words_restart(available: bool, active: &str, chosen: &str) -> bool {
     available && chosen != active
 }
@@ -243,16 +231,20 @@ pub(crate) fn words_restart(available: bool, active: &str, chosen: &str) -> bool
 mod tests {
     use super::*;
 
-    const NEW: Facts = Facts { verified: false };
-    const PLAIN: Facts = Facts { verified: true };
+    const NEW: Facts = Facts {
+        encryption_done: false,
+    };
+    const PLAIN: Facts = Facts {
+        encryption_done: true,
+    };
 
     #[test]
-    fn unverified_device_shows_every_step() {
+    fn unfinished_encryption_shows_every_step() {
         assert_eq!(shown(NEW), ALL.to_vec());
     }
 
     #[test]
-    fn verified_hides_encryption_step() {
+    fn finished_encryption_hides_step() {
         let steps = shown(PLAIN);
         assert_eq!(steps.len(), 7);
         assert!(!steps.contains(&Step::Encryption));
@@ -265,7 +257,7 @@ mod tests {
         let mut run = Run::new(NEW, Step::Encryption);
         assert!(run.skip());
         assert_eq!(run.mark(Step::Encryption), Mark::Skipped);
-        assert_eq!(run.current(), Step::Tour);
+        assert_eq!(run.current(), Step::Conversation);
     }
 
     #[test]
@@ -292,7 +284,7 @@ mod tests {
         run.back_past(|_| false);
         assert_eq!(run.current(), Step::Words);
         assert_eq!(run.mark(Step::Welcome), Mark::Done);
-        assert_eq!(run.mark(Step::Layout), Mark::Waiting);
+        assert_eq!(run.mark(Step::Conversation), Mark::Waiting);
         assert!(run.go_to(Step::Layout));
         assert!(run.go_to(Step::Tour));
         assert!(run.go_to(Step::Conversation));
@@ -303,7 +295,7 @@ mod tests {
     fn jump_ahead_marks_nothing_done() {
         let mut run = Run::new(NEW, Step::Welcome);
         assert_eq!(run.step_number(Step::Welcome), Some(1));
-        assert_eq!(run.step_number(Step::Conversation), Some(8));
+        assert_eq!(run.step_number(Step::Features), Some(8));
         assert_eq!(run.done_count(), (0, 8));
 
         run.next();
@@ -324,25 +316,25 @@ mod tests {
         let mut run = Run::new(PLAIN, Step::Welcome);
         assert!(!run.back_past(|_| false));
         assert!(run.go_to(Step::Welcome));
-        let mut last = Run::new(PLAIN, Step::Conversation);
+        let mut last = Run::new(PLAIN, Step::Features);
         assert!(last.is_last());
         assert!(!last.next());
     }
 
     #[test]
     fn resumed_run_counts_done_steps() {
-        let run = Run::new(PLAIN, Step::Layout);
+        let run = Run::new(NEW, Step::Encryption);
         assert_eq!(run.mark(Step::Welcome), Mark::Done);
         assert_eq!(run.mark(Step::Words), Mark::Done);
-        assert_eq!(run.mark(Step::Layout), Mark::Current);
-        assert_eq!(run.done_count(), (2, 7));
-        assert_eq!(run.position(), (3, 7));
+        assert_eq!(run.mark(Step::Encryption), Mark::Current);
+        assert_eq!(run.done_count(), (2, 8));
+        assert_eq!(run.position(), (3, 8));
     }
 
     #[test]
     fn hidden_opening_step_opens_next() {
         let run = Run::new(PLAIN, Step::Encryption);
-        assert_eq!(run.current(), Step::Tour);
+        assert_eq!(run.current(), Step::Conversation);
     }
 
     #[test]
@@ -357,9 +349,33 @@ mod tests {
     }
 
     #[test]
-    fn new_words_restart_resumes_layout() {
-        assert_eq!(opening(false, false, "layout"), Some(Step::Layout));
-        assert_eq!(opening(true, true, "layout"), Some(Step::Layout));
+    fn new_words_restart_resumes_encryption() {
+        assert_eq!(opening(false, false, "encryption"), Some(Step::Encryption));
+        assert_eq!(opening(true, true, "encryption"), Some(Step::Encryption));
+    }
+
+    // Before 0.3.0 the restart stored "layout", with Encryption and the conversation still ahead.
+    #[test]
+    fn old_restart_key_skips_nothing() {
+        assert_eq!(opening(false, false, "layout"), Some(Step::Encryption));
+    }
+
+    #[test]
+    fn people_come_before_looks() {
+        assert_eq!(
+            ALL,
+            [
+                Step::Welcome,
+                Step::Words,
+                Step::Encryption,
+                Step::Conversation,
+                Step::Layout,
+                Step::Appearance,
+                Step::Tour,
+                Step::Features,
+            ]
+        );
+        assert!(ALL.is_sorted(), "enum order matches");
     }
 
     #[test]
@@ -377,12 +393,12 @@ mod tests {
             [
                 "welcome",
                 "words",
+                "encryption",
+                "conversation",
                 "layout",
                 "appearance",
-                "encryption",
                 "tour",
-                "features",
-                "conversation"
+                "features"
             ]
         );
         assert!(ALL
@@ -392,9 +408,9 @@ mod tests {
 
     #[test]
     fn back_passes_inapplicable_step() {
-        let mut run = Run::new(NEW, Step::Tour);
+        let mut run = Run::new(NEW, Step::Conversation);
         assert!(run.back_past(|step| step == Step::Encryption));
-        assert_eq!(run.current(), Step::Appearance);
+        assert_eq!(run.current(), Step::Words);
     }
 
     #[test]
@@ -434,7 +450,7 @@ mod tests {
             NextLabel::Next
         );
         assert_eq!(
-            next_action_label(Step::Conversation, true, false),
+            next_action_label(Step::Features, true, false),
             NextLabel::Done
         );
     }

@@ -1,15 +1,12 @@
-//! Verification dialog for an incoming or user-started request. Shows a QR code to scan, or emoji
-//! to compare. The actor in `crate::matrix::verification` drives it over channels.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use crate::matrix::{
     VerificationControl, VerificationControlSender, VerificationUpdate, VerificationUpdateReceiver,
 };
 
-/// Names the requester by display name and always adds the user ID. Anyone can set their name to
-/// "this device".
+/// Always show the user ID, as anyone can set their name to "this device".
 pub(crate) fn requester_label(name: Option<&str>, user_id: &str) -> String {
     match name
         .map(str::trim)
@@ -20,24 +17,21 @@ pub(crate) fn requester_label(name: Option<&str>, user_id: &str) -> String {
     }
 }
 
-// Description for a request from another device of the same account. That session picks the
-// device ID, which goes into the markup escaped.
+// The other session picks its device ID, so escape it for markup.
 fn device_description(description: &str, other_device: &str) -> String {
     format!("{description} ({})", glib::markup_escape_text(other_device))
 }
 
-/// Returns `(title, description)` for the request page. `requester` is `None` for a device of this
-/// account, otherwise the other user's name. The description is markup, the title plain text.
+/// The returned description is markup, the title plain text.
 pub(crate) fn request_copy(requester: Option<&str>) -> (String, String) {
     match requester {
         None => (
-            gettextrs::gettext("Verify this device"),
-            gettextrs::gettext("Another device of your account asked to verify this one."),
+            gettext("Verify this device"),
+            gettext("Another device of your account asked to verify this one."),
         ),
         Some(name) => (
-            gettextrs::gettext("Verify {name}").replace("{name}", name),
-            // The description and the notification body are markup.
-            gettextrs::gettext(
+            gettext("Verify {name}").replace("{name}", name),
+            gettext(
                 "{name} asked to verify you. Compare the emoji with them to make sure you're each talking to the right person.",
             )
             .replace("{name}", &glib::markup_escape_text(name)),
@@ -47,71 +41,61 @@ pub(crate) fn request_copy(requester: Option<&str>) -> (String, String) {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Wait {
-    /// The request is out and the other side has not taken part yet.
     Answer,
-    /// The user confirmed the emoji or the scan. The other side confirms next.
     Confirm,
 }
 
-/// Returns `(title, description)` for the waiting page. `person` is true for another user, false
-/// for a device of this account.
 pub(crate) fn waiting_copy(person: bool, step: Wait) -> (String, String) {
     match (person, step) {
         (false, Wait::Answer) => (
-            gettextrs::gettext("Waiting for the other device…"),
-            gettextrs::gettext(
+            gettext("Waiting for the other device…"),
+            gettext(
                 "Open Breve or another Matrix app on your other device, then follow its steps.",
             ),
         ),
         (false, Wait::Confirm) => (
-            gettextrs::gettext("Waiting for the other device to confirm…"),
-            gettextrs::gettext("Your other device asks the same question. Confirm there too."),
+            gettext("Waiting for the other device to confirm…"),
+            gettext("Your other device asks the same question. Confirm there too."),
         ),
         (true, Wait::Answer) => (
-            gettextrs::gettext("Waiting for the other person…"),
-            gettextrs::gettext(
-                "They need to accept the request in their Matrix app, then follow its steps.",
-            ),
+            gettext("Waiting for the other person…"),
+            gettext("They need to accept the request in their Matrix app, then follow its steps."),
         ),
         (true, Wait::Confirm) => (
-            gettextrs::gettext("Waiting for the other person to confirm…"),
-            gettextrs::gettext("They need to confirm that the emoji match on their side."),
+            gettext("Waiting for the other person to confirm…"),
+            gettext("They need to confirm that the emoji match on their side."),
         ),
     }
 }
 
-/// `own` is true for a device of this account, false for another user.
 pub(crate) fn done_copy(own: bool) -> (String, String) {
     if own {
         (
-            gettextrs::gettext("Device verified"),
-            gettextrs::gettext("Your other devices now trust this one."),
+            gettext("Device verified"),
+            gettext("Your other devices now trust this one."),
         )
     } else {
         (
-            gettextrs::gettext("Person verified"),
-            gettextrs::gettext("You now trust this person's identity."),
+            gettext("Person verified"),
+            gettext("You now trust this person's identity."),
         )
     }
 }
 
-/// The request is sent in a DM. If none exists, the SDK creates one and invites the user.
+/// If no DM exists, the SDK creates one and invites the user.
 pub(crate) fn start_words(has_direct_message: bool) -> (String, String) {
     let body = if has_direct_message {
-        gettextrs::gettext(
-            "Sends the verification request in your direct message with this person.",
-        )
+        gettext("Sends the verification request in your direct message with this person.")
     } else {
-        gettextrs::gettext(
+        gettext(
             "Creates a direct message with this person, invites them, and sends the verification request there.",
         )
     };
-    (gettextrs::gettext("Verify This Person?"), body)
+    (gettext("Verify This Person?"), body)
 }
 
-/// Parents the dialog on the window holding `asker` when it opens. A tab can move to
-/// another window while the confirmation and the request are pending. `earlier`, the window of the
-/// confirmation, is used only if `asker` is gone or in no window.
+/// A tab can move windows while the request is pending, so look up the window of `asker` at open
+/// time.
 pub(crate) fn dialog_parent(
     asker: Option<&gtk::Widget>,
     earlier: Option<gtk::Window>,
@@ -128,20 +112,29 @@ pub(crate) fn confirm_user_verification(
     user_id: &matrix_sdk::ruma::UserId,
     start: impl Fn() + 'static,
 ) {
-    // A device on the user's own account gets a request without a direct message.
     if client.user_id() == Some(user_id) {
         start();
         return;
     }
-    let (heading, body) = start_words(client.get_dm_room(user_id).is_some());
+    let known = client.get_dm_room(user_id).is_some();
+    let (heading, body) = start_words(known);
     let dialog = crate::support::widgets::confirm_dialog(
         &heading,
         &body,
-        &gettextrs::gettext("Verify"),
+        &gettext("Verify"),
         adw::ResponseAppearance::Suggested,
         start,
     );
-    dialog.present(Some(parent));
+    if known {
+        dialog.present(Some(parent));
+        return;
+    }
+    let anchor = parent.clone();
+    crate::support::parent_prompt::when_allowed(
+        parent.upcast_ref(),
+        crate::domain::parental::Limit::NewConversations,
+        move || dialog.present(Some(&anchor)),
+    );
 }
 
 fn update_page_name(update: &VerificationUpdate) -> &'static str {
@@ -149,7 +142,6 @@ fn update_page_name(update: &VerificationUpdate) -> &'static str {
         VerificationUpdate::Requested { .. } => "request",
         VerificationUpdate::Asked | VerificationUpdate::Ready => "waiting",
         VerificationUpdate::Qr { .. } => "qr",
-        // Only a note on the code page. If a scan came first, that page stays.
         VerificationUpdate::NoEmoji => "",
         VerificationUpdate::QrScanned => "qr-scanned",
         VerificationUpdate::Sas { .. } => "sas",
@@ -201,9 +193,7 @@ mod imp {
         #[template_child]
         pub close_button: TemplateChild<gtk::Button>,
         pub(crate) control: RefCell<Option<VerificationControlSender>>,
-        /// `None` for a device of this account.
         pub(crate) requester: RefCell<Option<String>>,
-        /// The other side is another user, not a device of this account.
         pub(crate) person: std::cell::Cell<bool>,
     }
 
@@ -236,7 +226,6 @@ mod imp {
             self.accept_button
                 .connect_clicked(weak!(obj, move |_| obj.send(VerificationControl::Accept)));
             self.match_button.connect_clicked(weak!(obj, move |_| {
-                // Show the waiting page first. A flow that already ended then shows that.
                 obj.show_waiting(Wait::Confirm);
                 obj.send(VerificationControl::Confirm);
             }));
@@ -261,7 +250,7 @@ mod imp {
             }
             self.qr_no_button
                 .connect_clicked(weak!(obj, move |_| obj.send(VerificationControl::Mismatch)));
-            // Each close button cancels the flow, and after it ends, cancelling does nothing.
+            // Cancelling an ended flow does nothing.
             for button in [
                 &self.decline_button,
                 &self.cancel_button,
@@ -273,8 +262,8 @@ mod imp {
                     obj.close();
                 }));
             }
-            // Escape and a click outside reach no button, which is why `closed` cancels too. The
-            // actor would wait forever otherwise. A second Cancel is harmless.
+            // Escape and a click outside reach no button, so `closed` cancels too, or the actor
+            // waits forever.
             obj.connect_closed(|obj| obj.send(VerificationControl::Cancel));
             crate::support::dialog::close_on_ctrl_w(&*obj);
         }
@@ -297,14 +286,11 @@ impl Default for VerificationDialog {
 }
 
 impl VerificationDialog {
-    /// Call before [`Self::start`].
     pub(crate) fn set_requester(&self, requester: Option<String>) {
         self.imp().person.set(requester.is_some());
         self.imp().requester.replace(requester);
     }
 
-    /// Call before [`Self::start`] when this side began the verification. `true` for another user,
-    /// `false` for a device of this account.
     pub(crate) fn set_other_user(&self, person: bool) {
         self.imp().person.set(person);
     }
@@ -323,8 +309,8 @@ impl VerificationDialog {
         control: VerificationControlSender,
     ) {
         self.imp().control.replace(Some(control));
-        // Upgrade on each iteration. The actor holds the update sender until a cancel, and a strong
-        // reference across the whole loop would keep a closed dialog alive.
+        // Upgrade on each iteration. The actor holds the sender until a cancel, and a strong
+        // reference across the loop would keep a closed dialog alive.
         let weak_dialog = self.downgrade();
         glib::spawn_future_local(async move {
             while let Some(update) = updates.recv().await {
@@ -368,9 +354,7 @@ impl VerificationDialog {
                 imp.emoji_button.set_visible(false);
                 crate::support::widgets::toast_near(
                     self,
-                    &gettextrs::gettext(
-                        "The other device can't compare emoji. Scan this code with it.",
-                    ),
+                    &gettext("The other device can't compare emoji. Scan this code with it."),
                 );
             }
             VerificationUpdate::Done { own } => {
@@ -383,7 +367,8 @@ impl VerificationDialog {
             }
             VerificationUpdate::Failed { error } => {
                 let words = crate::domain::error_text::reason(error);
-                imp.cancelled_page.set_description(Some(&words));
+                imp.cancelled_page
+                    .set_description(Some(&glib::markup_escape_text(&words)));
             }
             _ => {}
         }
@@ -394,7 +379,6 @@ impl VerificationDialog {
         flow.remove_all();
         for (symbol, description) in emojis {
             let cell = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            // Screen readers read only the caption, not both the glyph and the caption.
             let glyph = gtk::Label::builder()
                 .label(symbol)
                 .accessible_role(gtk::AccessibleRole::Presentation)
@@ -417,10 +401,9 @@ impl VerificationDialog {
             .borrow()
             .as_ref()
             .is_some_and(|sender| sender.send(control).is_ok());
-        // The flow already ended, so say so here. A button that does nothing looks like a hang.
         if !sent && !cancel {
             self.apply(&VerificationUpdate::Cancelled {
-                reason: gettextrs::gettext("The verification ended. Start it again."),
+                reason: gettext("The verification ended. Start it again."),
             });
         }
     }

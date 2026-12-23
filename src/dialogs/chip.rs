@@ -1,8 +1,6 @@
-//! Selection chip shared by Invite People and Forward Message.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
-/// `tooltip` is the hover text, such as a user ID.
 pub(crate) fn chip(label: &str, tooltip: &str) -> (gtk::Box, gtk::Button) {
     let text = gtk::Label::builder()
         .label(label)
@@ -15,10 +13,10 @@ pub(crate) fn chip(label: &str, tooltip: &str) -> (gtk::Box, gtk::Button) {
         .icon_name("window-close-symbolic")
         .valign(gtk::Align::Center)
         .css_classes(["flat", "circular"])
-        .tooltip_text(gettextrs::gettext("Remove"))
+        .tooltip_text(gettext("Remove"))
         .build();
     remove.update_property(&[gtk::accessible::Property::Label(
-        &gettextrs::gettext("Remove {name}").replace("{name}", label),
+        &gettext("Remove {name}").replace("{name}", label),
     )]);
     let chip = gtk::Box::builder().spacing(2).css_classes(["card"]).build();
     chip.append(&text);

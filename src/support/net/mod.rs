@@ -1,6 +1,3 @@
-//! Requests to services other than the homeserver, such as the GIF service and search
-//! providers. Each request has time, redirect and size limits and goes out over `https` only.
-
 mod proxy;
 mod public;
 
@@ -14,17 +11,12 @@ const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 const MAX_REDIRECTS: usize = 5;
 
-/// Maximum bytes read from a page of results.
 pub(crate) const TEXT_BUDGET: usize = 8 * 1024 * 1024;
 
 pub(crate) const IMAGE_BUDGET: usize = 32 * 1024 * 1024;
-/// Largest video, in bytes, that a link plays in the conversation.
 pub(crate) const VIDEO_BUDGET: usize = 100 * 1024 * 1024;
-// A video takes longer than a page. This limit covers the whole request, body included.
 const VIDEO_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(5);
 
-/// Shared client for these services, made on first use. Its limits keep a host that never
-/// answers from holding a request open for the whole session.
 pub(crate) fn client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
 
@@ -34,9 +26,8 @@ pub(crate) fn client() -> Result<&'static reqwest::Client, String> {
         .ok_or_else(|| "could not make the request".to_owned())
 }
 
-/// Client for requests that carry a credential in the body or a header, such as to an
-/// integration manager. It follows no redirect: a 307 or 308 sends the same body to
-/// the next host.
+/// For requests that carry a credential: it follows no redirect, as a 307 or 308 sends the
+/// same body to the next host.
 pub(crate) fn client_without_redirects() -> Result<&'static reqwest::Client, String> {
     static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
 
@@ -46,13 +37,7 @@ pub(crate) fn client_without_redirects() -> Result<&'static reqwest::Client, Str
         .ok_or_else(|| "could not make the request".to_owned())
 }
 
-/// No-redirect client for a host that a third party chose, such as an integration manager away
-/// from the homeserver. It reaches no device on the local network, like the link image fetch.
-pub(crate) async fn public_client_without_redirects(
-    url: &str,
-) -> Result<&'static reqwest::Client, String> {
-    public::client_for(url).await
-}
+pub(crate) use public::client_for as public_client_without_redirects;
 
 fn service_client(redirects: reqwest::redirect::Policy) -> Option<reqwest::Client> {
     builder()
@@ -67,13 +52,12 @@ fn service_client(redirects: reqwest::redirect::Policy) -> Option<reqwest::Clien
         .ok()
 }
 
-/// Every client of the app starts here, with the proxy of this run.
 pub(crate) fn builder() -> Result<reqwest::ClientBuilder, String> {
     proxy::apply(reqwest::Client::builder(), proxy::choice()).map_err(|fault| fault.to_string())
 }
 
-/// Client for the SDK. `Ok(None)` keeps the SDK's own client, which only the system proxy
-/// choice allows. That client knows the environment only.
+/// `Ok(None)` keeps the SDK's own client, which knows the environment proxy only, so only the
+/// system proxy choice allows it.
 pub(crate) fn sdk_http_client() -> Result<Option<reqwest::Client>, String> {
     sdk_http_client_under(homeserver_client(), proxy::choice())
 }
@@ -92,13 +76,11 @@ fn sdk_http_client_under(
     }
 }
 
-/// Client for `ClientBuilder::http_client`. A connect has its own limit, and the whole
-/// request has the limit of the SDK's client. An SDK request can replace that limit with its
-/// own, as a sync does, but the OAuth requests keep it.
+/// An SDK request can replace the whole-request limit with its own, as a sync does, but the OAuth
+/// requests keep it.
 pub(crate) fn homeserver_client() -> Result<reqwest::Client, String> {
     let builder = builder()?
         .user_agent(user_agent())
-        // BCP 195 sets the TLS 1.2 minimum, and the SDK client uses it too.
         .min_tls_version(reqwest::tls::Version::TLS_1_2)
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT);
@@ -107,7 +89,7 @@ pub(crate) fn homeserver_client() -> Result<reqwest::Client, String> {
     builder.build().map_err(|error| describe(&error))
 }
 
-// User agent; Wikipedia refuses a request without one.
+// Wikipedia refuses a request without a user agent.
 fn user_agent() -> String {
     format!(
         "Breve/{} (+{})",
@@ -116,7 +98,6 @@ fn user_agent() -> String {
     )
 }
 
-/// Refuses a non-`https` URL. Anybody on the path can read or change plain `http`.
 pub(crate) fn secure(url: &str) -> Result<(), String> {
     if url.starts_with("https://") {
         Ok(())
@@ -125,9 +106,8 @@ pub(crate) fn secure(url: &str) -> Result<(), String> {
     }
 }
 
-/// GET `url` over `https`; `shape` adds a query, a header or a timeout. A non-success status
-/// is an error. Errors go through [`describe`]: the `Display` of a reqwest error holds
-/// the URL with its key and query.
+/// Errors must go through [`describe`]: the `Display` of a reqwest error holds the URL with its key
+/// and query.
 pub(crate) async fn get(
     url: &str,
     shape: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
@@ -140,7 +120,6 @@ pub(crate) async fn get(
         .map_err(|error| describe(&error))
 }
 
-/// [`get`], with the body as text, up to [`TEXT_BUDGET`] bytes.
 pub(crate) async fn get_text(
     url: &str,
     shape: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
@@ -149,8 +128,6 @@ pub(crate) async fn get_text(
     Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
-/// The status of a GET to `url`, or `None` for no answer. A key check reads only
-/// the status.
 pub(crate) async fn status_of(
     url: &str,
     shape: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
@@ -160,8 +137,7 @@ pub(crate) async fn status_of(
     Some(response.status().as_u16())
 }
 
-/// Downloads the image at `url` over `https`, up to [`IMAGE_BUDGET`] bytes. Another user or a
-/// third party chose the URL. A host on a private network is refused.
+/// Another user or a third party chose the URL, so a host on a private network is refused.
 pub(crate) async fn fetch_image(url: &str) -> Result<Vec<u8>, String> {
     read_capped(
         public::get(url, std::convert::identity).await?,
@@ -182,9 +158,8 @@ pub(crate) async fn fetch_video(url: &str) -> Result<Vec<u8>, String> {
     read_capped(response, VIDEO_BUDGET).await
 }
 
-// Whether a `Content-Type` can hold a video. Plain bytes pass: many hosts serve video
-// that way, and the URL already ends in a video extension. A host that names no type fails:
-// the decoders don't read what nobody named.
+// Plain bytes pass as many hosts serve video that way. A missing type fails, so the decoders
+// don't read what nobody named.
 fn is_video_type(kind: Option<&str>) -> bool {
     let Some(kind) = kind else {
         return false;
@@ -196,12 +171,10 @@ fn is_video_type(kind: Option<&str>) -> bool {
             .is_some_and(|head| head.eq_ignore_ascii_case("video/"))
 }
 
-/// Reads the body of `response`, stopping at `budget` bytes so an endless body can't fill memory.
 pub(crate) async fn read_capped(
     mut response: reqwest::Response,
     budget: usize,
 ) -> Result<Vec<u8>, String> {
-    // A length header over the budget stops the download before it starts.
     if response
         .content_length()
         .is_some_and(|len| len > budget as u64)
@@ -218,8 +191,7 @@ pub(crate) async fn read_capped(
     Ok(body)
 }
 
-/// Describes a failed request with no URL, query text or key. The `Display` of a
-/// `reqwest` error holds the URL. The text goes to the log only.
+/// No URL, query text or key: a `reqwest` error's `Display` holds the URL.
 pub(crate) fn describe(error: &reqwest::Error) -> String {
     if error.is_timeout() {
         "the service did not answer in time".to_owned()
@@ -238,8 +210,8 @@ pub(crate) fn describe(error: &reqwest::Error) -> String {
     }
 }
 
-/// [`describe`] for an SDK request. A server answer keeps its code and words, which can name
-/// a room or user (the log writer cuts those). A transport failure drops the request URL.
+/// A server answer can name a room or user (the log writer cuts those). A transport failure drops
+/// the request URL.
 pub(crate) fn describe_http(error: &matrix_sdk::HttpError) -> String {
     match error {
         matrix_sdk::HttpError::Reqwest(error) => describe(error),
@@ -247,7 +219,6 @@ pub(crate) fn describe_http(error: &matrix_sdk::HttpError) -> String {
     }
 }
 
-/// [`describe_http`] for an SDK error.
 pub(crate) fn describe_sdk(error: &matrix_sdk::Error) -> String {
     match error {
         matrix_sdk::Error::Http(error) => describe_http(error),
@@ -255,7 +226,6 @@ pub(crate) fn describe_sdk(error: &matrix_sdk::Error) -> String {
     }
 }
 
-// The status code is the useful half of the answer, and it names nothing private.
 fn refused(status: reqwest::StatusCode) -> String {
     format!("the service refused the request ({status})")
 }

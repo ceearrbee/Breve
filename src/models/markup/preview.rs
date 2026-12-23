@@ -1,4 +1,3 @@
-/// One line of Pango markup. Empty if the body renders to nothing.
 pub(crate) fn preview_markup(html: &str) -> String {
     super::one_line(&super::mention_avatars::without_links(
         &super::html_to_pango_with(

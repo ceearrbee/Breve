@@ -1,6 +1,5 @@
-//! Stable MSC3381 polls, read from JSON. matrix-sdk-ui 0.19.1 aggregates only unstable events.
-//! An unstable vote or end on a stable start makes no row (`tests/poll.rs`). Relations are
-//! fetched once per open (`matrix::timeline::poll_relations`); [`fetched`] reads either form.
+//! Stable MSC3381 polls, read from JSON, as matrix-sdk-ui 0.19.1 aggregates only unstable
+//! events.
 
 use matrix_sdk::ruma::events::poll::start::PollKind;
 use matrix_sdk::ruma::events::{
@@ -17,7 +16,6 @@ type Vote<'a> = (&'a str, u64, &'a [String]);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum RelationKind {
-    /// Answer IDs of one vote. An empty list withdraws it.
     Response(Vec<String>),
     End,
 }
@@ -29,8 +27,7 @@ pub(crate) struct PollRelation {
     pub ts_ms: u64,
     pub kind: RelationKind,
     pub encrypted: bool,
-    /// The sender can redact others' events. Their end counts too. Only a fetched relation
-    /// knows the power levels, so a row always has `false`.
+    /// Only a fetched relation knows the power levels, so a row always has `false`.
     pub may_end: bool,
 }
 
@@ -40,7 +37,6 @@ pub(crate) enum StableEvent {
     Relation(PollRelation),
 }
 
-/// `None` for any other event, and for events the SDK already reads.
 pub(super) fn of_event(event: &EventTimelineItem) -> Option<StableEvent> {
     let TimelineItemContent::MsgLike(msglike) = event.content() else {
         return None;
@@ -66,8 +62,6 @@ pub(super) fn of_event(event: &EventTimelineItem) -> Option<StableEvent> {
     })
 }
 
-/// Reads a stable poll event from its JSON. [`of_event`] sets whether the event arrived
-/// encrypted.
 pub(crate) fn parse(raw: &Raw<AnySyncTimelineEvent>) -> Option<StableEvent> {
     let AnySyncTimelineEvent::MessageLike(event) = raw.deserialize().ok()? else {
         return None;
@@ -78,7 +72,7 @@ pub(crate) fn parse(raw: &Raw<AnySyncTimelineEvent>) -> Option<StableEvent> {
         AnySyncMessageLikeEvent::PollStart(SyncMessageLikeEvent::Original(ev)) => {
             let poll = ev.content.poll;
             let mut answers: Vec<PollAnswer> = Vec::new();
-            // Without this check, a repeated ID would count one vote twice. The first one stays.
+            // Without this check, a repeated ID would count one vote twice.
             for answer in poll.answers.iter() {
                 if answers.iter().all(|seen| seen.id != answer.id) {
                     answers.push(PollAnswer {
@@ -160,7 +154,6 @@ fn relation(
     })
 }
 
-/// A stable or unstable vote or end on `poll_id`, from homeserver relations. `None` otherwise.
 pub(crate) fn fetched(
     raw: &Raw<AnySyncTimelineEvent>,
     poll_id: &str,
@@ -177,15 +170,8 @@ pub(crate) fn fetched(
     }
 }
 
-/// Applies the stable votes and ends in `relations`, in timeline order, to `poll`,
-/// following the spec:
-/// - Only an end from the creator, or from a sender who can redact others' events,
-///   counts. The first one wins.
-/// - A vote counts from the start to the end, and the latest vote of each sender wins.
-/// - A sender's stable vote replaces the vote that the SDK counted.
-/// - An unknown answer is dropped, a list is cut at `max_selections`, and an empty
-///   list withdraws the vote.
-/// - In an encrypted poll, a vote or end that isn't encrypted is refused.
+/// Follows the spec: only an end from the creator or a redacter counts, the first wins, and an
+/// encrypted poll refuses unencrypted votes and ends.
 pub(crate) fn tally(mut poll: PollData, relations: &[PollRelation]) -> PollData {
     let relations: Vec<&PollRelation> = relations
         .iter()
@@ -199,7 +185,6 @@ pub(crate) fn tally(mut poll: PollData, relations: &[PollRelation]) -> PollData 
     poll
 }
 
-// The earliest end from the creator or a moderator that comes after the start.
 fn end_of(poll: &PollData, relations: &[&PollRelation]) -> Option<u64> {
     relations
         .iter()
@@ -273,8 +258,6 @@ fn choose<'a>(answers: &'a [String], known: &[PollAnswer], limit: usize) -> Vec<
     chosen
 }
 
-/// A single-choice poll replaces the choice. A multiple-choice poll toggles the answer, up to
-/// `max_selections`.
 pub(crate) fn next_selection(
     current: &[String],
     clicked: &str,

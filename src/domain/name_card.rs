@@ -1,4 +1,4 @@
-//! Name card of a sender: its text lines and buttons.
+use gettextrs::gettext;
 
 use crate::domain::profile_header::{pill_name, profile_header, Membership, Profile};
 use crate::matrix::{MemberProfile, ProfileField};
@@ -10,7 +10,6 @@ pub(crate) struct Buttons {
     pub profile: bool,
 }
 
-/// Message needs another user; Mention needs a joined room to write in.
 pub(crate) fn buttons(own: bool, joined: bool) -> Buttons {
     Buttons {
         message: !own,
@@ -19,7 +18,6 @@ pub(crate) fn buttons(own: bool, joined: bool) -> Buttons {
     }
 }
 
-/// The user ID shows beside these lines, unchanged.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Lines {
     pub name: String,
@@ -28,7 +26,6 @@ pub(crate) struct Lines {
     pub time: Option<String>,
 }
 
-/// The name comes from the room profile for a member, else from the account profile.
 pub(crate) fn card_lines(
     member: Option<&MemberProfile>,
     account: &Profile,
@@ -55,7 +52,7 @@ pub(crate) fn card_lines(
         .iter()
         .find(|field| field.key == "m.tz")
         .and_then(|field| crate::support::time::time_in_zone(&field.value))
-        .map(|time| gettextrs::gettext("Local time {time}").replace("{time}", &time));
+        .map(|time| gettext("Local time {time}").replace("{time}", &time));
     Lines {
         name,
         role,

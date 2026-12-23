@@ -1,8 +1,5 @@
-//! Plain-text paths into Pango markup, which render quotes as `>` lines and bare URLs as links.
-//! Nothing here parses HTML (see [`super::render`]). Escaping is all the safety needed.
+//! Nothing here parses HTML, so escaping is all the safety needed.
 
-/// `split_quotes` for a message with no `formatted_body`. Returns the rest, the `>` lines without
-/// markers (runs joined by a blank line), and whether the quote came first. A mid-line `>` is text.
 #[expect(clippy::expect_used, reason = "build invariant")]
 pub(crate) fn strip_plain_quotes(body: &str) -> (String, String, bool) {
     let mut rest = String::new();
@@ -34,13 +31,11 @@ pub(crate) fn strip_plain_quotes(body: &str) -> (String, String, bool) {
     (rest.trim().to_owned(), quote, leads)
 }
 
-/// `None` when the text holds no link. The caller shows it as plain text.
 pub(crate) fn linkify_plain(text: &str) -> Option<String> {
     let mut out = String::new();
     super::links::linkify_into(&mut out, text).then_some(out)
 }
 
-/// Links the URLs or just escapes. The result is valid Pango markup. Empty in, empty out.
 pub(crate) fn linkify_or_escape(text: &str) -> String {
     if text.is_empty() {
         return String::new();
@@ -48,7 +43,6 @@ pub(crate) fn linkify_or_escape(text: &str) -> String {
     linkify_plain(text).unwrap_or_else(|| glib::markup_escape_text(text).into())
 }
 
-/// Appends `text` escaped for Pango. A sentinel mark in `text` becomes U+FFFD.
 pub(super) fn push_escaped(out: &mut String, text: &str) {
     if text.contains(super::mention_avatars::SENTINEL) {
         let text = text.replace(super::mention_avatars::SENTINEL, "\u{FFFD}");
@@ -58,7 +52,6 @@ pub(super) fn push_escaped(out: &mut String, text: &str) {
     }
 }
 
-/// `m.emote` (`/me`) line as italic "* name action". `body` is already markup.
 pub(crate) fn emote_line(sender: &str, body: &str) -> String {
     let mut line = String::from("<i>");
     push_escaped(&mut line, &crate::domain::action::action_lead(sender));

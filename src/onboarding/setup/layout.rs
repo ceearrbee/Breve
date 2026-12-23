@@ -1,19 +1,17 @@
-//! The Layout step of Welcome Setup: side-by-side comparison cards for Home and Classic.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::ui::{clamp, column, heading, on_style_change};
 use super::OnboardingSetup;
 use crate::onboarding::layouts::{self, LAYOUTS};
 use crate::support::widgets::SetClass;
 
-// The two layouts the setup offers: Home and Classic. Settings, Layout has all four.
 const OFFERED: [usize; 2] = [layouts::DEFAULT, 0];
 
 fn layout_description(index: usize) -> String {
     if index == 0 {
-        gettextrs::gettext("A buddy list window plus a separate window for each conversation.")
+        gettext("A buddy list window plus a separate window for each conversation.")
     } else {
         LAYOUTS[index].body()
     }
@@ -66,7 +64,7 @@ fn layout_card(index: usize) -> (gtk::Button, gtk::Picture) {
 impl OnboardingSetup {
     pub(super) fn layout_page(&self) -> gtk::Widget {
         let page = column(16);
-        page.append(&heading(&gettextrs::gettext("Select a window layout")));
+        page.append(&heading(&gettext("Select a window layout")));
 
         let row = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -100,14 +98,15 @@ impl OnboardingSetup {
         page.append(&row);
         page.append(
             &gtk::Label::builder()
-                .label(gettextrs::gettext(
-                    "Settings, Layout also has Tabs and No tabs.",
-                ))
+                .label(gettext("Settings, Layout also has Tabs and No tabs."))
                 .wrap(true)
                 .justify(gtk::Justification::Center)
                 .css_classes(["caption", "dim-label"])
                 .build(),
         );
+        let list = crate::support::widgets::boxed_list();
+        list.append(&crate::support::advanced::switch_row(&list));
+        page.append(&list);
         clamp(&page, 700)
     }
 }

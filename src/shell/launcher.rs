@@ -1,7 +1,3 @@
-//! Unread count on the dock icon through the Unity launcher API, which Plasma and Dash to Dock
-//! read. GNOME Shell without an extension shows nothing.
-
-/// Body of an `Update` signal for `count`: the app's desktop entry, with the count hidden at 0.
 pub(crate) fn launcher_update(count: u32) -> glib::Variant {
     let properties = glib::VariantDict::new(None);
     properties.insert("count", i64::from(count));
@@ -20,15 +16,13 @@ pub(crate) fn show(count: u32) {
     send(count);
 }
 
-/// Clears the count at quit. The process exits right after and the message is flushed first.
-/// Other sends don't wait.
+/// The process exits right after, so flush the message first.
 pub(crate) fn show_final() {
     if let Some(connection) = send(0) {
         let _ = connection.flush_sync(gtk::gio::Cancellable::NONE);
     }
 }
 
-// Sends `count` and returns the connection that sent it.
 fn send(count: u32) -> Option<gtk::gio::DBusConnection> {
     use gtk::gio::prelude::*;
 

@@ -1,5 +1,4 @@
-//! Row of the Pins tab: avatar, colored name, date and time, message text and a note.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -100,8 +99,6 @@ const ACTS: [(&str, Act); 7] = [
     ("unpin", Act::Unpin),
 ];
 
-/// No text means no reply, quote or copy, and the earlier room is closed to replies. Only a thread
-/// message opens a thread, and unpin needs power.
 pub(super) fn enabled(act: Act, pin: &PinnedMessage) -> bool {
     match act {
         Act::Thread => text::thread_of(pin).is_some(),
@@ -127,41 +124,33 @@ pub(super) fn menu_model() -> gio::Menu {
         }
         section
     };
-    let thread = item(&gettextrs::gettext("Open _Thread"), "thread", None);
+    let thread = item(&gettext("Open _Thread"), "thread", None);
     thread.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
     let menu = gio::Menu::new();
     menu.append_section(
         None,
         &section(&[
-            item(
-                &gettextrs::gettext("S_how in Conversation"),
-                "open",
-                Some("Return"),
-            ),
+            item(&gettext("S_how in Conversation"), "open", Some("Return")),
             thread,
         ]),
     );
     menu.append_section(
         None,
         &section(&[
-            item(&gettextrs::gettext("_Reply"), "reply", None),
-            item(&gettextrs::gettext("_Quote"), "quote", None),
+            item(&gettext("_Reply"), "reply", None),
+            item(&gettext("_Quote"), "quote", None),
         ]),
     );
     menu.append_section(
         None,
         &section(&[
-            item(
-                &gettextrs::gettext("_Copy Text"),
-                "copy",
-                Some("<Control>c"),
-            ),
-            item(&gettextrs::gettext("Copy _Link to Message"), "link", None),
+            item(&gettext("_Copy Text"), "copy", Some("<Control>c")),
+            item(&gettext("Copy _Link to Message"), "link", None),
         ]),
     );
     menu.append_section(
         None,
-        &section(&[item(&gettextrs::gettext("_Unpin"), "unpin", Some("Delete"))]),
+        &section(&[item(&gettext("_Unpin"), "unpin", Some("Delete"))]),
     );
     menu
 }

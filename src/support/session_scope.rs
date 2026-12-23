@@ -1,6 +1,3 @@
-//! Stores that live as long as one session. A store lists itself on first use and [`end`] resets
-//! every listed store to its first value. No cache survives sign-out.
-
 use crate::support::generation::SharedGeneration;
 use std::cell::{Cell, Ref, RefCell};
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
@@ -18,7 +15,6 @@ static SHARED: Mutex<Vec<&'static dyn Reset>> = Mutex::new(Vec::new());
 
 static GENERATION: SharedGeneration = SharedGeneration::new();
 
-/// Generation of the current session. A task keeps it so a late write after [`end`] is dropped.
 pub(crate) fn generation() -> u64 {
     GENERATION.current()
 }
@@ -27,17 +23,15 @@ thread_local! {
     static LOCAL: RefCell<Vec<&'static dyn LocalReset>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Starts a new generation at session start without a reset. A task that began between two
-/// sessions writes nothing into the next one.
+/// A task that began between two sessions writes nothing into the next one.
 pub(crate) fn advance() {
     GENERATION.bump();
 }
 
-/// Resets every [`Scoped`] store and every [`LocalScoped`] store of this thread to its first
-/// value. Call on the GTK thread.
+/// Call on the GTK thread.
 pub(crate) fn end() {
-    // Bump before each reset. A writer that holds a store lock sees the new generation after
-    // its unlock, and the reset then empties what it wrote.
+    // Bump before each reset: a writer that holds a store lock sees the new generation after its
+    // unlock, and the reset then empties what it wrote.
     GENERATION.bump();
     // A copy keeps any store lock from waiting on the list while a reset runs.
     let shared: Vec<&'static dyn Reset> = crate::support::locks::lock(&SHARED).clone();
@@ -57,7 +51,6 @@ pub(crate) struct Scoped<T: Send + 'static> {
 }
 
 impl<T: Send + 'static> Scoped<T> {
-    /// Holds `first()` at first use and after each [`end`].
     pub(crate) const fn new(first: fn() -> T) -> Self {
         Self {
             first,
@@ -66,14 +59,12 @@ impl<T: Send + 'static> Scoped<T> {
         }
     }
 
-    /// Locks the value, which a panic of another holder doesn't poison.
     pub(crate) fn lock(&'static self) -> MutexGuard<'static, T> {
         self.listed
             .call_once(|| crate::support::locks::lock(&SHARED).push(self));
         crate::support::locks::lock(self.value.get_or_init(|| Mutex::new((self.first)())))
     }
 
-    /// Locks the value for a write by the session of `generation`; `None` once it has ended.
     pub(crate) fn lock_in(&'static self, generation: u64) -> Option<MutexGuard<'static, T>> {
         let guard = self.lock();
         // Checked under the lock: a reset waits for this guard.
@@ -93,8 +84,6 @@ impl<T: Send + 'static> Reset for Scoped<T> {
     }
 }
 
-/// A store of one session on one thread. Declare it in `thread_local!` and read it
-/// through [`LocalScopedKey`].
 pub(crate) struct LocalScoped<T: 'static> {
     first: fn() -> T,
     value: RefCell<Option<T>>,
@@ -102,7 +91,6 @@ pub(crate) struct LocalScoped<T: 'static> {
 }
 
 impl<T: 'static> LocalScoped<T> {
-    /// Holds `first()` at first use and after each [`end`].
     pub(crate) const fn new(first: fn() -> T) -> Self {
         Self {
             first,
@@ -112,14 +100,11 @@ impl<T: 'static> LocalScoped<T> {
     }
 }
 
-/// Reads of a [`LocalScoped`] store. A read adds the store to the thread's list, and no read skips
-/// it. Reads can nest, but a write inside a read, or a read inside a write, panics on the
-/// `RefCell` borrow.
+/// Reads can nest, but a write inside a read, or a read inside a write, panics on the `RefCell`
+/// borrow.
 pub(crate) trait LocalScopedKey<T: 'static> {
     fn with_borrow<R>(&'static self, f: impl FnOnce(&T) -> R) -> R;
     fn with_borrow_mut<R>(&'static self, f: impl FnOnce(&mut T) -> R) -> R;
-    /// Runs `f` on the value for a write by the session of `generation`. After that
-    /// session has ended, it returns `None` and doesn't call `f`.
     fn with_borrow_mut_in<R>(
         &'static self,
         generation: u64,
@@ -161,8 +146,8 @@ fn list<T: 'static>(key: &'static LocalKey<LocalScoped<T>>, store: &LocalScoped<
 
 impl<T: 'static> LocalReset for LocalKey<LocalScoped<T>> {
     fn reset(&'static self) {
-        // A value that a read still holds stays, and the log says so. A panic here would
-        // stop the teardown with the rest of the stores still full.
+        // A value that a read still holds stays. A panic here would stop the teardown with other
+        // stores still full.
         let old = self.with(|store| {
             let Ok(mut value) = store.value.try_borrow_mut() else {
                 tracing::error!("session store in use during reset");

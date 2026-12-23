@@ -1,6 +1,4 @@
-//! New Room form. It can start the room inside a space, and a private room in a space can let the
-//! space's members join without an invite.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -9,28 +7,33 @@ use matrix_sdk::Client;
 use super::action_form;
 use super::new_room_rows::{text_is_usable, AliasRow, AvatarRow};
 
-/// `space` is the space to start the room in, set when the form opens from a space.
 pub(crate) fn present_new_room(
     parent: &impl IsA<gtk::Widget>,
     client: Client,
     space: Option<String>,
 ) {
+    let (again, held, within) = (parent.clone(), client.clone(), space.clone());
+    if crate::support::parent_prompt::refuses(
+        Some(parent.upcast_ref()),
+        crate::domain::parental::Limit::NewConversations,
+        move || present_new_room(&again, held, within),
+    ) {
+        return;
+    }
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::new();
 
-    let name_row = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Name"))
-        .build();
+    let name_row = adw::EntryRow::builder().title(gettext("Name")).build();
     let topic_row = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Topic"))
+        .title(gettext("Topic"))
         .input_hints(crate::support::widgets::PROSE)
         .build();
     let public_row = adw::SwitchRow::builder()
-        .title(gettextrs::gettext("Public"))
-        .subtitle(gettextrs::gettext("Anyone can find and join this room"))
+        .title(gettext("Public"))
+        .subtitle(gettext("Anyone can find and join this room"))
         .build();
     let encrypted_row = adw::SwitchRow::builder()
-        .title(gettextrs::gettext("Encrypted"))
+        .title(gettext("Encrypted"))
         .subtitle(encryption_subtitle(false))
         .active(true)
         .build();
@@ -42,21 +45,21 @@ pub(crate) fn present_new_room(
     let address = AliasRow::new(&server);
     let avatar_row = AvatarRow::new();
 
+    let spaces = SpaceRows::new();
+    let more = more_options(
+        &public_row,
+        &topic_row,
+        &address.row,
+        &encrypted_row,
+        &spaces,
+    );
+    more.set_expanded(space.is_some());
     group.add(&name_row);
-    group.add(&topic_row);
     group.add(&avatar_row.row);
     group.add(&public_row);
-    group.add(&address.row);
-    group.add(&encrypted_row);
-
-    let spaces = SpaceRows::new();
+    group.add(&more);
     page.add(&group);
-    page.add(&spaces.group);
-    let form = action_form(
-        &gettextrs::gettext("New Room"),
-        &gettextrs::gettext("_Create"),
-        &page,
-    );
+    let form = action_form(&gettext("New Room"), &gettext("_Create"), &page);
     let (window, create) = (form.dialog, form.action);
     spaces.load(&client, space, &public_row);
     let address = Rc::new(address);
@@ -77,6 +80,8 @@ pub(crate) fn present_new_room(
         window,
         #[weak]
         page,
+        #[weak]
+        more,
         move |button| {
             let room = crate::matrix::NewRoom {
                 name: name_row.text().to_string(),
@@ -88,8 +93,8 @@ pub(crate) fn present_new_room(
                 alias_localpart: address.alias_localpart(public_row.is_active()),
                 avatar_file: avatar_row.avatar_file(),
             };
-            // Disable the form so typing a name can't re-enable Create and make a second room.
-            // The new stamp also invalidates any pending hit lookup.
+            // Disabled so typing a name can't re-enable Create and make a second room. The new
+            // stamp also invalidates pending hit lookups.
             let stamp = crate::support::generation::start_open();
             let (form, button) = (page, button.clone());
             form.set_sensitive(false);
@@ -100,17 +105,44 @@ pub(crate) fn present_new_room(
                     .await
                     .map(|room| room.room_id().to_owned())
             });
-            // Hold strong references across the request. The room exists even if the user closed
-            // the form, and it still opens.
+            // Strong references: the room exists even if the user closed the form, and it still
+            // opens.
             glib::spawn_future_local(async move {
                 let result = work.await;
                 form.set_sensitive(true);
                 button.set_sensitive(true);
+                if matches!(result, Err(crate::matrix::CreateError::AddressTaken)) {
+                    more.set_expanded(true);
+                }
                 show_result(&window, result, stamp);
             });
         }
     ));
     window.present(Some(parent));
+}
+
+fn more_options(
+    public_row: &adw::SwitchRow,
+    topic_row: &adw::EntryRow,
+    address_row: &adw::EntryRow,
+    encrypted_row: &adw::SwitchRow,
+    spaces: &SpaceRows,
+) -> adw::ExpanderRow {
+    let more = adw::ExpanderRow::builder()
+        .title(gettext("More Options"))
+        .build();
+    // Public fills in an address and turns encryption off, and both rows are in here.
+    public_row.connect_active_notify(weak!(more, move |row| {
+        if row.is_active() {
+            more.set_expanded(true);
+        }
+    }));
+    more.add_row(topic_row);
+    more.add_row(address_row);
+    more.add_row(encrypted_row);
+    more.add_row(&spaces.choice);
+    more.add_row(&spaces.members_row);
+    more
 }
 
 fn show_result(
@@ -120,12 +152,9 @@ fn show_result(
 ) {
     match result {
         Ok(room_id) => {
-            // The open action offers to invite users. The room has no other members yet.
             super::open_created(&room_id, stamp);
             window.close();
         }
-        // The room exists. Close the dialog and tell the user, in the window behind it, that the
-        // space didn't list the room.
         Err(crate::matrix::CreateError::SpaceLink(error)) => {
             tracing::warn!(%error, "space did not list new room");
             let parent = window.parent();
@@ -133,32 +162,24 @@ fn show_result(
             if let Some(parent) = parent {
                 crate::support::widgets::toast_near(
                     &parent,
-                    &gettextrs::gettext("Created the room, but couldn't add it to the space."),
+                    &gettext("Created the room, but couldn't add it to the space."),
                 );
             }
         }
         Err(crate::matrix::CreateError::AddressTaken) => {
             crate::support::widgets::toast_near(
                 window,
-                &gettextrs::gettext(
-                    "Another room already has this address. Enter a different address.",
-                ),
+                &gettext("Another room already has this address. Enter a different address."),
             );
         }
         Err(error) => {
-            // The dialog stays open. A silent failure would look like a request still running.
             tracing::warn!(%error, "failed to create room");
-            crate::support::widgets::toast_near(
-                window,
-                &gettextrs::gettext("Couldn't create the room"),
-            );
+            crate::support::widgets::toast_near(window, &gettext("Couldn't create the room"));
         }
     }
 }
 
-/// Form rules for a room or space. It needs a name, and Enter in the name row creates it.
-/// A public one shows an alias suggested from the name, and an invalid alias disables Create.
-/// Anyone can read a public room, so it starts unencrypted. A space has no `encrypted_row`.
+/// Anyone can read a public room, so it starts unencrypted.
 pub(super) fn connect_form_rules(
     name_row: &adw::EntryRow,
     public_row: &adw::SwitchRow,
@@ -166,7 +187,7 @@ pub(super) fn connect_form_rules(
     address: &Rc<AliasRow>,
     create: &gtk::Button,
 ) {
-    // The rows hold these closures through their handlers, but each closure holds the rows weakly.
+    // The rows hold these closures through their handlers, so each closure holds the rows weakly.
     let refresh = Rc::new(glib::clone!(
         #[weak]
         name_row,
@@ -185,6 +206,10 @@ pub(super) fn connect_form_rules(
         public_row.connect_active_notify(weak!(encrypted_row, move |public| {
             encrypted_row.set_active(!public.is_active());
             encrypted_row.set_subtitle(&encryption_subtitle(public.is_active()));
+        }));
+        encrypted_row.connect_active_notify(weak!(public_row, move |encrypted| {
+            let off_for_public = public_row.is_active() && !encrypted.is_active();
+            encrypted.set_subtitle(&encryption_subtitle(off_for_public));
         }));
     }
     public_row.connect_active_notify(glib::clone!(
@@ -224,16 +249,15 @@ pub(super) fn name_is_usable(name: &str) -> bool {
 
 fn encryption_subtitle(public: bool) -> String {
     if public {
-        gettextrs::gettext(
+        gettext(
             "Off for a public room, because anyone can join and read the messages. You can't turn encryption off later.",
         )
     } else {
-        gettextrs::gettext("Only the members can read the messages. You can't turn it off later.")
+        gettext("Only the members can read the messages. You can't turn it off later.")
     }
 }
 
 struct SpaceRows {
-    group: adw::PreferencesGroup,
     choice: adw::ComboRow,
     members_row: adw::SwitchRow,
     ids: std::rc::Rc<std::cell::RefCell<Vec<Option<String>>>>,
@@ -241,22 +265,17 @@ struct SpaceRows {
 
 impl SpaceRows {
     fn new() -> Self {
-        let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Space"))
+        let choice = adw::ComboRow::builder()
+            .title(gettext("In the space"))
             .visible(false)
             .build();
-        let choice = adw::ComboRow::builder()
-            .title(gettextrs::gettext("In the space"))
-            .build();
         let members_row = adw::SwitchRow::builder()
-            .title(gettextrs::gettext("Members of the space can join"))
-            .subtitle(gettextrs::gettext("They can join without an invite"))
+            .title(gettext("Members of the space can join"))
+            .subtitle(gettext("They can join without an invite"))
             .active(true)
+            .visible(false)
             .build();
-        group.add(&choice);
-        group.add(&members_row);
         Self {
-            group,
             choice,
             members_row,
             ids: std::rc::Rc::default(),
@@ -275,13 +294,8 @@ impl SpaceRows {
 
     fn load(&self, client: &Client, start: Option<String>, public_row: &adw::SwitchRow) {
         let client = client.clone();
-        let (group, choice, members_row) = (
-            self.group.clone(),
-            self.choice.clone(),
-            self.members_row.clone(),
-        );
+        let (choice, members_row) = (self.choice.clone(), self.members_row.clone());
         let ids = self.ids.clone();
-        // The members switch applies only to a private room in a space.
         let follow = glib::clone!(
             #[weak]
             choice,
@@ -304,13 +318,13 @@ impl SpaceRows {
             move |_| follow()
         ));
         crate::support::widgets::on_tokio_ok(
-            &self.group,
+            &self.choice,
             async move { crate::matrix::manageable_spaces(&client).await },
             move |_, spaces| {
                 if spaces.is_empty() {
                     return;
                 }
-                let mut labels = vec![gettextrs::gettext("No space")];
+                let mut labels = vec![gettext("No space")];
                 let mut list = vec![None];
                 for (id, name) in spaces {
                     labels.push(name);
@@ -324,7 +338,7 @@ impl SpaceRows {
                 let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
                 choice.set_model(Some(&gtk::StringList::new(&labels)));
                 choice.set_selected(u32::try_from(at).unwrap_or(0));
-                group.set_visible(true);
+                choice.set_visible(true);
                 follow();
             },
         );
@@ -339,7 +353,8 @@ mod tests {
     fn form_without_space_plain_room() {
         skip_without_gtk!();
         let rows = SpaceRows::new();
-        assert!(!rows.group.get_visible());
+        assert!(!rows.choice.get_visible());
+        assert!(!rows.members_row.get_visible());
         assert!(rows.chosen().is_none());
 
         rows.ids
@@ -353,6 +368,27 @@ mod tests {
         );
         rows.choice.set_selected(0);
         assert!(rows.chosen().is_none());
+    }
+
+    #[test]
+    fn more_options_start_closed() {
+        skip_without_gtk!();
+        let (topic, encrypted) = (adw::EntryRow::new(), adw::SwitchRow::new());
+        let address = AliasRow::new("example.org");
+        let spaces = SpaceRows::new();
+        let public = adw::SwitchRow::new();
+        let more = more_options(&public, &topic, &address.row, &encrypted, &spaces);
+        assert!(!more.is_expanded());
+        let rows: [&gtk::Widget; 5] = [
+            topic.upcast_ref(),
+            address.row.upcast_ref(),
+            encrypted.upcast_ref(),
+            spaces.choice.upcast_ref(),
+            spaces.members_row.upcast_ref(),
+        ];
+        assert!(rows.iter().all(|row| row.is_ancestor(&more)));
+        public.set_active(true);
+        assert!(more.is_expanded(), "Public shows what it changes");
     }
 
     #[test]
@@ -428,6 +464,11 @@ mod tests {
         );
         public_row.set_active(true);
         assert!(!encrypted_row.is_active());
+        let off = encrypted_row.subtitle();
+        encrypted_row.set_active(true);
+        assert_ne!(encrypted_row.subtitle(), off, "says on");
+        encrypted_row.set_active(false);
+        assert_eq!(encrypted_row.subtitle(), off);
         public_row.set_active(false);
         assert!(encrypted_row.is_active());
     }

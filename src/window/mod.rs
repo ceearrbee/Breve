@@ -1,12 +1,12 @@
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 use gtk::prelude::*;
 
 use crate::roster::RosterView;
 use crate::shell::login::LoginView;
 
-/// Window width, in sp, below which "adapt to window size" collapses the buddy list to the icon
-/// strip. It is the buddy list (340) plus the chat minimum (480).
+/// Buddy list (340) plus 480 for the chat, in sp.
 pub(crate) const NARROW_WIDTH: i32 = 820;
 
 mod imp {
@@ -23,7 +23,6 @@ mod imp {
         pub stack: TemplateChild<gtk::Stack>,
         #[template_child]
         pub main_menu_button: TemplateChild<gtk::MenuButton>,
-        /// Menus of the pages before a session. The visible page's menu owns F10.
         #[template_child]
         pub loading_menu_button: TemplateChild<gtk::MenuButton>,
         #[template_child]
@@ -40,10 +39,9 @@ mod imp {
         pub loading_page: TemplateChild<adw::StatusPage>,
         #[template_child]
         pub loading_slow: TemplateChild<gtk::Box>,
-        /// The text of that notice, which a screen reader announces when the notice appears.
         #[template_child]
         pub loading_slow_label: TemplateChild<gtk::Label>,
-        pub(super) slow_watch: std::cell::Cell<u32>,
+        pub(super) slow_watch: crate::support::generation::Generation,
         #[template_child]
         pub roster_view: TemplateChild<RosterView>,
         #[template_child]
@@ -55,29 +53,20 @@ mod imp {
         #[template_child]
         pub session_header: TemplateChild<adw::HeaderBar>,
         pub(crate) connection_chip: std::cell::RefCell<Option<gtk::Box>>,
-        /// The way back to a buddy list that is off screen. A `Gtk.Paned` draws no divider for a
-        /// zero-size child. This button and Ctrl+Shift+B are the only ways.
         #[template_child]
         pub show_roster_button: TemplateChild<gtk::Button>,
-        /// Built on first use. Home is a page of a pane (`home_page.rs`).
         pub(crate) panes: RefCell<Option<std::rc::Rc<super::split::Panes>>>,
         pub(crate) pane_plan: RefCell<Option<super::panes::Layout>>,
         pub(crate) drop_intent:
             std::cell::Cell<Option<(super::panes::PaneId, Option<super::panes::Side>)>>,
         pub(crate) home: RefCell<Option<crate::home::HomeView>>,
         pub(crate) space_page: RefCell<Option<crate::roster::space_view::SpaceView>>,
-        /// True while a logout empties the pane. Home stays out of the pane then.
         pub(crate) closing_session: std::cell::Cell<bool>,
-        /// True while the snap moves the divider, which keeps it from reading as a drag.
         pub(crate) snapping: std::cell::Cell<bool>,
         pub close_keys: RefCell<Option<gtk::EventControllerKey>>,
         pub narrow: std::cell::Cell<bool>,
-        /// Read by the debounced write to `roster-width`, not captured on each frame.
         pub(crate) pending_roster_width: std::cell::Cell<i32>,
-        /// True while the stage stops under the pointer, with no glide.
         pub(crate) drag_landing: std::cell::Cell<Option<i32>>,
-        /// A pointer is down in the session split. Only then can the avatars go below their minimum
-        /// width, which lets a drag take them past the icon strip.
         pub(crate) pointer_down: std::cell::Cell<bool>,
         pub(crate) split_collapse_wired: std::cell::Cell<bool>,
         pub(crate) collapse_animation: std::cell::RefCell<Option<adw::TimedAnimation>>,
@@ -96,8 +85,6 @@ mod imp {
             klass.install_action("win.toggle-sidebar", None, |window, _, _| {
                 window.roster_view().toggle_list_collapse();
             });
-            // Home isn't a tab, so no tab accelerator reaches it. This action is the keyboard way
-            // to it.
             klass.install_action("win.show-home", None, |window, _, _| {
                 let home_layout = crate::settings::layout_toggles().home_surface;
                 match super::home_page::home_missing_notice(home_layout) {
@@ -148,13 +135,12 @@ mod imp {
             self.obj().set_title(Some(&crate::profile::shown_name()));
             crate::appearance::install_app_zoom(&*self.obj());
             self.obj().install_narrow_breakpoint();
+            self.obj().close_late_dialogs();
             self.obj().sync_primary_menu();
             self.obj().route_switch_keys();
             self.obj().offer_the_icon_dock();
             self.obj().follow_sides();
             update_menu::follow_updates(&self.main_menu_button);
-            // The chip sits in the bar over the whole session and shows with a collapsed buddy list
-            // too.
             let chip = crate::shell::connection::chip();
             self.session_header.pack_end(&chip);
             self.connection_chip.replace(Some(chip));
@@ -204,13 +190,12 @@ impl MatrixClientWindow {
         window
     }
 
-    /// Returns `None` before the panes exist. Onboarding must not build them.
     pub(crate) fn existing_tab_view(&self) -> Option<adw::TabView> {
         self.active_pane().map(|parts| parts.view.clone())
     }
 
     fn refresh_strip(&self) {
-        let navigation = crate::settings::chat_navigation();
+        let navigation = crate::settings::CHAT_NAVIGATION.get();
         for parts in self.all_panes() {
             let rooms = crate::chat_window::tab_count_in(&parts.view);
             parts
@@ -219,8 +204,6 @@ impl MatrixClientWindow {
         }
     }
 
-    // When no tab strip with two or more tabs is visible, Ctrl+Tab steps through the buddy list.
-    // Otherwise the key goes on to libadwaita's tab handling.
     fn route_switch_keys(&self) {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -236,7 +219,7 @@ impl MatrixClientWindow {
                 if adw::prelude::AdwApplicationWindowExt::visible_dialog(&window).is_some() {
                     return glib::Propagation::Proceed;
                 }
-                let strip = strip_names_rooms(crate::settings::chat_navigation());
+                let strip = strip_names_rooms(crate::settings::CHAT_NAVIGATION.get());
                 let tabs = window.active_pane().map_or(0, |parts| {
                     u32::try_from(crate::chat_window::tab_count_in(&parts.view)).unwrap_or(u32::MAX)
                 });
@@ -275,8 +258,6 @@ impl MatrixClientWindow {
         self.imp().roster_view.get()
     }
 
-    /// Shows a toast for a failure with no view of its own, such as a join from a URL, an incoming
-    /// verification or an application request.
     pub(crate) fn toast(&self, message: &str) {
         self.imp()
             .session_toasts
@@ -285,32 +266,26 @@ impl MatrixClientWindow {
 
     pub fn show_loading(&self) {
         let imp = self.imp();
-        imp.loading_page.set_title(&gettextrs::gettext("Breve"));
+        imp.loading_page.set_title(&gettext("Breve"));
         imp.loading_page
-            .set_description(Some(&gettextrs::gettext("Starting…")));
+            .set_description(Some(&gettext("Starting…")));
         imp.stack.set_visible_child_name("loading");
         self.watch_slow_start();
     }
 
     pub(crate) fn show_opening_session(&self) {
         let imp = self.imp();
+        imp.loading_page.set_title(&gettext("Opening Your Session"));
         imp.loading_page
-            .set_title(&gettextrs::gettext("Opening Your Session"));
-        imp.loading_page.set_description(Some(&gettextrs::gettext(
-            "Loading messages stored on this device.",
-        )));
+            .set_description(Some(&gettext("Loading messages stored on this device.")));
         imp.stack.set_visible_child_name("loading");
     }
 
     pub fn show_login(&self) {
-        // Open with an empty password field, also after a sign-out or an expired session.
         self.imp().login_view.clear_password();
         self.imp().stack.set_visible_child_name("login");
     }
 
-    /// Reports that the saved session didn't open, and why. A new sign-in can delete the session,
-    /// so the login form is one step away rather than the first thing shown.
-    /// `keyring` offers the steps to set up a keyring.
     pub(crate) fn show_restore_failed(&self, reason: &str, keyring: bool) {
         let imp = self.imp();
         imp.restore_failed_page.set_description(Some(reason));
@@ -318,14 +293,69 @@ impl MatrixClientWindow {
         imp.stack.set_visible_child_name("restore-failed");
     }
 
-    /// `reopening` is the count of conversations the replay will open. The replay opens one per
-    /// main-loop turn, which means none is open yet.
+    // The parent password prompt stays, as One More Hour opens it there. So does a recovery key
+    // nobody saved yet.
+    pub(crate) fn close_dialogs(&self) {
+        let open: Vec<adw::Dialog> = adw::prelude::AdwApplicationWindowExt::dialogs(self)
+            .iter::<adw::Dialog>()
+            .flatten()
+            .collect();
+        for dialog in open {
+            if adw::prelude::AdwDialogExt::can_close(&dialog)
+                && dialog.widget_name() != crate::support::parent_prompt::PROMPT_NAME
+            {
+                adw::prelude::AdwDialogExt::force_close(&dialog);
+            }
+        }
+    }
+
+    // A shortcut works on the resting page, so a dialog it opens closes again.
+    fn close_late_dialogs(&self) {
+        adw::prelude::AdwApplicationWindowExt::connect_visible_dialog_notify(self, |window| {
+            if window.imp().stack.visible_child_name().as_deref() == Some("resting") {
+                glib::idle_add_local_once(weak!(window, move || window.close_dialogs()));
+            }
+        });
+    }
+
+    pub(crate) fn set_resting(&self, opens_at: Option<u8>) {
+        let stack = &self.imp().stack;
+        let shown = stack.visible_child_name();
+        // The sign-in page never rests, so its dialogs stay.
+        if opens_at.is_some() && matches!(shown.as_deref(), Some("session" | "resting")) {
+            self.close_dialogs();
+        }
+        let hour = opens_at.map(|hour| hour.to_string());
+        let current = stack
+            .child_by_name("resting")
+            .map(|page| page.widget_name().to_string());
+        if hour.is_some() && current == hour && shown.as_deref() == Some("resting") {
+            return;
+        }
+        if let Some(old) = stack.child_by_name("resting") {
+            stack.remove(&old);
+        }
+        match opens_at {
+            Some(hour) if matches!(shown.as_deref(), Some("session" | "resting")) => {
+                let page = adw::ToolbarView::new();
+                page.add_top_bar(&adw::HeaderBar::new());
+                page.set_content(Some(&crate::preferences::parental_rows::resting_page(hour)));
+                page.set_widget_name(&hour.to_string());
+                stack.add_named(&page, Some("resting"));
+                stack.set_visible_child_name("resting");
+            }
+            _ if shown.as_deref() == Some("resting") => stack.set_visible_child_name("session"),
+            _ => {}
+        }
+    }
+
+    /// `reopening` counts the conversations to replay, one per main-loop turn, so none is open yet.
     pub fn show_session(&self, reopening: usize) {
         self.imp().stack.set_visible_child_name("session");
+        self.set_resting(crate::support::parent_lock::resting_until());
         if !crate::settings::layout_toggles().home_surface {
             return;
         }
-        // The pane is built first. Home is added only for a session that opens on Home.
         let view = self.ensure_tab_view();
         let rooms = reopening.max(self.open_room_ids().len());
         match initial_page(crate::settings::layout_toggles().land_on_home, rooms) {
@@ -340,8 +370,6 @@ impl MatrixClientWindow {
         }
     }
 
-    /// The first call builds the panes. A tab for the room in any window is brought to the front,
-    /// and no second tab opens.
     pub(crate) fn open_room_embedded(
         &self,
         room: &crate::models::RoomObject,
@@ -380,7 +408,6 @@ impl MatrixClientWindow {
         self.after_docked_open(parts.id, raise);
     }
 
-    /// Doesn't look for an existing tab of the room. A second view is requested on purpose.
     pub(crate) fn add_view_embedded(
         &self,
         room: &crate::models::RoomObject,
@@ -472,17 +499,15 @@ impl MatrixClientWindow {
             .and_then(|page| page.child().downcast::<crate::room_tab::RoomTab>().ok())
     }
 
-    /// Does nothing while Home is in a pane.
     pub fn collapse_embedded_panel(&self) {
         let imp = self.imp();
         if imp.panes.borrow().is_none() || imp.home.borrow().is_some() {
             return;
         }
         self.undock_pane();
-        // The collapse stays available with no pane. The icon strip has the actions and an
-        // avatar for each conversation. A window with no buddy list and no conversation would
-        // be empty, so the stage past the icon strip is removed.
-        imp.roster_view.set_list_collapse_available(true);
+        // A window with no buddy list and no conversation would be empty, so the stage past the
+        // icon strip is removed.
+        imp.roster_view.offer_list_collapse();
         if imp.roster_view.collapse() == crate::domain::layout::Collapse::Away {
             imp.roster_view
                 .set_collapse_transient(crate::domain::layout::collapse_of_settings(
@@ -506,8 +531,6 @@ impl MatrixClientWindow {
     }
 }
 
-// Whether the right pane shows its `Adw.TabBar`. The `"roster"` value of `chat-navigation`, no
-// room page and Home on screen each hide it, and any other value shows it.
 fn bar_visible(
     chat_navigation: crate::settings::ChatNavigation,
     room_pages: usize,
@@ -523,8 +546,6 @@ pub(crate) enum PaneAction {
     Collapse,
 }
 
-/// Home fills the pane while `home_page` is true, meaning the Home surface is on and no logout
-/// is emptying the pane.
 pub(crate) fn pane_action(home_page: bool, room_pages: usize) -> PaneAction {
     if room_pages > 0 {
         PaneAction::Stay
@@ -541,7 +562,6 @@ pub(crate) enum TabKeys {
     BuddyList,
 }
 
-/// The tabs if a strip shows two or more, else the buddy list. Ctrl+Tab follows what shows.
 pub(crate) fn tab_key_target(strip: bool, tabs: u32, home: bool) -> TabKeys {
     if strip && tabs >= 2 && !home {
         TabKeys::Tabs
@@ -550,8 +570,7 @@ pub(crate) fn tab_key_target(strip: bool, tabs: u32, home: bool) -> TabKeys {
     }
 }
 
-/// Ctrl+Tab and Ctrl+Page Down go forward. Ctrl+Shift+Tab and Ctrl+Page Up go back. `None` for
-/// any other key, including Ctrl+Shift+Page Up and Down, which move a tab.
+/// `None` includes Ctrl+Shift+Page Up and Down, which move a tab.
 pub(crate) fn switch_key(keyval: gtk::gdk::Key, state: gtk::gdk::ModifierType) -> Option<bool> {
     use gtk::gdk::{Key, ModifierType as M};
     let mods =
@@ -568,8 +587,6 @@ pub(crate) fn switch_key(keyval: gtk::gdk::Key, state: gtk::gdk::ModifierType) -
     }
 }
 
-/// The libadwaita keys that a pane keeps: all of them in the active pane when it has a strip,
-/// otherwise none. No key then acts on tabs the user can't see.
 pub(crate) fn pane_shortcuts(active: bool, strip: bool) -> adw::TabViewShortcuts {
     if active && strip {
         adw::TabViewShortcuts::ALL_SHORTCUTS
@@ -578,7 +595,6 @@ pub(crate) fn pane_shortcuts(active: bool, strip: bool) -> adw::TabViewShortcuts
     }
 }
 
-/// With roster navigation the buddy list is the switcher and the pane has no strip.
 pub(crate) fn strip_names_rooms(chat_navigation: crate::settings::ChatNavigation) -> bool {
     chat_navigation != crate::settings::ChatNavigation::Roster
 }
@@ -589,8 +605,6 @@ pub(crate) enum InitialPage {
     LastRoom,
 }
 
-/// The page to select after a restored session reopened `reopened_rooms` rooms. With
-/// `land_on_home` off, the last room wins. With no room, Home.
 pub(crate) fn initial_page(land_on_home: bool, reopened_rooms: usize) -> InitialPage {
     if land_on_home || reopened_rooms == 0 {
         InitialPage::Home

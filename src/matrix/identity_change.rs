@@ -1,6 +1,3 @@
-//! Users in an encrypted room whose identity changed, from the SDK's identity status stream.
-//! Accepting a change pins the new identity or withdraws the old verification.
-
 use futures_util::StreamExt;
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::{Client, Room};
@@ -10,7 +7,6 @@ use tokio::sync::mpsc;
 use super::EncryptionError;
 use crate::domain::identity_change::{ChangeKind, ChangeList};
 
-// `None` clears the user's warning.
 fn kind_of(state: &IdentityState) -> Option<ChangeKind> {
     match state {
         IdentityState::PinViolation => Some(ChangeKind::Changed),
@@ -19,8 +15,6 @@ fn kind_of(state: &IdentityState) -> Option<ChangeKind> {
     }
 }
 
-/// Sends the change list after each batch, or nothing for an unencrypted room, and ends when the
-/// receiver drops.
 pub(crate) fn watch_identity_changes(room: Room) -> mpsc::UnboundedReceiver<ChangeList> {
     let (tx, rx) = mpsc::unbounded_channel();
     crate::support::runtime::spawn_detached(async move {
@@ -63,8 +57,8 @@ pub(crate) fn watch_identity_changes(room: Room) -> mpsc::UnboundedReceiver<Chan
     rx
 }
 
-// Waits for encryption to turn on (it can at any time and never turns off) and returns `false` if
-// the receiver drops first.
+// Encryption can turn on at any time and never turns off. Returns `false` if the receiver drops
+// first.
 async fn wait_for_encryption<T>(room: &Room, tx: &mpsc::UnboundedSender<T>) -> bool {
     let mut info = room.subscribe_info();
     loop {
@@ -90,8 +84,7 @@ async fn display_name(room: &Room, user_id: &UserId) -> String {
         .unwrap_or_default()
 }
 
-/// Pins a changed identity. For a verified one, withdrawing the verification pins the new identity
-/// too.
+/// For a verified identity, withdrawing the verification pins the new identity too.
 pub(crate) async fn accept_identity_change(
     client: &Client,
     user_id: &UserId,
@@ -157,8 +150,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_accept_without_identity_says_why() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_upload_cross_signing_signatures()
             .ok()

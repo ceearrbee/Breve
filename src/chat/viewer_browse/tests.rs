@@ -24,14 +24,6 @@ fn older_item_searched_by_page() {
 use crate::matrix::{FileKind, RoomFile};
 
 #[test]
-fn stepped_video_waits_chosen_plays() {
-    use super::{plays_on_landing, Reach};
-    assert!(plays_on_landing(Reach::Opened));
-    assert!(plays_on_landing(Reach::Shown));
-    assert!(!plays_on_landing(Reach::Stepped));
-}
-
-#[test]
 fn hidden_notice_follows_kind() {
     use super::hidden_notice;
     assert_eq!(
@@ -54,19 +46,10 @@ fn file(event_id: Option<&str>, kind: FileKind, timestamp_ms: u64) -> RoomFile {
         sender: String::new(),
         sender_id: String::new(),
         timestamp_ms,
-        kind,
-        file_name: String::new(),
-        mime: None,
-        size: None,
-        caption: None,
         source: matrix_sdk::ruma::events::room::MediaSource::Plain(
             matrix_sdk::ruma::mxc_uri!("mxc://hs/x").to_owned(),
         ),
-        thumbnail_source: None,
-        dimensions: None,
-        duration: None,
-        voice: false,
-        sticker: false,
+        ..crate::test_support::room_file(kind)
     }
 }
 

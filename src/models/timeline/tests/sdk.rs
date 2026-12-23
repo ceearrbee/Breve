@@ -8,7 +8,6 @@ use matrix_sdk::ruma::events::room::message::MessageType;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{event_id, room_id};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 use matrix_sdk_ui::timeline::{RoomExt, TimelineItem};
@@ -546,7 +545,8 @@ async fn test_thread_root_exposes_count_id() {
     assert_eq!(root.reply_count(), 2);
     assert_eq!(root.event_id(), root_id.to_string());
     assert_eq!(root.thread_preview(), "a reply");
-    assert!(!root.thread_updated().is_empty());
+    // A reply from 2023 shows its date.
+    assert_eq!(root.thread_updated(), "Nov 2023");
 }
 
 #[async_test]
@@ -593,8 +593,7 @@ async fn test_failed_send_marks_status_without_dropping() {
     use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 
     let room_id = room_id!("!t3:localhost");
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_room_state_encryption().plain().mount().await;
     // A 500 is recoverable, so the send queue records the failure and stops itself.
     server.mock_room_send().error500().mount().await;

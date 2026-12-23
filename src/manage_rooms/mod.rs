@@ -1,6 +1,4 @@
-//! Manage Your Rooms: the joined rooms whose aliases or join rule the user can change.
-//! A row shows the main alias, join rule and directory state, and opens Room Settings at Access.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -23,16 +21,13 @@ struct Parts {
     show: gtk::Button,
     hide: gtk::Button,
     chosen: RefCell<BTreeSet<String>>,
-    // Checked direct messages. Hiding them clears their checks, so no hidden room is then changed.
+    // Hiding direct messages clears their checks, so no hidden room is then changed.
     direct_checks: RefCell<Vec<gtk::CheckButton>>,
     tags: RefCell<Vec<(String, gtk::Label)>>,
     scrolled: gtk::ScrolledWindow,
-    // Rooms whose directory state was read or is being read.
     asked: RefCell<BTreeSet<String>>,
-    // Room IDs to read. Set once the list loads.
     reads: RefCell<Option<tokio::sync::mpsc::UnboundedSender<String>>>,
     read_pending: std::cell::Cell<bool>,
-    // A Show or Hide write is running, and the buttons stay off until it ends.
     writing: std::cell::Cell<bool>,
     client: Client,
 }
@@ -62,10 +57,10 @@ fn build(parent: &impl IsA<gtk::Window>, client: Client) -> Parts {
         .valign(gtk::Align::Start)
         .build();
     let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettextrs::gettext("Find a room"))
+        .placeholder_text(gettext("Find a room"))
         .hexpand(true)
         .build();
-    let direct = gtk::CheckButton::with_label(&gettextrs::gettext("Direct messages"));
+    let direct = gtk::CheckButton::with_label(&gettext("Direct messages"));
     let controls = gtk::Box::builder().spacing(12).build();
     controls.append(&search);
     controls.append(&direct);
@@ -85,8 +80,8 @@ fn build(parent: &impl IsA<gtk::Window>, client: Client) -> Parts {
         .child(&adw::Clamp::builder().child(&content).build())
         .build();
     let count = gtk::Label::new(None);
-    let show = gtk::Button::with_label(&gettextrs::gettext("Show in Directory"));
-    let hide = gtk::Button::with_label(&gettextrs::gettext("Hide from Directory"));
+    let show = gtk::Button::with_label(&gettext("Show in Directory"));
+    let hide = gtk::Button::with_label(&gettext("Hide from Directory"));
     let bar = gtk::ActionBar::new();
     bar.pack_start(&count);
     bar.pack_end(&show);
@@ -98,12 +93,12 @@ fn build(parent: &impl IsA<gtk::Window>, client: Client) -> Parts {
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&view));
     let window = adw::Window::builder()
-        .title(gettextrs::gettext("Manage Your Rooms"))
+        .title(gettext("Manage Your Rooms"))
         .default_width(560)
         .default_height(640)
         .content(&toasts)
         .build();
-    // No transient parent, so a window manager can tile it. The application hook fits it on screen.
+    // No transient parent, so a window manager can tile it.
     crate::support::platform::join_application(&window, Some(parent.upcast_ref()));
     Parts {
         window,
@@ -150,8 +145,7 @@ fn setup_filter(parts: &Rc<Parts>) {
         }
         refilter();
     });
-    // A filter can leave the height and the scroll position unchanged and no adjustment signal
-    // fires.
+    // A filter can leave height and scroll position unchanged, so no adjustment signal fires.
     let weak = Rc::downgrade(parts);
     parts
         .search
@@ -174,6 +168,13 @@ fn setup_filter(parts: &Rc<Parts>) {
             };
             if !shown {
                 set_directory(&parts, false);
+                return;
+            }
+            if crate::support::parent_prompt::refuses(
+                Some(button.upcast_ref()),
+                crate::domain::parental::Limit::Joining,
+                weak!(button, move || button.emit_clicked()),
+            ) {
                 return;
             }
             let words = crate::domain::widen::directory_words(parts.chosen.borrow().len());
@@ -231,7 +232,7 @@ fn load(parts: &Rc<Parts>) {
         if rooms.is_empty() {
             parts
                 .list
-                .append(&crate::support::widgets::note_row(&gettextrs::gettext(
+                .append(&crate::support::widgets::note_row(&gettext(
                     "You don't have permission to change addresses or join rules in any room.",
                 )));
             return;
@@ -259,7 +260,7 @@ fn room_row(parts: &Rc<Parts>, room: &ManagedRoom) -> adw::ActionRow {
             .valign(gtk::Align::Center)
             .build();
         check.update_property(&[gtk::accessible::Property::Label(
-            &gettextrs::gettext("Select {room}").replace("{room}", &room.name),
+            &gettext("Select {room}").replace("{room}", &room.name),
         )]);
         let (weak, id) = (Rc::downgrade(parts), room.room_id.clone());
         check.connect_toggled(move |check| {
@@ -299,7 +300,6 @@ fn room_row(parts: &Rc<Parts>, room: &ManagedRoom) -> adw::ActionRow {
     row
 }
 
-// `#team:example.org. Anyone can join`, or the join rule alone.
 fn subtitle_of(room: &ManagedRoom) -> String {
     let join = join_words(room.join);
     match &room.main_alias {
@@ -310,19 +310,19 @@ fn subtitle_of(room: &ManagedRoom) -> String {
 
 fn join_words(join: JoinKind) -> String {
     match join {
-        JoinKind::Invite => gettextrs::gettext("Invite only"),
-        JoinKind::Knock => gettextrs::gettext("Ask to join"),
-        JoinKind::Public => gettextrs::gettext("Anyone can join"),
-        JoinKind::Space => gettextrs::gettext("Members of a space join"),
-        JoinKind::KnockOrSpace => gettextrs::gettext("Space members, or ask to join"),
+        JoinKind::Invite => gettext("Invite only"),
+        JoinKind::Knock => gettext("Ask to join"),
+        JoinKind::Public => gettext("Anyone can join"),
+        JoinKind::Space => gettext("Members of a space join"),
+        JoinKind::KnockOrSpace => gettext("Space members, or ask to join"),
     }
 }
 
 fn directory_words(state: Option<bool>) -> String {
     match state {
-        Some(true) => gettextrs::gettext("In the directory"),
+        Some(true) => gettext("In the directory"),
         Some(false) => String::new(),
-        None => gettextrs::gettext("Directory state unknown"),
+        None => gettext("Directory state unknown"),
     }
 }
 
@@ -374,10 +374,9 @@ fn on_screen(top: f32, bottom: f32, height: f32) -> bool {
     bottom > 0.0 && top < height
 }
 
-// Wait after a scroll or filter change. Rows get their new positions only after layout.
+// Rows get their new positions only after layout.
 const READ_PAUSE: std::time::Duration = std::time::Duration::from_millis(80);
 
-// One pending read at a time. Signals during the pause join it.
 fn schedule_read(weak: &std::rc::Weak<Parts>) {
     let Some(parts) = weak.upgrade() else {
         return;
@@ -417,7 +416,7 @@ fn read_on_screen(parts: &Parts) {
 fn show_count(parts: &Parts) {
     let chosen = parts.chosen.borrow().len();
     let text = if chosen == 0 {
-        gettextrs::gettext("Select which rooms appear in the directory")
+        gettext("Select which rooms appear in the directory")
     } else {
         gettextrs::ngettext(
             "{n} room selected",

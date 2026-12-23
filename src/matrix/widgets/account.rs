@@ -1,5 +1,5 @@
-//! Account widgets in `m.widgets` account data, keyed by widget ID. A write sends the whole event
-//! back after reading the homeserver. The SDK store lags until sync.
+//! A write sends the whole event back after reading the homeserver, as the SDK store lags until
+//! sync.
 
 use std::collections::HashSet;
 
@@ -14,7 +14,6 @@ const ACCOUNT_TYPE: &str = "m.widgets";
 const ENTRY_TYPE: &str = "m.widget";
 const STICKER_PICKER_TYPE: &str = "m.stickerpicker";
 
-/// A widget of the account that shows in every room.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AccountWidget {
     pub widget: RoomWidget,
@@ -31,7 +30,6 @@ pub(crate) fn is_sticker_picker(widget: &RoomWidget) -> bool {
     widget.widget_type == STICKER_PICKER_TYPE
 }
 
-/// Skips malformed, other-type and removed entries and sorts the rest by name.
 pub(crate) fn parse_account_widgets(content: &Value) -> Vec<AccountWidget> {
     let Some(entries) = content.as_object() else {
         return Vec::new();
@@ -52,7 +50,7 @@ pub(crate) fn parse_account_widgets(content: &Value) -> Vec<AccountWidget> {
     out
 }
 
-/// Other entries and keys stay. A change keeps the entry's `data` and unknown keys.
+/// A change keeps the entry's `data` and unknown keys.
 pub(crate) fn with_widget(
     raw: Value,
     id: &str,
@@ -86,13 +84,8 @@ fn into_object(raw: Value) -> Map<String, Value> {
     }
 }
 
-// User IDs whose store lags behind a write from this app in this session.
 static AHEAD: crate::support::session_scope::Scoped<HashSet<String>> =
     crate::support::session_scope::Scoped::new(HashSet::new);
-
-fn ahead() -> std::sync::MutexGuard<'static, HashSet<String>> {
-    AHEAD.lock()
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Source {
@@ -108,11 +101,13 @@ fn source(stored: bool, written: bool) -> Source {
     }
 }
 
-/// Reads the store, else the homeserver. After our own write, it reads the homeserver until the
-/// store holds the same content. A failed read is an error, never an empty list.
+/// After our own write, it reads the homeserver until the store holds the same content. A failed
+/// read is an error, never an empty list.
 pub(crate) async fn load_account_widgets(client: &Client) -> Result<Vec<AccountWidget>, String> {
     let user = client.user_id().map(ToString::to_string);
-    let written = user.as_ref().is_some_and(|user| ahead().contains(user));
+    let written = user
+        .as_ref()
+        .is_some_and(|user| AHEAD.lock().contains(user));
     let stored = client
         .account()
         .account_data_raw(account_type())
@@ -125,7 +120,7 @@ pub(crate) async fn load_account_widgets(client: &Client) -> Result<Vec<AccountW
             let fresh = fetch_fresh(client).await.map_err(|failure| failure.text)?;
             if written && stored.as_ref() == Some(&fresh) {
                 if let Some(user) = &user {
-                    ahead().remove(user);
+                    AHEAD.lock().remove(user);
                 }
             }
             fresh
@@ -171,7 +166,7 @@ fn account_type() -> GlobalAccountDataEventType {
     GlobalAccountDataEventType::from(ACCOUNT_TYPE)
 }
 
-// Fetched: the store can lag behind another device's write. No event gives an empty object.
+// The store can lag behind another device's write. No event gives an empty object.
 async fn fetch_fresh(client: &Client) -> Result<Value, crate::domain::error_text::Failure> {
     let raw = client.account().fetch_account_data(account_type()).await?;
     match raw {
@@ -187,7 +182,7 @@ async fn write(client: &Client, content: Value) -> Result<(), crate::domain::err
         .set_account_data_raw(account_type(), raw)
         .await?;
     if let Some(user) = client.user_id() {
-        ahead().insert(user.to_string());
+        AHEAD.lock().insert(user.to_string());
     }
     Ok(())
 }
@@ -336,12 +331,10 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_save_merges_into_existing_widgets() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let path = r"/user/[^/]+/account_data/m\.widgets$";
         let picker = entry("m.stickerpicker", PICKER_URL, "Stickers");
         Mock::given(method("GET"))
@@ -378,13 +371,11 @@ mod tests {
     // The SDK stores our write only after sync. The list after a save must read the homeserver.
     #[matrix_sdk_test::async_test]
     async fn test_list_after_save_has_widget() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
 
         crate::support::session_scope::end();
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let picker = entry("m.stickerpicker", PICKER_URL, "Stickers");
         let board = entry("m.custom", BOARD_URL, "Board");
         let stored = json!({ "type": ACCOUNT_TYPE, "content": { "picker": picker } });
@@ -432,12 +423,10 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_failed_read_sends_nothing() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let path = r"/user/[^/]+/account_data/m\.widgets$";
         Mock::given(method("GET"))
             .and(path_regex(path))

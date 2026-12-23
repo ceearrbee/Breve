@@ -1,4 +1,4 @@
-//! Invites and answerable join requests on the catch-up page, where each row answers in place.
+use gettextrs::gettext;
 use gtk::prelude::*;
 use matrix_sdk::Client;
 
@@ -21,7 +21,6 @@ pub(crate) fn invite_factory() -> gtk::SignalListItemFactory {
             item.item().and_downcast::<RoomObject>(),
         ) {
             row.bind(&room);
-            // The list item takes the focus and carries the accessible text.
             item.set_accessible_label(&crate::roster::invite::invite_words(&room.display_name()));
         }
     });
@@ -60,7 +59,7 @@ pub(crate) fn load_knocks(list: &gtk::ListBox, client: &Client, counted: impl Fn
         crate::support::paged::append_paged(
             &list,
             std::rc::Rc::new(answerable),
-            &gettextrs::gettext("Show More People"),
+            &gettext("Show More People"),
             std::rc::Rc::new(move |knock: &crate::matrix::Knock| {
                 crate::requests::knock_row(&client, knock).upcast()
             }),

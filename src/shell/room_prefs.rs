@@ -1,19 +1,15 @@
-//! Sets a room's notification mode and priority tags. If the homeserver refuses the change,
-//! the control reverts to the room's current value.
-
+use gettextrs::gettext;
 use gtk::prelude::*;
 use matrix_sdk::Room;
 
 use crate::matrix::NotifMode;
 
-/// Setting one tag clears the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tag {
     Favourite,
     LowPriority,
 }
 
-/// `(favorite, low priority)`.
 pub(crate) type Tags = (bool, bool);
 
 pub(crate) fn tags_after(tags: Tags, tag: Tag, on: bool) -> Tags {
@@ -25,7 +21,6 @@ pub(crate) fn tags_after(tags: Tags, tag: Tag, on: bool) -> Tags {
     }
 }
 
-/// On failure, a toast appears near `near` and `revert` gets the mode the room still has.
 pub(crate) fn set_notif<W: IsA<gtk::Widget>>(
     near: &W,
     room: Room,
@@ -42,7 +37,7 @@ pub(crate) fn set_notif<W: IsA<gtk::Widget>>(
         },
         move |near, held| {
             let Ok(held) = held else {
-                // The write's outcome is unknown and the control shows what the room has.
+                // The write's outcome is unknown, so the control shows what the room has.
                 crate::support::widgets::on_tokio_ok(
                     near,
                     async move { crate::matrix::room_notif_mode(&reread).await },
@@ -53,7 +48,7 @@ pub(crate) fn set_notif<W: IsA<gtk::Widget>>(
             if let Some(held) = held {
                 crate::support::widgets::toast_near(
                     near,
-                    &gettextrs::gettext("Couldn't change the notification setting"),
+                    &gettext("Couldn't change the notification setting"),
                 );
                 revert(near, held);
             }
@@ -61,7 +56,6 @@ pub(crate) fn set_notif<W: IsA<gtk::Widget>>(
     );
 }
 
-/// On failure, a toast appears near `near` and `revert` gets the tags the room still has.
 pub(crate) fn set_tag<W: IsA<gtk::Widget>>(
     near: &W,
     room: Room,
@@ -72,21 +66,16 @@ pub(crate) fn set_tag<W: IsA<gtk::Widget>>(
     let reread = Room::clone(&room);
     crate::support::widgets::on_tokio(near, write_tag(room, tag, on), move |near, held| {
         let Ok(held) = held else {
-            // The write's outcome is unknown and the control shows what the room has.
             revert(near, (reread.is_favourite(), reread.is_low_priority()));
             return;
         };
         if let Some(held) = held {
-            crate::support::widgets::toast_near(
-                near,
-                &gettextrs::gettext("Couldn't make the change"),
-            );
+            crate::support::widgets::toast_near(near, &gettext("Couldn't make the change"));
             revert(near, held);
         }
     });
 }
 
-// `None` if the write succeeded, otherwise the tags the room has.
 async fn write_tag(room: Room, tag: Tag, on: bool) -> Option<Tags> {
     let result = match tag {
         Tag::Favourite => crate::matrix::set_favourite(&room, on).await,
@@ -99,7 +88,7 @@ async fn write_tag(room: Room, tag: Tag, on: bool) -> Option<Tags> {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use wiremock::matchers::{method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
@@ -131,12 +120,9 @@ mod tests {
 
     #[async_test]
     async fn test_refused_tag_returns_room_tags() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!tag:localhost"),
-        )
-        .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!tag:localhost"))
+                .await;
         Mock::given(method("PUT"))
             .and(path_regex(r"/tags/m\.favourite"))
             .respond_with(ResponseTemplate::new(500))

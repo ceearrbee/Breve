@@ -1,5 +1,4 @@
-//! Dialog that links an account by hand, picked from the open room's members.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,20 +9,20 @@ use crate::models::member_display_name;
 
 pub(crate) fn present(parent: &impl IsA<gtk::Widget>, room: Room, anchor: &str) {
     let dialog = adw::Dialog::builder()
-        .title(gettextrs::gettext("Link Another Account"))
+        .title(gettext("Link Another Account"))
         .content_width(crate::support::dialog::FORM_WIDTH)
         .content_height(480)
         .build();
     crate::support::dialog::close_on_ctrl_w(&dialog);
 
     let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettextrs::gettext("Search this room"))
+        .placeholder_text(gettext("Search this room"))
         .margin_start(12)
         .margin_end(12)
         .margin_top(12)
         .margin_bottom(6)
         .build();
-    search.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+    search.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Search this room",
     ))]);
     let list = gtk::ListBox::builder()
@@ -39,7 +38,7 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>, room: Room, anchor: &str) 
         .child(&list)
         .build();
 
-    let hint = gtk::Label::new(Some(&gettextrs::gettext("Link two accounts together.")));
+    let hint = gtk::Label::new(Some(&gettext("Link two accounts together.")));
     hint.set_wrap(true);
     hint.set_xalign(0.0);
     hint.set_margin_start(12);
@@ -56,7 +55,7 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>, room: Room, anchor: &str) 
     toolbar.add_top_bar(
         &adw::HeaderBar::builder()
             .title_widget(&adw::WindowTitle::new(
-                &gettextrs::gettext("Link Another Account"),
+                &gettext("Link Another Account"),
                 &room_name,
             ))
             .build(),
@@ -64,7 +63,7 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>, room: Room, anchor: &str) 
     toolbar.set_content(Some(&column));
     dialog.set_child(Some(&toolbar));
 
-    // Loaded members, filtered by search. Paged: big rooms have thousands.
+    // Paged: big rooms have thousands of members.
     let loaded: Loaded = Rc::default();
     let anchor = anchor.to_owned();
     search.connect_search_changed(glib::clone!(
@@ -124,7 +123,7 @@ fn load(
                     let (weak_list, weak_dialog, weak_search) =
                         (list.downgrade(), dialog.downgrade(), search.downgrade());
                     list.append(&crate::support::widgets::retry_row(
-                        &gettextrs::gettext("Couldn't Load This Room's Members"),
+                        &gettext("Couldn't Load This Room's Members"),
                         move || {
                             if let (Some(list), Some(dialog), Some(search)) = (
                                 weak_list.upgrade(),
@@ -152,7 +151,7 @@ fn load(
                     .collect(),
             );
             if members.is_empty() {
-                list.append(&crate::support::widgets::note_row(&gettextrs::gettext(
+                list.append(&crate::support::widgets::note_row(&gettext(
                     "Nobody else is in this room.",
                 )));
                 return;
@@ -163,7 +162,6 @@ fn load(
     ));
 }
 
-// Search folds text like the member list, so an account found there is found here.
 fn show(
     list: &gtk::ListBox,
     dialog: &adw::Dialog,
@@ -179,7 +177,7 @@ fn show(
         .cloned()
         .collect();
     if matching.is_empty() {
-        list.append(&crate::support::widgets::note_row(&gettextrs::gettext(
+        list.append(&crate::support::widgets::note_row(&gettext(
             "Nobody in this room has that name or ID.",
         )));
         return;
@@ -188,7 +186,7 @@ fn show(
     crate::support::paged::append_paged(
         list,
         Rc::new(matching),
-        &gettextrs::gettext("Show More People"),
+        &gettext("Show More People"),
         Rc::new(move |member: &crate::matrix::MemberInfo| {
             weak.upgrade().map_or_else(
                 || gtk::Label::new(None).upcast(),

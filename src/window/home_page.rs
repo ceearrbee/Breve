@@ -1,7 +1,5 @@
-//! Home is a page of the docked pane beside the tab view, not a tab. It shows when no
-//! conversation is docked, and the user can open it at any time. The tabs stay underneath.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 
 use super::MatrixClientWindow;
@@ -36,7 +34,6 @@ impl MatrixClientWindow {
         self.imp().home.borrow().clone()
     }
 
-    /// One Home serves every pane and is removed from the stack that held it.
     pub(super) fn put_home_in(&self, stack: &gtk::Stack) {
         let Some(home) = self.imp().home.borrow().clone() else {
             return;
@@ -76,7 +73,6 @@ impl MatrixClientWindow {
         self.show_page(TABS);
     }
 
-    /// With no conversation docked, the buddy list fills the window.
     pub(crate) fn leave_home(&self) {
         if !self.showing_home() {
             return;
@@ -88,7 +84,6 @@ impl MatrixClientWindow {
         }
     }
 
-    /// With no conversation docked, the panes are hidden too.
     pub(crate) fn retire_home(&self) {
         if self.imp().home.borrow().is_none() {
             return;
@@ -157,7 +152,7 @@ impl MatrixClientWindow {
         for parts in self.all_panes() {
             if let Some(header) = &parts.header {
                 let cover = if parts.is_showing_home() {
-                    Some(gettextrs::gettext("Home"))
+                    Some(gettext("Home"))
                 } else if parts.covers_tabs() {
                     space.clone()
                 } else {
@@ -171,15 +166,13 @@ impl MatrixClientWindow {
     }
 }
 
-/// What Alt+Home says when there's no Home to show: Home belongs to the Home layout.
-// The button opens Settings at Layout.
 pub(super) fn home_missing_notice(home_layout: bool) -> Option<adw::Toast> {
     (!home_layout).then(|| {
         adw::Toast::builder()
-            .title(gettextrs::gettext(
+            .title(gettext(
                 "Home is part of the Home layout. Choose that layout in Settings.",
             ))
-            .button_label(gettextrs::gettext("Choose Layout…"))
+            .button_label(gettext("Choose Layout…"))
             .action_name("app.choose-layout")
             .build()
     })

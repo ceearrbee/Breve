@@ -1,9 +1,5 @@
-//! Roving focus for the space tiles. It has one Tab stop (the selected tile, else the first), and
-//! Up, Down, Home and End move between tiles.
-
 use super::*;
 
-/// The tile that the arrow key moves to, from `at` among `count` tiles.
 pub(super) fn rove(at: usize, count: usize, key: gdk::Key) -> Option<usize> {
     if count == 0 {
         return None;

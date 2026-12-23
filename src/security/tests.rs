@@ -37,6 +37,21 @@ fn key_dialog_holds_until_saved() {
 
 // "Saved It" closes the dialog even before a copy.
 #[test]
+fn ended_session_keeps_unsaved_key() {
+    use adw::prelude::*;
+    skip_without_gtk!();
+    let host = adw::Window::new();
+    host.present();
+    let (dialog, copy) = super::key_dialog("EsTj 1234");
+    dialog.present(Some(&host));
+    crate::support::one_window::close_with_dialogs(&host);
+    assert!(host.is_visible() && host.visible_dialog().is_some());
+    copy.emit_clicked();
+    crate::support::one_window::close_with_dialogs(&host);
+    assert!(!host.is_visible());
+}
+
+#[test]
 fn saved_it_closes_key_dialog() {
     skip_without_gtk!();
     let (dialog, _) = key_dialog("EsTc 1234");
@@ -51,6 +66,31 @@ fn saved_it_closes_key_dialog() {
         .parent()
         .is_none()));
     window.close();
+}
+
+#[test]
+fn key_dialog_saves_to_file() {
+    skip_without_gtk!();
+    let (dialog, _) = key_dialog("EsTc 1234");
+    let extra = dialog.extra_child().expect("the key and its buttons");
+    assert!(button_labelled(&extra, "Save to File…").is_some());
+}
+
+#[cfg(unix)]
+#[gtk::test]
+async fn key_file_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a folder");
+    let path = dir.path().join("key.txt");
+    let chosen = crate::support::files::Chosen::Local(dir.path().join("key.txt"));
+    key_files::write_key(&chosen, "EsTc 1234".to_owned())
+        .await
+        .expect("saved");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "EsTc 1234\n");
+    let mode = std::fs::metadata(&path).expect("mode").permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let gone = crate::support::files::Chosen::Local(dir.path().join("none/key.txt"));
+    assert!(key_files::write_key(&gone, "k".to_owned()).await.is_err());
 }
 
 fn button_labelled(widget: &gtk::Widget, label: &str) -> Option<gtk::Button> {

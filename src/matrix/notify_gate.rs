@@ -1,9 +1,6 @@
-//! Gates notification pop-ups. The sound cue has its own switches on the GTK side.
-
 use super::notifications::{NoticeKind, Notification};
 use super::sync::SoundPing;
 
-/// Whether the cue plays is decided GTK-side by the sound switches.
 pub(super) fn cue_of(notification: &Notification) -> SoundPing {
     SoundPing {
         room_id: notification.room_id.clone(),
@@ -11,7 +8,6 @@ pub(super) fn cue_of(notification: &Notification) -> SoundPing {
     }
 }
 
-/// A call has its own switch besides the general notifications one.
 pub(super) fn popup_allowed(
     notification: &Notification,
     enabled: bool,
@@ -43,6 +39,7 @@ mod tests {
             message_image: None,
             room_avatar: None,
             event_id: None,
+            thread_root: None,
             sender: String::new(),
             sender_id: String::new(),
             timestamp_ms: 0,

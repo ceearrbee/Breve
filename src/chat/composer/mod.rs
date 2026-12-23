@@ -1,10 +1,10 @@
-//! Composer text, drafts, send/edit/reply and formatting, plus the per-message actions
-//! routed from a `ChatRow` (redact, report, forward, thread).
+use gettextrs::gettext;
 
 use super::*;
 use crate::matrix::ReplyBody;
 
 pub(in crate::chat) mod avatars;
+mod encryption_badge;
 pub(in crate::chat) mod field;
 pub(in crate::chat) mod row;
 mod state;
@@ -39,12 +39,7 @@ impl super::ChatView {
         self.save_draft_with(&self.composer_text(), drafts::set_and_share);
     }
 
-    /// [`Self::save_draft`] for a keystroke. The caller already read `text`.
-    pub(super) fn save_typed_draft(&self, text: &str) {
-        self.save_draft_with(text, drafts::set_while_typing);
-    }
-
-    fn save_draft_with(&self, text: &str, store: fn(&str, &str) -> bool) {
+    pub(in crate::chat) fn save_draft_with(&self, text: &str, store: fn(&str, &str) -> bool) {
         // Skip restores. Saving one would overwrite the draft it shows.
         if !self.imp().composer.saves_draft_now() {
             return;
@@ -76,7 +71,6 @@ impl super::ChatView {
         }
     }
 
-    /// Covers a draft that loaded after the room opened and fills only an empty composer.
     pub(super) fn take_loaded_draft(&self) {
         if !self.imp().composer.save_drafts.get() || !self.composer_text().is_empty() {
             return;
@@ -116,7 +110,6 @@ impl super::ChatView {
                 return;
             }
             ComposeOutcome::Edit(id, body) => {
-                // An edit with no change would only add the edited mark.
                 if self.edit_has_changes() {
                     self.send_command(TimelineCommand::Edit(id, body));
                 }
@@ -125,7 +118,6 @@ impl super::ChatView {
             }
             ComposeOutcome::Send(body) => body,
         };
-        // `s/old/new` and `+:emoji:` act on the last message, with no reply.
         if self.imp().composer.replying.borrow().is_none() {
             if let Some(quick) = super::quick::quick_action(&body) {
                 if self.run_quick(quick, &body) {
@@ -209,11 +201,8 @@ impl super::ChatView {
             RowAction::EndPoll(poll_id, stable) => self.confirm_end_poll(poll_id, stable),
             RowAction::Pin(event_id) => self.send_command(TimelineCommand::Pin(event_id)),
             RowAction::MarkUnreadFrom(event_id) => {
-                // Unread markers apply to the main timeline only.
                 if self.imp().thread_root.borrow().is_some() {
-                    self.toast(&gettextrs::gettext(
-                        "Mark Unread isn't available in threads",
-                    ));
+                    self.toast(&gettext("Mark Unread isn't available in threads"));
                     return;
                 }
                 // Hold back the read receipt for this open, or it would clear the mark. The next
@@ -261,7 +250,7 @@ impl super::ChatView {
             .min_content_height(360)
             .build();
         let dialog = adw::Dialog::builder()
-            .title(gettextrs::gettext("View Source"))
+            .title(gettext("View Source"))
             .content_width(crate::support::dialog::FORM_WIDTH)
             .content_height(560)
             .build();
@@ -269,7 +258,7 @@ impl super::ChatView {
         let copy = gtk::Button::builder()
             .icon_name("edit-copy-symbolic")
             .build();
-        crate::support::widgets::name_control(&copy, &gettextrs::gettext("Copy"));
+        crate::support::widgets::name_control(&copy, &gettext("Copy"));
         copy.add_css_class("flat");
         let info_owned = info.to_owned();
         copy.connect_clicked(move |button| {
@@ -318,7 +307,6 @@ impl super::ChatView {
         }
     }
 
-    /// Only stores the setting, and the settings-changed handler updates this view.
     pub(super) fn set_technical(&self, show: bool) {
         if let Some(room) = self.imp().room.borrow().as_ref() {
             crate::settings::set_room_events_open(&room.room_id(), show);
@@ -337,10 +325,6 @@ impl super::ChatView {
         buffer.place_cursor(&buffer.end_iter());
         imp.message_entry.grab_focus();
         imp.editing_banner.set_reveal_child(true);
-    }
-
-    pub(super) fn in_compose_context(&self) -> bool {
-        self.imp().composer.in_context()
     }
 
     pub(super) fn apply_spellcheck_setting(&self) {
@@ -396,9 +380,9 @@ impl super::ChatView {
 
     fn name_send_button(&self) {
         let words = if self.imp().composer.is_editing() {
-            gettextrs::gettext("Save")
+            gettext("Save")
         } else {
-            gettextrs::gettext("Send")
+            gettext("Send")
         };
         crate::support::widgets::name_control(&*self.imp().send_button, &words);
     }
@@ -441,9 +425,9 @@ impl super::ChatView {
         let stamp = self.imp().compose_generation.current();
         crate::support::widgets::confirm(
             self,
-            &gettextrs::gettext("Discard Changes?"),
-            &gettextrs::gettext("Your edits to this message will be discarded."),
-            &gettextrs::gettext("Discard"),
+            &gettext("Discard Changes?"),
+            &gettext("Your edits to this message will be discarded."),
+            &gettext("Discard"),
             weak!(self as view, move || {
                 if view.imp().compose_generation.is_current(stamp) {
                     then(&view);
@@ -452,7 +436,6 @@ impl super::ChatView {
         );
     }
 
-    // Restores the discarded text to the field if it's free, and otherwise asks first.
     fn discard_send(&self, id: TimelineEventItemId, text: Option<&str>) {
         // An active reply would send the restored text as a reply to another message.
         let field_free = self.imp().composer.field_free(&self.composer_text());
@@ -469,9 +452,9 @@ impl super::ChatView {
                 let stamp = self.imp().compose_generation.current();
                 crate::support::widgets::confirm(
                     self,
-                    &gettextrs::gettext("Delete Unsent Message?"),
-                    &gettextrs::gettext("The message text will be lost."),
-                    &gettextrs::gettext("Delete"),
+                    &gettext("Delete Unsent Message?"),
+                    &gettext("The message text will be lost."),
+                    &gettext("Delete"),
                     weak!(self as view, move || {
                         if view.imp().compose_generation.is_current(stamp) {
                             view.send_command(TimelineCommand::DiscardSend(id.clone()));
@@ -486,13 +469,13 @@ impl super::ChatView {
     fn confirm_redact(&self, id: TimelineEventItemId, own: bool) {
         let body = redact_wording(own);
         let reason = gtk::Entry::builder()
-            .placeholder_text(gettextrs::gettext("Reason (optional)"))
+            .placeholder_text(gettext("Reason (optional)"))
             .input_hints(crate::support::widgets::PROSE)
             .build();
         let dialog = crate::support::widgets::confirm_dialog(
-            &gettextrs::gettext("Delete This Message?"),
+            &gettext("Delete This Message?"),
             &body,
-            &gettextrs::gettext("Delete"),
+            &gettext("Delete"),
             adw::ResponseAppearance::Destructive,
             glib::clone!(
                 #[weak(rename_to = view)]
@@ -515,9 +498,9 @@ impl super::ChatView {
     fn confirm_end_poll(&self, poll_id: String, stable: bool) {
         crate::support::widgets::confirm(
             self,
-            &gettextrs::gettext("End This Poll?"),
-            &gettextrs::gettext("No more votes can be cast once the poll ends."),
-            &gettextrs::gettext("End"),
+            &gettext("End This Poll?"),
+            &gettext("No more votes can be cast once the poll ends."),
+            &gettext("End"),
             weak!(self as view, move || {
                 view.send_command(TimelineCommand::EndPoll {
                     poll_id: poll_id.clone(),
@@ -609,7 +592,6 @@ impl super::ChatView {
         self.apply_edit(&new_text, cursor);
     }
 
-    /// Wraps the selection in `<font color>`, as Markdown has no color.
     pub(super) fn build_color_popover(&self) -> gtk::Popover {
         let grid = gtk::FlowBox::builder()
             .max_children_per_line(4)
@@ -655,7 +637,6 @@ impl super::ChatView {
         self.apply_edit(&text, cursor);
     }
 
-    /// Appends the mention pill, with a space before it where one is missing.
     pub(crate) fn insert_mention(&self, name: &str, user_id: &str) {
         let link = super::helpers::mention_link("", name, user_id);
         let text = super::helpers::with_mention(&self.composer_text(), &link);
@@ -663,10 +644,11 @@ impl super::ChatView {
         self.apply_edit(&text, cursor);
     }
 
-    pub(crate) fn set_encrypted(&self, encrypted: Option<bool>) {
+    pub(crate) fn set_encrypted(&self, encrypted: Option<bool>, public: bool) {
         self.imp()
             .composer_placeholder
-            .set_label(&composer_prompt(encrypted));
+            .set_label(&composer_prompt(encrypted, public));
+        self.show_lock(encrypted.into());
     }
 
     pub(super) fn apply_formatting_shortcut(&self, format: super::helpers::Formatting) {
@@ -679,7 +661,6 @@ impl super::ChatView {
     }
 }
 
-/// Plays the sent-message sound if enabled and ticks the first-steps card.
 pub(super) fn after_send() {
     if crate::settings::SENT_SOUND.get() {
         crate::shell::sound::play(crate::shell::sound::Event::MessageSent);
@@ -687,29 +668,28 @@ pub(super) fn after_send() {
     crate::onboarding::checklist_card::record(crate::onboarding::checklist::Item::Message);
 }
 
-/// Only a known plain room says it isn't encrypted, and an unknown state makes no claim.
-pub(super) fn composer_prompt(encrypted: Option<bool>) -> String {
+/// Only a known plain room says it isn't encrypted, and an unknown state makes no claim. Anyone can
+/// join a public room, so a missing encryption is normal there and the lock beside the field states it.
+pub(super) fn composer_prompt(encrypted: Option<bool>, public: bool) -> String {
     match encrypted {
-        Some(true) => gettextrs::gettext("Write an encrypted message…"),
-        Some(false) => gettextrs::gettext("Write a message (not encrypted)…"),
-        None => gettextrs::gettext("Write a message…"),
+        Some(true) => gettext("Write an encrypted message…"),
+        Some(false) if !public => gettext("Write a message (not encrypted)…"),
+        _ => gettext("Write a message…"),
     }
 }
 
 /// Redaction removes one message, so the wording claims no wider scope.
 pub(super) fn redact_wording(own: bool) -> String {
     if own {
-        gettextrs::gettext("This deletes the message for everyone in the room.")
+        gettext("This deletes the message for everyone in the room.")
     } else {
-        gettextrs::gettext("This deletes another person's message for everyone in the room.")
+        gettext("This deletes another person's message for everyone in the room.")
     }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum DiscardRoute {
-    // No text to keep, such as an attachment.
     Plain,
-    // Restore the text to the empty message field.
     GiveBack,
     // Field has text, or an edit or reply is active, so ask before discarding.
     Ask,

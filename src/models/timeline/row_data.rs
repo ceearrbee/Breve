@@ -1,8 +1,9 @@
+use gettextrs::gettext;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::*;
 
-/// Content part of [`RowData`]. A change bumps `revision`. The bound row renders again.
+/// A change bumps `revision`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub(super) struct RowContent {
     pub(super) kind: ItemKind,
@@ -20,19 +21,15 @@ pub(super) struct RowContent {
     pub(super) sender: String,
     pub(super) sender_id: String,
     pub(super) utd_session_id: String,
-    /// Label of the help button on an undecryptable message. Empty means no button.
     pub(super) utd_help: String,
     pub(super) event_id: String,
-    /// The SDK can change it later, once one of the sender's devices becomes known.
     pub(super) trust: Trust,
-    /// A vote or an end changes no other field. The row needs this one to notice it.
+    /// A vote or an end changes no other field.
     pub(super) poll: Option<PollData>,
-    /// The message a state line pinned or unpinned.
     pub(super) state_target: String,
 }
 
 impl RowContent {
-    /// `update` compares two hashes. No copy of the strings is kept.
     pub(super) fn hash_value(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
         self.hash(&mut hasher);
@@ -46,21 +43,20 @@ pub(super) struct RowData {
     pub(super) room_event_class: u8,
     pub(super) location_uri: String,
     pub(super) send_failure: SendFailure,
+    pub(super) send_said: String,
     pub(super) aux_send: AuxSend,
-    /// Media echo progress, which stays out of `RowContent` so a tick doesn't render the row again.
+    /// Media echo progress stays out of `RowContent` so a tick doesn't render the row again.
     pub(super) upload_permille: i32,
     pub(super) timestamp: String,
     pub(super) relative_age: String,
     pub(super) subject: String,
     pub(super) subject_id: String,
-    /// A stable vote or end, which the timeline passes to its poll.
     pub(super) poll_relation: Option<PollRelation>,
     pub(super) sticker: bool,
     pub(super) can_delete: bool,
     pub(super) can_edit: bool,
     pub(super) thread_updated: String,
     pub(super) markup: MarkupSource,
-    /// Message content, for a preview that came with it (MSC4095).
     pub(super) content_json: Option<std::sync::Arc<serde_json::Value>>,
 }
 
@@ -70,15 +66,12 @@ pub(super) enum MarkupSource {
     None,
     Plain,
     Html(String),
-    /// A plain lead without a link, then the caption, from its HTML if it has one.
     Attachment {
         lead: String,
         html: Option<String>,
     },
 }
 
-/// `collapse_room_events` folds a state line into the room-events summary. `now_ms` is the
-/// time for the relative age.
 pub(super) fn row_data(item: &TimelineItem, collapse_room_events: bool, now_ms: u64) -> RowData {
     if let Some(event) = item.as_event() {
         event_row(event, collapse_room_events, now_ms)
@@ -111,12 +104,12 @@ fn event_row(event: &EventTimelineItem, collapse_room_events: bool, now_ms: u64)
         Some(super::stable_poll::StableEvent::Start(poll)) if !poll.question.is_empty() => {
             (ItemKind::Poll, poll.question.clone())
         }
-        Some(super::stable_poll::StableEvent::Start(_)) => {
-            (ItemKind::Poll, gettextrs::gettext("Poll"))
-        }
-        // A vote or an end is part of its poll, never a row of its own.
+        Some(super::stable_poll::StableEvent::Start(_)) => (ItemKind::Poll, gettext("Poll")),
         Some(super::stable_poll::StableEvent::Relation(_)) => (ItemKind::Other, String::new()),
-        None => classify_content(content, &sender),
+        None => super::state_line::pack_row_line(event, &sender).map_or_else(
+            || classify_content(content, &sender),
+            |line| (ItemKind::State, line),
+        ),
     };
     let body = match classified {
         ItemKind::Redacted => super::redaction::deleted_line_of(event).unwrap_or(body),
@@ -124,7 +117,6 @@ fn event_row(event: &EventTimelineItem, collapse_room_events: bool, now_ms: u64)
     };
     let kind = collapse_kind(classified, collapse_room_events);
     let ts_ms = u64::from(event.timestamp().0);
-    // The user the line is about. A state row shows their avatar, which opens the profile.
     let subject = membership_subject_of(content);
     let (subject, subject_id) = state_subject(
         subject
@@ -160,6 +152,7 @@ fn event_row(event: &EventTimelineItem, collapse_room_events: bool, now_ms: u64)
         room_event_class: room_event_class(content),
         location_uri: location_uri(content),
         send_failure: classify_send_failure(event.send_state()),
+        send_said: super::mapping::send_said(event.send_state()),
         aux_send: classify_aux_send(event.edit_send_state(), event.redaction_send_state()),
         upload_permille: super::upload::upload_permille(event.send_state()),
         timestamp: format_time(event.timestamp()),
@@ -168,8 +161,7 @@ fn event_row(event: &EventTimelineItem, collapse_room_events: bool, now_ms: u64)
         )),
         subject,
         subject_id,
-        // A sticker shows only its image. The body keeps the shortcode for notifications, reply
-        // quotes and failed loads.
+        // The body keeps the shortcode for notifications, reply quotes and failed loads.
         sticker: content.as_sticker().is_some(),
         poll_relation: match stable {
             Some(super::stable_poll::StableEvent::Relation(relation)) => Some(relation),
@@ -191,7 +183,6 @@ fn message_row(data: &mut RowData, event: &EventTimelineItem) {
     data.content_json = event
         .latest_json()
         .and_then(|raw| raw.get_field::<serde_json::Value>("content").ok().flatten())
-        // The newest JSON of an edited message is the edit. Its new content is what counts.
         .map(|content| match content.get("m.new_content") {
             Some(new) => new.clone(),
             None => content,
@@ -231,13 +222,11 @@ fn message_row(data: &mut RowData, event: &EventTimelineItem) {
                 &latest.content,
                 &crate::matrix::profile_sender_name(&latest.sender_profile, &latest.sender),
             );
-            data.thread_updated = format_time(latest.timestamp);
+            data.thread_updated = crate::support::time::row_stamp_ms(u64::from(latest.timestamp.0));
         }
     }
 }
 
-/// `None` for any other event, or for a poll with no event ID yet. A stable poll has no votes
-/// here; [`super::stable_poll::tally`] adds them.
 pub(super) fn poll_data(event: &EventTimelineItem) -> Option<PollData> {
     if let Some(super::stable_poll::StableEvent::Start(poll)) = super::stable_poll::of_event(event)
     {
@@ -280,7 +269,6 @@ pub(super) fn poll_data(event: &EventTimelineItem) -> Option<PollData> {
     })
 }
 
-// From `latest_edit_json`. `None` if there is no edit.
 fn edit_timestamp_ms(event: &EventTimelineItem) -> Option<u64> {
     use matrix_sdk::ruma::MilliSecondsSinceUnixEpoch;
     let ts = event
@@ -290,18 +278,13 @@ fn edit_timestamp_ms(event: &EventTimelineItem) -> Option<u64> {
     Some(u64::from(ts.0))
 }
 
-/// The read marker becomes the "New messages" line, and the timeline start says nothing is
-/// earlier.
 pub(super) fn virtual_row(virtual_item: &VirtualTimelineItem) -> (ItemKind, Option<String>) {
     match virtual_item {
         VirtualTimelineItem::DateDivider(ts) => (ItemKind::DateDivider, Some(format_date(*ts))),
         VirtualTimelineItem::TimelineStart => (
             ItemKind::TimelineStart,
-            Some(gettextrs::gettext("Beginning of the conversation")),
+            Some(gettext("Beginning of the conversation")),
         ),
-        VirtualTimelineItem::ReadMarker => (
-            ItemKind::UnreadDivider,
-            Some(gettextrs::gettext("New messages")),
-        ),
+        VirtualTimelineItem::ReadMarker => (ItemKind::UnreadDivider, Some(gettext("New messages"))),
     }
 }

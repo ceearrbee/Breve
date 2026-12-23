@@ -424,34 +424,6 @@ template $Preferences: Adw.Window {
               title: _("Layout");
             }
 
-            Adw.PreferencesGroup {
-              title: _("Buddy list");
-
-              Adw.ComboRow roster_layout_row {
-                title: _("Group by");
-                model: Gtk.StringList {
-                  strings [_("Type"), _("None"), _("Space")]
-                };
-              }
-
-              Adw.SwitchRow spaces_reorder_row {
-                title: _("Edit spaces");
-                subtitle: _("Drag and pin spaces in the sidebar");
-              }
-
-              Adw.SwitchRow roster_on_right_row {
-                title: _("Buddy list on the right");
-              }
-
-              Adw.SwitchRow icon_strip_on_right_row {
-                title: _("Icon column on the right of the list");
-              }
-
-              Adw.SwitchRow auto_scale_row {
-                title: _("Show names only in narrow windows");
-              }
-            }
-
             // No tabs show when the buddy list switches the conversation.
             Adw.PreferencesGroup tabs_group {
               title: _("Tabs");
@@ -511,6 +483,14 @@ template $Preferences: Adw.Window {
             }
 
           };
+        }
+
+        // `buddy_list_page.rs` fills it.
+        Adw.ViewStackPage {
+          name: "buddy-list";
+          title: _("Buddy List");
+          icon-name: "view-list-symbolic";
+          child: Adw.PreferencesPage buddy_list_page {};
         }
 
         Adw.ViewStackPage {
@@ -922,7 +902,7 @@ template $Preferences: Adw.Window {
           title: _("Advanced");
           icon-name: "help-about-symbolic";
 
-          // `advanced_rows.rs` adds Feedback at the head and Developer at the end.
+          // `advanced_rows.rs` adds Show advanced options and Feedback first, Developer and Reset last.
           child: Adw.PreferencesPage diagnostics_page {
             Adw.PreferencesGroup {
               title: _("Log");

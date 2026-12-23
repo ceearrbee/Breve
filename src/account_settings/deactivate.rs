@@ -1,6 +1,5 @@
-//! Deactivates the account, except under OAuth, where the homeserver's own account page does it.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
 use super::AccountPages;
@@ -8,20 +7,25 @@ use crate::matrix::{AccountPage, Confirm, Proof};
 
 impl AccountPages {
     pub(super) fn confirm_deactivate(&self) {
+        let this = self.clone();
+        if crate::support::parent_prompt::guard(self.upcast_ref(), move || {
+            this.confirm_deactivate();
+        }) {
+            return;
+        }
         let oauth = self
             .client()
             .is_some_and(|client| crate::matrix::uses_oauth(&client));
         self.deactivate_dialog(oauth).present(Some(self));
     }
 
-    // With `oauth` set, the dialog omits options the homeserver's account page would ignore.
     fn deactivate_dialog(&self, oauth: bool) -> adw::AlertDialog {
         let copy = DeactivateCopy::new(oauth);
-        let erase = gtk::CheckButton::with_label(&gettextrs::gettext(
+        let erase = gtk::CheckButton::with_label(&gettext(
             "Ask your homeserver to delete all your messages",
         ));
         let dialog = crate::support::widgets::confirm_dialog(
-            &gettextrs::gettext("Deactivate your account?"),
+            &gettext("Deactivate your account?"),
             &copy.body,
             &copy.verb,
             adw::ResponseAppearance::Destructive,
@@ -67,7 +71,7 @@ impl AccountPages {
                     });
                 }
                 Ok(Confirm::Unsupported | Confirm::Approve { .. }) => {
-                    window.toast(&gettextrs::gettext(
+                    window.toast(&gettext(
                         "Your homeserver sent a request that Breve doesn't support.",
                     ));
                 }
@@ -78,9 +82,9 @@ impl AccountPages {
 
     fn prove(&self, erase: bool, password: bool, proof: impl Fn(String) -> Proof + 'static) {
         let body = if password {
-            gettextrs::gettext("Enter your account password to confirm.")
+            gettext("Enter your account password to confirm.")
         } else {
-            gettextrs::gettext("Confirm in your browser, then select Continue.")
+            gettext("Confirm in your browser, then select Continue.")
         };
         let window = self.downgrade();
         let go = move |text: String| {
@@ -88,10 +92,7 @@ impl AccountPages {
                 window.finish_deactivate(erase, proof(text));
             }
         };
-        let (heading, verb) = (
-            gettextrs::gettext("Deactivate Account?"),
-            gettextrs::gettext("Deactivate"),
-        );
+        let (heading, verb) = (gettext("Deactivate Account?"), gettext("Deactivate"));
         let appearance = adw::ResponseAppearance::Destructive;
         if password {
             crate::support::password_dialog::password_dialog(&heading, &body, &verb, appearance, go)
@@ -119,8 +120,8 @@ impl AccountPages {
         );
     }
 
-    // Awaits `work` and passes the value to `then` if the window is still open. If it closed and
-    // `gone` holds for the value, the account is already gone, so this removes the session.
+    // If the window closed and `gone` holds for the value, the account is already gone, so this
+    // removes the session.
     fn after_request<T: 'static>(
         &self,
         work: impl std::future::Future<Output = T> + 'static,
@@ -156,11 +157,7 @@ impl AccountPages {
     }
 
     fn deactivate_failed(&self, error: &str) {
-        crate::moderation::report_failure(
-            self,
-            &gettextrs::gettext("Couldn't deactivate account."),
-            error,
-        );
+        crate::moderation::report_failure(self, &gettext("Couldn't deactivate account."), error);
     }
 }
 
@@ -174,17 +171,17 @@ impl DeactivateCopy {
     fn new(oauth: bool) -> Self {
         if oauth {
             return Self {
-                body: gettextrs::gettext(
+                body: gettext(
                     "Breve will open your homeserver's account page to deactivate your account. This can't be undone.",
                 ),
-                verb: gettextrs::gettext("Open Page"),
+                verb: gettext("Open Page"),
             };
         }
         Self {
-            body: gettextrs::gettext(
+            body: gettext(
                 "You'll leave every room and all your devices will be signed out. This can't be undone.",
             ),
-            verb: gettextrs::gettext("Deactivate"),
+            verb: gettext("Deactivate"),
         }
     }
 }

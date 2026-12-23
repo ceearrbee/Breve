@@ -1,8 +1,6 @@
-//! Homeserver row of Diagnostics, from `crate::matrix::homeserver_facts`.
-//! It shows the unstable features Breve reads and the endpoints the server didn't serve this run.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
 use super::Preferences;
@@ -14,7 +12,7 @@ impl Preferences {
             return;
         }
         let row = adw::ExpanderRow::builder()
-            .title(gettextrs::gettext("Homeserver"))
+            .title(gettext("Homeserver"))
             .build();
         let group = imp
             .platform_limits_row
@@ -24,6 +22,7 @@ impl Preferences {
             return;
         };
         group.add(&row);
+        crate::support::advanced::bind(&row);
         imp.homeserver_row.replace(Some(row.clone()));
         let client = client.clone();
         crate::support::widgets::on_tokio_ok(
@@ -47,7 +46,7 @@ impl Preferences {
 fn lines(facts: &crate::matrix::HomeserverFacts) -> Vec<(String, String)> {
     let list = |items: &[String]| {
         if items.is_empty() {
-            gettextrs::gettext("None")
+            gettext("None")
         } else {
             items.join(", ")
         }
@@ -58,16 +57,10 @@ fn lines(facts: &crate::matrix::HomeserverFacts) -> Vec<(String, String)> {
         .map(|name| (*name).to_owned())
         .collect();
     vec![
-        (
-            gettextrs::gettext("Address"),
-            facts.homeserver_base_url.clone(),
-        ),
-        (gettextrs::gettext("Matrix versions"), list(&facts.versions)),
-        (
-            gettextrs::gettext("Supported features"),
-            list(&facts.features),
-        ),
-        (gettextrs::gettext("Not supported"), list(&missing)),
+        (gettext("Address"), facts.homeserver_base_url.clone()),
+        (gettext("Matrix versions"), list(&facts.versions)),
+        (gettext("Supported features"), list(&facts.features)),
+        (gettext("Not supported"), list(&missing)),
     ]
 }
 

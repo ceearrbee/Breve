@@ -1,6 +1,3 @@
-//! Profiles on disk. A profile is the directory `<data>/<app-id>/profiles/<name>` with its label
-//! and isolated mark. Cache and settings use the same relative path under their roots.
-
 use std::path::{Path, PathBuf};
 
 use super::name::{Parsed, ProfileName};
@@ -9,7 +6,6 @@ use super::Profile;
 
 pub(crate) const PROFILES: &str = "profiles";
 const LABEL_FILE: &str = "label";
-// Names the profile a start with no `--profile` opens. No profile name starts with a dot.
 const DEFAULT_FILE: &str = ".default";
 const ISOLATED_FILE: &str = "isolated";
 pub(crate) const LOCK_FILE: &str = "instance.lock";
@@ -60,8 +56,6 @@ impl Entry {
     }
 }
 
-/// Opens the profile `name`. A new profile is an error unless `create` is set. `isolated` applies
-/// only to a new profile.
 pub(crate) fn open(
     roots: &Roots,
     name: ProfileName,
@@ -119,8 +113,6 @@ fn read_label(dir: &Path) -> Option<String> {
     super::clean_label(&text)
 }
 
-/// Each named profile, sorted by name. A symlink, a file, or a directory whose name isn't a valid
-/// profile name is not a profile.
 pub(crate) fn list(roots: &Roots) -> Vec<Entry> {
     sweep(roots);
     let Ok(entries) = std::fs::read_dir(roots.profiles_dir()) else {
@@ -157,8 +149,8 @@ pub(crate) fn create(roots: &Roots, label: &str, isolated: bool) -> Result<Entry
     let name = base.unique(&taken);
     refuse_links(roots, &name).map_err(|_| CreateError::Link)?;
     let dir = roots.data.join(super::storage_key_of(Some(&name)));
-    // Only a new directory counts. A second window that creates the same name at once gets an
-    // error and never the other window's profile.
+    // Only a new directory counts, so a second window that creates the same name at once never gets
+    // the other window's profile.
     std::fs::create_dir_all(roots.profiles_dir()).map_err(CreateError::Io)?;
     crate::support::paths::private_dir_builder()
         .create(&dir)
@@ -176,8 +168,6 @@ pub(crate) fn create(roots: &Roots, label: &str, isolated: bool) -> Result<Entry
     })
 }
 
-/// Profile a start with no `--profile` opens. `None` (the unnamed profile) also covers a missing
-/// file, a bad name and a deleted profile.
 pub(crate) fn default_name(roots: &Roots) -> Option<ProfileName> {
     let name = default_mark(roots)?;
     list(roots)
@@ -191,7 +181,6 @@ fn default_mark(roots: &Roots) -> Option<ProfileName> {
     ProfileName::parse(text.trim()).ok()?.named()
 }
 
-/// `None` restores the unnamed profile as the default.
 pub(crate) fn set_default(roots: &Roots, name: Option<&ProfileName>) -> std::io::Result<()> {
     let path = roots.profiles_dir().join(DEFAULT_FILE);
     match name {
@@ -206,7 +195,6 @@ pub(crate) fn set_default(roots: &Roots, name: Option<&ProfileName>) -> std::io:
     }
 }
 
-/// Changes only the label and keeps the name, and with it the store and keyring items.
 pub(crate) fn rename(roots: &Roots, name: &ProfileName, label: &str) -> Result<Entry, RenameError> {
     let label = super::clean_label(label).ok_or(RenameError::NoName)?;
     refuse_links(roots, name).map_err(|_| RenameError::Link)?;
@@ -259,10 +247,8 @@ pub(crate) fn lock_path(roots: &Roots, name: Option<&ProfileName>) -> PathBuf {
     roots.data.join(super::storage_key_of(name)).join(LOCK_FILE)
 }
 
-/// The lock on a profile that is being deleted. While it's held, the profile can't start.
-/// [`Deletion::retire`] first moves each directory aside, which removes the profile from the list
-/// in one step. The caller then deletes the keyring items and the launcher, and
-/// [`Deletion::finish`] removes the moved directories.
+/// While held, the profile can't start. Call [`Deletion::retire`], delete keyring items and
+/// launcher, then [`Deletion::finish`].
 #[derive(Debug)]
 pub(crate) struct Deletion {
     _lock: std::fs::File,
@@ -271,7 +257,7 @@ pub(crate) struct Deletion {
     retired: Vec<PathBuf>,
 }
 
-// Prefix of a directory that a delete moved aside. A name with a dot is never a profile name.
+// A name with a dot is never a profile name.
 const GONE: &str = ".gone-";
 
 pub(crate) fn begin_delete(roots: &Roots, name: &ProfileName) -> Result<Deletion, DeleteError> {
@@ -297,8 +283,7 @@ impl Deletion {
         &self.name
     }
 
-    /// Moves each of the profile's directories aside under a non-profile name. A rename is one step
-    /// on one file system. If one fails, the earlier ones move back and the profile is unchanged.
+    /// A rename is one step on one file system. If one fails, the earlier ones move back.
     pub(crate) fn retire(&mut self) -> Result<(), DeleteError> {
         use rand::distr::{Alphanumeric, SampleString};
         refuse_links(&self.roots, &self.name).map_err(|_| DeleteError::Link)?;
@@ -335,7 +320,6 @@ impl Deletion {
         let mut first = Ok(());
         for dir in &self.retired {
             match remove_gone(dir) {
-                // Another sweep already removed it.
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                     first = first.and(Err(DeleteError::Io(error)));
                 }
@@ -355,16 +339,16 @@ fn remove_gone(path: &Path) -> std::io::Result<()> {
     }
 }
 
-// A sweep waits this long before removing a moved-aside directory. A delete in another process
-// moves its directories back if a later one fails to move.
+// A delete in another process moves its directories back if a later move fails, so a sweep waits
+// this long.
 const GONE_MIN_AGE: std::time::Duration = std::time::Duration::from_secs(60);
 
 pub(crate) fn sweep(roots: &Roots) {
     sweep_older_than(roots, GONE_MIN_AGE);
 }
 
-// Time since the entry was moved aside. A rename updates the change time and leaves the modified
-// time. An unreadable or future time gives zero and keeps the entry.
+// A rename updates the change time and leaves the modified time. An unreadable or future time gives
+// zero, which keeps the entry.
 #[cfg(unix)]
 fn age_of(metadata: &std::fs::Metadata) -> std::time::Duration {
     use std::os::unix::fs::MetadataExt;
@@ -377,7 +361,6 @@ fn age_of(metadata: &std::fs::Metadata) -> std::time::Duration {
         .unwrap_or_default()
 }
 
-// Windows has no change time, so the modified time stands in.
 #[cfg(not(unix))]
 fn age_of(metadata: &std::fs::Metadata) -> std::time::Duration {
     metadata

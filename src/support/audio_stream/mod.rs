@@ -1,6 +1,3 @@
-//! Audio-only `playbin` behind a `gtk::MediaStream`, for voice messages at 1.5x or 2x.
-//! `gtk::MediaFile` has no rate control. [`crate::support::media::retire`] holds a finished stream.
-
 pub(crate) mod speed;
 #[cfg(test)]
 mod tests;
@@ -17,8 +14,8 @@ glib::wrapper! {
 }
 
 impl AudioStream {
-    /// Sets mute and volume before any play. The sound server's remembered mute of an
-    /// earlier stream then doesn't carry over.
+    /// Sets mute and volume before any play, so the sound server's remembered mute of an earlier
+    /// stream doesn't carry over.
     pub(crate) fn for_file(file: &gio::File) -> Self {
         let stream: Self = glib::Object::new();
         stream.imp().open(file);
@@ -29,7 +26,6 @@ impl AudioStream {
         Self::for_file(&gio::File::for_path(path))
     }
 
-    /// A prepared stream seeks to its current position to apply the rate.
     pub(crate) fn set_rate(&self, rate: f64) {
         self.imp().set_rate(rate);
     }
@@ -60,9 +56,7 @@ mod imp {
         watch: RefCell<Option<gst::bus::BusWatchGuard>>,
         poll: RefCell<Option<glib::SourceId>>,
         rate: Cell<f64>,
-        // Rate of the last seek, which is the rate the pipeline has.
         sent: Cell<f64>,
-        // Target of a GTK seek still waiting for its async-done.
         seeking: Cell<Option<i64>>,
     }
 
@@ -159,7 +153,6 @@ mod imp {
             };
             let pipeline = gst::ElementFactory::make("playbin").build().map_err(fail)?;
             pipeline.set_property("uri", file.uri().as_str());
-            // Discard embedded cover art.
             if let Ok(sink) = gst::ElementFactory::make("fakesink").build() {
                 pipeline.set_property("video-sink", sink.to_value());
             }
@@ -225,7 +218,6 @@ mod imp {
                 .is_some_and(|pipeline| pipeline.set_state(state).is_ok())
         }
 
-        // Flush seek to `at` microseconds at the stream's rate.
         fn seek_pipeline(&self, at: i64) -> Result<(), glib::BoolError> {
             let pipeline = self
                 .pipeline()
@@ -254,14 +246,13 @@ mod imp {
             }
         }
 
-        // In microseconds.
+        // Position in microseconds.
         fn position(&self) -> Option<i64> {
             self.pipeline()?
                 .query_position::<gst::ClockTime>()
                 .map(|time| micros_of(time.nseconds()))
         }
 
-        // Microseconds; 0 when the file doesn't say.
         fn duration(&self) -> i64 {
             self.pipeline()
                 .and_then(|pipeline| pipeline.query_duration::<gst::ClockTime>())
@@ -275,7 +266,7 @@ mod imp {
                 && query.result().0
         }
 
-        // Pushes the position to GTK. It is only valid on a prepared stream.
+        // The position is only valid on a prepared stream.
         fn tick(&self) {
             let obj = self.obj();
             if !obj.is_prepared() {
@@ -320,7 +311,7 @@ mod imp {
                 }
                 MessageView::Error(error) => {
                     tracing::warn!(error = %error.error(), "audio stream failed");
-                    // `set_error` pauses a playing stream, and the pipeline stops after it.
+                    // `set_error` pauses a playing stream, so stop the pipeline after it.
                     obj.set_error(error.error());
                     self.stop_poll();
                     self.set_state(gst::State::Null);
@@ -329,8 +320,6 @@ mod imp {
             }
         }
 
-        // The first async-done prepares the stream with the file length, and later ones end a GTK
-        // seek.
         fn on_async_done(&self, message: &gst::Message) {
             let obj = self.obj();
             let from_pipeline = self

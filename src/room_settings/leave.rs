@@ -1,8 +1,6 @@
-//! Leave the room or forget it, each after a confirmation. A homeserver refusal shows a toast.
-//! Leaving goes through `shell::leave`.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::{RoomObject, RoomSettingsWindow};
 
@@ -26,7 +24,7 @@ impl RoomSettingsWindow {
                 let room = room.clone();
                 settings.remove_the_room(
                     async move { crate::matrix::forget_room(&room).await },
-                    gettextrs::gettext("Breve can't forget the room. Try again."),
+                    gettext("Breve can't forget the room. Try again."),
                 );
             }),
         );
@@ -44,7 +42,6 @@ impl RoomSettingsWindow {
         });
     }
 
-    // The tabs close even if this window closed during the request.
     fn remove_the_room<E>(
         &self,
         request: impl std::future::Future<Output = Result<(), E>> + Send + 'static,

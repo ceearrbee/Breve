@@ -1,14 +1,12 @@
-//! The About section shows the topic in three lines, rich if `m.topic` has an HTML part (MSC3765).
 //! A link whose text isn't its URL also shows the URL, so link text can't hide its target.
 
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::{section, Data};
 use crate::room_directory::RoomDirectoryDialog;
 
-// Lines of the topic before Show More.
 const LINES: i32 = 3;
-// A topic longer than this, or with more lines than `LINES`, gets Show More.
 const SHORT_CHARS: usize = 180;
 
 impl RoomDirectoryDialog {
@@ -23,7 +21,7 @@ impl RoomDirectoryDialog {
             slot.remove_css_class("directory-section");
             return;
         }
-        let content = section(slot, &gettextrs::gettext("About"));
+        let content = section(slot, &gettext("About"));
         let source = html.unwrap_or(plain);
         let markup = spell_out_links(&crate::models::topic_to_pango(&source));
         let label = gtk::Label::builder()
@@ -47,7 +45,6 @@ impl RoomDirectoryDialog {
             }
         ));
         content.append(&label);
-        // A wide pane shows the whole topic, with nothing to collapse.
         if !self.is_wide() && needs_more(&markup) {
             let more = gtk::Button::builder()
                 .label(more_words(data.about_open))
@@ -82,20 +79,18 @@ fn set_open(label: &gtk::Label, open: bool) {
 
 fn more_words(open: bool) -> String {
     if open {
-        gettextrs::gettext("Show Less")
+        gettext("Show Less")
     } else {
-        gettextrs::gettext("Show More")
+        gettext("Show More")
     }
 }
 
-/// Counts the full link URLs too.
 pub(crate) fn needs_more(markup: &str) -> bool {
     let shown = visible_text(markup);
     shown.chars().count() > SHORT_CHARS || shown.lines().count() > LINES as usize
 }
 
-/// Appends the URL of each link after its text, where the text isn't the URL. The input is
-/// Pango markup, and the URL is escaped.
+/// The input is Pango markup, and the URL is escaped.
 pub(crate) fn spell_out_links(markup: &str) -> String {
     const OPEN: &str = "<a href=\"";
     const CLOSE: &str = "</a>";

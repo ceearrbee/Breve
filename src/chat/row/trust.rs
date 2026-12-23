@@ -1,11 +1,26 @@
-//! Trust mark of an encrypted message: a warning line under the body in every style, or an icon at
-//! the end of the last line for a key from the backup. Restored rows keep their height.
+use gettextrs::gettext;
 
 use super::*;
+use crate::dialogs::encryption_explained::{aim, learn_button};
+use crate::domain::trust_text::{learn_more, Topic};
 use crate::models::Trust;
 
 impl ChatRow {
-    /// Rows are recycled, so every branch sets the mark.
+    pub(super) fn follow_utd_help(&self) {
+        self.imp().utd_help_button.connect_label_notify(|button| {
+            if button.label().is_some_and(|label| label == learn_more()) {
+                aim(button, Topic::Warnings);
+                button.set_tooltip_text(None);
+            } else {
+                button.set_action_target_value(None);
+                button.set_action_name(Some("app.security"));
+                button.set_tooltip_text(Some(&gettext(
+                    "Verify this device or enter your recovery key to read these messages",
+                )));
+            }
+        });
+    }
+
     pub(in crate::chat) fn refresh_trust(&self, item: &TimelineItemObject) {
         let imp = self.imp();
         let trust = if matches!(item.kind(), ItemKind::Message | ItemKind::Poll) {
@@ -39,13 +54,23 @@ impl ChatRow {
         }
     }
 
+    pub(crate) fn hide_trust_button(&self) {
+        if let Some((line, _)) = self.imp().trust_line.borrow().as_ref() {
+            line.last_child()
+                .inspect(|button| button.set_visible(false));
+        }
+    }
+
     fn ensure_trust_line(&self) {
         let imp = self.imp();
         if imp.trust_line.borrow().is_some() {
             return;
         }
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        line.add_css_class("trust-warning");
+        let line = adw::WrapBox::builder()
+            .child_spacing(6)
+            .css_classes(["trust-warning"])
+            .build();
+        let words = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         line.set_halign(imp.edited_label.halign());
         let icon = gtk::Image::from_icon_name("security-low-symbolic");
         icon.set_accessible_role(gtk::AccessibleRole::Presentation);
@@ -53,8 +78,10 @@ impl ChatRow {
         label.set_wrap(true);
         label.set_xalign(0.0);
         label.add_css_class("caption");
-        line.append(&icon);
-        line.append(&label);
+        words.append(&icon);
+        words.append(&label);
+        line.append(&words);
+        line.append(&learn_button(Topic::Warnings));
         let edited = imp.edited_label.get();
         if let Some(column) = edited.parent().and_downcast::<gtk::Box>() {
             column.insert_child_after(&line, Some(&edited));
@@ -62,8 +89,6 @@ impl ChatRow {
         imp.trust_line.replace(Some((line, label)));
     }
 
-    // Goes at the end of the last line, before the receipts, as the header is hidden on
-    // continuations and in IRC style.
     fn ensure_trust_icon(&self) {
         let imp = self.imp();
         if imp.trust_icon.borrow().is_some() {

@@ -64,14 +64,13 @@ fn action_names_sender_in_preview() {
     let action = |sender: &matrix_sdk::ruma::UserId| super::LatestMessage {
         sender: sender.to_owned(),
         body: "waves".to_owned(),
-        time: "10:00".to_owned(),
         ts: 1,
         image: None,
         in_thread: false,
         markup: Some("<i>waves</i>".to_owned()),
         emote: true,
     };
-    let (preview, markup, _, _, _, is_action) =
+    let (preview, markup, _, _, is_action) =
         room.take_latest(Some(action(user_id!("@alice:example.org"))), own);
     assert_eq!(preview, "* alice waves");
     assert_eq!(markup, "<i>* alice <i>waves</i></i>");
@@ -87,7 +86,7 @@ fn action_names_sender_in_preview() {
     assert_eq!(room.last_message(), "* Alice waves");
     assert_eq!(room.last_message_markup(), "<i>* Alice <i>waves</i></i>");
 
-    let (preview, markup, _, _, _, is_action) = room.take_latest(Some(action(own)), own);
+    let (preview, markup, _, _, is_action) = room.take_latest(Some(action(own)), own);
     assert_eq!(preview, "You: waves");
     assert_eq!(markup, "You: <i>waves</i>");
     assert!(!is_action, "own action");
@@ -102,7 +101,6 @@ fn resolved_name_never_replaces_you() {
     let parts = super::LatestMessage {
         sender: own.to_owned(),
         body: "hello".to_owned(),
-        time: "10:00".to_owned(),
         ts: 1,
         image: None,
         in_thread: false,
@@ -222,7 +220,6 @@ fn later_sync_reuses_sender_name() {
     let parts = |sender: &matrix_sdk::ruma::UserId| super::LatestMessage {
         sender: sender.to_owned(),
         body: "hello".to_owned(),
-        time: "10:00".to_owned(),
         ts: 1,
         image: None,
         in_thread: false,

@@ -128,12 +128,9 @@ fn late_draft_fills_empty_composer() {
     skip_without_gtk!();
     let context = glib::MainContext::new();
     let (_server, room) = context.block_on(crate::test_support::on_runtime(async {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!late:localhost"),
-        )
-        .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!late:localhost"))
+                .await;
         (server, room)
     }));
     let thread_root = matrix_sdk::ruma::owned_event_id!("$root:localhost");

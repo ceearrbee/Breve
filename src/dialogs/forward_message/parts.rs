@@ -1,17 +1,15 @@
-//! Widgets of Forward Message: a check-box row and a selection chip.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::choice::Target;
 
-/// A click on the row toggles its check box.
 pub(super) fn target_row(target: &Target, selected: bool) -> (adw::ActionRow, gtk::CheckButton) {
     let check = gtk::CheckButton::builder()
         .valign(gtk::Align::Center)
         .active(selected)
         .build();
     check.update_property(&[gtk::accessible::Property::Label(
-        &gettextrs::gettext("Select {name}").replace("{name}", target.label()),
+        &gettext("Select {name}").replace("{name}", target.label()),
     )]);
     let row = adw::ActionRow::builder()
         .title(glib::markup_escape_text(target.label()))
@@ -24,35 +22,27 @@ pub(super) fn target_row(target: &Target, selected: bool) -> (adw::ActionRow, gt
     (row, check)
 }
 
-/// The tooltip shows the handle, which tells apart two conversations that share a name.
 pub(super) fn chip(target: &Target) -> (gtk::Box, gtk::Button) {
     crate::dialogs::chip::chip(target.label(), &target.main_handle)
 }
 
-/// Replaces the label with a spinner. A later `set_label` restores the label. [`end_progress`]
-/// resets the rest.
 pub(super) fn show_progress(button: &gtk::Button) {
     button.set_child(Some(&adw::Spinner::new()));
-    let words = gettextrs::gettext("Forwarding the message");
+    let words = gettext("Forwarding the message");
     button.set_tooltip_text(Some(&words));
     button.update_property(&[gtk::accessible::Property::Label(&words)]);
     button.update_state(&[gtk::accessible::State::Busy(true)]);
 }
 
-/// Ends the state [`show_progress`] set, except the label.
 pub(super) fn end_progress(button: &gtk::Button) {
     button.set_tooltip_text(None);
     button.update_state(&[gtk::accessible::State::Busy(false)]);
 }
 
-/// Checks the widget. A window hidden by Run in Background keeps its root, and a view in an
-/// unselected tab is in a visible window.
+/// A window hidden by Run in Background keeps its root, and a view in an unselected tab is in a
+/// visible window.
 pub(super) fn on_screen(widget: &gtk::Widget) -> bool {
     widget.is_mapped()
-}
-
-pub(super) fn clear(list: &gtk::ListBox) {
-    list.remove_all();
 }
 
 #[cfg(test)]

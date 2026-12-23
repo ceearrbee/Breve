@@ -1,6 +1,4 @@
-//! One member-list row: avatar, name, power-level badge and actions menu. It stands for an
-//! identity with one account, or for one account of a grouped identity.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 
 use adw::prelude::*;
@@ -26,6 +24,8 @@ mod imp {
         pub avatar: TemplateChild<adw::Avatar>,
         #[template_child]
         pub name_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub trust_icon: TemplateChild<gtk::Image>,
         #[template_child]
         pub account_label: TemplateChild<gtk::Label>,
         #[template_child]
@@ -102,7 +102,6 @@ impl Default for MemberRow {
 }
 
 impl MemberRow {
-    /// At the root of the list. An identity with more than one account shows the count.
     pub(crate) fn bind_member_identity(
         &self,
         person: &IdentityObject,
@@ -131,7 +130,6 @@ impl MemberRow {
         self.imp().account_label.set_visible(!line.is_empty());
     }
 
-    /// Under the identity's row: the account's name, then the user ID, which tells accounts apart.
     pub(crate) fn bind_account(
         &self,
         account: &MemberObject,
@@ -215,6 +213,9 @@ impl MemberRow {
                 .sync_create()
                 .build(),
         );
+        if person.is_none() {
+            bind_trust(member, &imp.trust_icon, &mut bindings);
+        }
         let sections = crate::settings::MEMBER_LIST_SECTIONS.get();
         bindings.push(
             member
@@ -233,6 +234,7 @@ impl MemberRow {
         self.build_actions_menu(member, can_verify, person, is_account);
 
         if let Some(room) = room {
+            member.read_trust(&room);
             member.fetch_avatar(room);
         }
     }
@@ -282,11 +284,11 @@ impl MemberRow {
             let bot = row.upgrade().is_some_and(|row| powers && row.bot_is_on());
             menu::member_menu(menu::MemberMenuFacts { bot, ..facts })
         });
-        // Name each row's member, or a screen reader reads a list of identical buttons.
+        // Name the member, or a screen reader reads a list of identical buttons.
         let name = member.display_name();
         imp.menu_button
             .update_property(&[gtk::accessible::Property::Label(
-                &gettextrs::gettext("Member menu for {name}")
+                &gettext("Member menu for {name}")
                     .replace("{name}", crate::support::chars::prefix(&name, 80)),
             )]);
         imp.menu_button.set_visible(true);
@@ -347,7 +349,6 @@ impl MemberRow {
             .list_row()
     }
 
-    /// `None` for a grouped person.
     pub(super) fn account(&self) -> Option<MemberObject> {
         super::select::account_of(&self.list_row()?.item()?)
     }
@@ -357,7 +358,7 @@ impl MemberRow {
         self.imp().check.set_active(active);
         // The list item has the keyboard focus, so a screen reader reads the pick from it.
         if let Some(item) = self.imp().list_item.upgrade() {
-            let words = (visible && active).then(|| gettextrs::gettext("Selected"));
+            let words = (visible && active).then(|| gettext("Selected"));
             item.set_accessible_description(&words.unwrap_or_default());
         }
     }
@@ -367,7 +368,6 @@ impl MemberRow {
             .and_downcast::<MembersView>()
     }
 
-    /// A click, or Return or Space. It opens the profile, or picks the person in a selection.
     pub(super) fn pressed(&self, state: gtk::gdk::ModifierType) {
         let account = self.account();
         let took = self
@@ -447,7 +447,6 @@ impl MemberRow {
             })
             .await
             {
-                // A verification of an ended session has no one to show it to.
                 Ok(_) if !crate::matrix::session_is(generation) => {}
                 Ok((updates, control)) => {
                     let parent = parent.and_then(|parent| parent.upgrade());
@@ -461,7 +460,7 @@ impl MemberRow {
                     if let Some(row) = row.upgrade() {
                         crate::support::widgets::toast_near(
                             &row,
-                            &gettextrs::gettext("The verification didn't start. Try again."),
+                            &gettext("The verification didn't start. Try again."),
                         );
                     }
                 }
@@ -496,7 +495,6 @@ impl MemberRow {
             .is_some_and(|room| crate::moderation::bot::offers(room.room_id().as_str(), action))
     }
 
-    // Whether the room's bot accepts commands or has a ban list room.
     fn bot_is_on(&self) -> bool {
         use crate::moderation::bot::BotAction;
         self.bot_offers(BotAction::Ban) || self.bot_offers(BotAction::Kick) || self.has_ban_list()
@@ -517,7 +515,6 @@ impl MemberRow {
         crate::moderation::bot::list::add(self, &room, target);
     }
 
-    /// The bot path checks the bot room and asks first.
     pub(super) fn bot_command(&self, action: crate::moderation::bot::BotAction) {
         let Some((room, target, _)) = self.moderation_context() else {
             return;
@@ -525,8 +522,8 @@ impl MemberRow {
         crate::moderation::bot::begin(self, &room, target, action);
     }
 
-    // The answer goes to the member bound when the user asked, even if the list reloads and
-    // binds the row to someone else while the dialog is open.
+    // The answer goes to the member bound when the user asked, even if a reload rebinds the row
+    // while the dialog is open.
     fn ask_level(&self) {
         let Some(ask) = self.level_ask() else {
             return;
@@ -569,15 +566,16 @@ impl MemberRow {
 
     pub(crate) fn unbind(&self) {
         let imp = self.imp();
-        // An open menu acts on the member it opened for, so it closes here and can't act on the
-        // next one.
+        // An open menu acts on the member it opened for, so close it before the row holds the next
+        // one.
         imp.menu_button.popdown();
         for binding in imp.bindings.take() {
             binding.unbind();
         }
-        // A row is recycled between an identity and an account. Reset every state that a bind set
-        // by hand, or it carries over to the next row.
+        // A row is recycled between an identity and an account, so reset every state a bind set by
+        // hand.
         imp.count_label.set_visible(false);
+        imp.trust_icon.set_visible(false);
         imp.account_label.set_visible(false);
         imp.name_label.remove_css_class("dimmed");
         for class in SENDER_COLOR_CLASSES.iter().chain(&["own"]) {
@@ -596,7 +594,6 @@ impl MemberRow {
     }
 }
 
-/// A level change for the member the row held when asked. A recycled row holds another later.
 pub(super) struct LevelAsk {
     room: Room,
     target: crate::moderation::Target,
@@ -631,7 +628,6 @@ impl LevelAsk {
     }
 }
 
-/// Palette color class of the key (the timeline's palette), or `own` for the user.
 pub(super) fn name_class(key: &str, own: bool) -> &'static str {
     if own {
         "own"
@@ -641,7 +637,7 @@ pub(super) fn name_class(key: &str, own: bool) -> &'static str {
 }
 
 fn accounts_tooltip(count: u32) -> String {
-    gettextrs::gettext("This person has {count} accounts").replace("{count}", &count.to_string())
+    gettext("This person has {count} accounts").replace("{count}", &count.to_string())
 }
 
 fn rebuild_on_open(button: &gtk::MenuButton, build: impl Fn() -> gtk::gio::Menu + 'static) {
@@ -651,7 +647,6 @@ fn rebuild_on_open(button: &gtk::MenuButton, build: impl Fn() -> gtk::gio::Menu 
     });
 }
 
-// Shows only where no section heading names the role.
 fn is_showing_role(role: &str, sections: bool) -> bool {
     !role.is_empty() && !sections
 }
@@ -670,6 +665,27 @@ impl MemberRow {
     pub(super) fn menu_is_open(&self) -> bool {
         self.imp().menu_button.is_active()
     }
+}
+
+// GTK reads the tooltip as the icon's accessible name.
+fn bind_trust(member: &MemberObject, icon: &gtk::Image, bindings: &mut Vec<glib::Binding>) {
+    use crate::domain::user_trust::TrustState;
+
+    let mut add = |property: &str, value: fn(TrustState) -> glib::Value| {
+        bindings.push(
+            member
+                .bind_property("trust", icon, property)
+                .transform_to(move |_, state: TrustState| Some(value(state)))
+                .sync_create()
+                .build(),
+        );
+    };
+    add("icon-name", |state| state.icon().to_value());
+    add("tooltip-text", |state| state.note().to_value());
+    add("css-classes", |state| {
+        state.tone().into_iter().collect::<Vec<_>>().to_value()
+    });
+    add("visible", |state| state.is_marked().to_value());
 }
 
 #[cfg(test)]

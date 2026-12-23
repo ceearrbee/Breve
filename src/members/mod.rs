@@ -1,8 +1,6 @@
-//! Member list of the open room, loaded on demand. A row stands for an identity,
-//! and a grouped identity opens to its accounts (see [`crate::identity`]).
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 use matrix_sdk::Room;
 
@@ -11,8 +9,9 @@ use crate::models::{build_member_list_sliced, IdentityObject, RoomObject};
 mod row;
 mod select;
 mod tree;
+mod trust;
 
-// Wait after a burst's first member event before reloading. A steady stream reloads this often.
+// Counted from a burst's first member event, so a steady stream still reloads.
 const MEMBER_RELOAD_MS: u64 = 1500;
 
 mod imp {
@@ -57,17 +56,14 @@ mod imp {
         pub(crate) knock_banner: OnceCell<crate::requests::KnockBanner>,
         pub(crate) store: OnceCell<gio::ListStore>,
         pub(crate) filter_model: OnceCell<gtk::FilterListModel>,
-        // Lowercased, shared with the filter closure.
         pub(crate) search_term: Rc<RefCell<String>>,
         pub(crate) room: RefCell<Option<Room>>,
-        // On the room's `RoomObject`, which lives for the session. `dispose` disconnects it.
+        // The `RoomObject` lives for the session, so `dispose` disconnects this handler.
         pub(crate) call_watch: RefCell<Option<(glib::WeakRef<RoomObject>, glib::SignalHandlerId)>>,
-        // An older load that is still running its slices stops.
         pub(crate) load: crate::support::generation::Generation,
-        // A new load, or `dispose`, drops it.
         pub(crate) member_watch:
             RefCell<Option<[matrix_sdk::event_handler::EventHandlerDropGuard; 2]>>,
-        // A member event arrived while the list was off screen. The next map reads the store.
+        pub(crate) trust_watch: RefCell<Option<glib::JoinHandle<()>>>,
         pub(crate) stale: std::cell::Cell<bool>,
         pub(crate) shown: std::cell::Cell<crate::matrix::MembersShown>,
         pub(crate) order: std::cell::Cell<crate::domain::member_sections::MemberOrder>,
@@ -96,9 +92,11 @@ mod imp {
 
     impl ObjectImpl for MembersView {
         fn dispose(&self) {
-            // A load in flight adopts nothing.
             self.load.bump();
             self.member_watch.take();
+            if let Some(watch) = self.trust_watch.take() {
+                watch.abort();
+            }
             if let Some((room, handler)) = self.call_watch.take() {
                 if let Some(room) = room.upgrade() {
                     room.disconnect(handler);
@@ -126,7 +124,6 @@ mod imp {
                 .set_factory(Some(&tree::row_factory(&self.obj())));
             tree::bind_member_sections(&self.members_list);
 
-            // The row isn't a button, so Return and Space work like a click.
             let keys = gtk::EventControllerKey::new();
             keys.connect_key_pressed(glib::clone!(
                 #[weak(rename_to = list)]
@@ -155,7 +152,6 @@ mod imp {
             self.members_list.add_controller(keys);
             self.obj().watch_member_changes();
             self.obj().add_shown_choice();
-            // A load in flight reads the store at its end.
             self.obj().connect_map(|view| {
                 let loading = view.imp().phase.get() == crate::support::list_state::Phase::Loading;
                 if !loading && view.imp().stale.replace(false) {
@@ -226,7 +222,6 @@ impl Default for MembersView {
 }
 
 impl MembersView {
-    /// Does nothing if the object has no SDK room, as in a test.
     pub(crate) fn load(&self, room: &RoomObject) {
         let Some(sdk_room) = room.room() else {
             return;
@@ -237,12 +232,12 @@ impl MembersView {
         self.imp().room.replace(Some(sdk_room.clone()));
         self.watch_call(room);
         self.watch_members(&sdk_room);
+        self.watch_trust(&sdk_room);
         self.load_knocks(&sdk_room);
         self.refresh_invite_gate(&sdk_room);
         self.fetch_members(sdk_room, true);
     }
 
-    // Reloads on a member event from sync (a join, a new name), and a burst loads once.
     fn watch_members(&self, room: &Room) {
         let (guards, mut changes) = crate::matrix::watch_member_events(room);
         self.imp().member_watch.replace(Some(guards));
@@ -265,7 +260,6 @@ impl MembersView {
         });
     }
 
-    // A user who can't invite gets a disabled control whose tooltip names the required level.
     fn refresh_invite_gate(&self, room: &Room) {
         let room = room.clone();
         let asked = room.room_id().to_owned();
@@ -273,7 +267,6 @@ impl MembersView {
             self,
             async move { crate::matrix::invite_power(&room).await },
             move |view, power| {
-                // The view may show another room by now.
                 if !view.is_showing_room(&asked) {
                     return;
                 }
@@ -294,7 +287,6 @@ impl MembersView {
         banner.load(room);
     }
 
-    // Redraws after a contact edit, link or keep-apart change. Handlers drop with the widget.
     fn watch_member_changes(&self) {
         for signal in [
             crate::application::Signal::Contacts,
@@ -304,8 +296,6 @@ impl MembersView {
         }
     }
 
-    // Marks the members in the room's call as the call changes, without a reload. The room
-    // list already syncs the call member state. A new load drops the last handler.
     fn watch_call(&self, room: &RoomObject) {
         if let Some((old, handler)) = self.imp().call_watch.take() {
             if let Some(old) = old.upgrade() {
@@ -346,9 +336,7 @@ impl MembersView {
         let choice = gtk::DropDown::from_strings(&labels);
         choice.set_margin_start(6);
         choice.set_margin_end(6);
-        choice.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Show",
-        ))]);
+        choice.update_property(&[gtk::accessible::Property::Label(&gettext("Show"))]);
         let search = self.imp().search_entry.get();
         if let Some(column) = search.parent().and_downcast::<gtk::Box>() {
             column.insert_child_after(&choice, Some(&search));
@@ -376,9 +364,7 @@ impl MembersView {
         let choice = gtk::DropDown::from_strings(&labels);
         choice.set_margin_start(6);
         choice.set_margin_end(6);
-        choice.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Sort",
-        ))]);
+        choice.update_property(&[gtk::accessible::Property::Label(&gettext("Sort"))]);
         if let Some(column) = after.parent().and_downcast::<gtk::Box>() {
             column.insert_child_after(&choice, Some(after));
         }
@@ -387,8 +373,7 @@ impl MembersView {
                 .ok()
                 .and_then(|index| MemberOrder::ALL.get(index).copied())
                 .unwrap_or_default();
-            // The store holds the members and a new order sends no request to the homeserver. A
-            // load in flight continues and reads the new order at its end.
+            // A new order sends no request. A load in flight reads it at its end.
             if view.imp().order.replace(picked) != picked {
                 if view.imp().phase.get() == crate::support::list_state::Phase::Loading {
                     view.imp().stale.set(true);
@@ -399,7 +384,6 @@ impl MembersView {
         }));
     }
 
-    /// For use after a removal or a ban. Does nothing if no room is loaded.
     pub(crate) fn reload(&self) {
         let room = self.imp().room.borrow().clone();
         if let Some(sdk_room) = room {
@@ -407,7 +391,6 @@ impl MembersView {
         }
     }
 
-    // Sends no request, as a sync already gave the store the change.
     fn refresh_from_store(&self) {
         let room = self.imp().room.borrow().clone();
         if let Some(sdk_room) = room {
@@ -430,7 +413,6 @@ impl MembersView {
         self.update_empty_state();
     }
 
-    // Only the newest load decides the page.
     fn load_failed(&self, stamp: u64) {
         if self.imp().load.is_current(stamp) {
             self.set_phase(crate::support::list_state::Phase::Failed);
@@ -445,12 +427,10 @@ impl MembersView {
             .is_some_and(|room| room.room_id() == room_id)
     }
 
-    // Whether load `stamp` of session `session` may still fill this view and the identity index.
     fn members_land(&self, stamp: u64, session: u64) -> bool {
         self.imp().load.is_current(stamp) && crate::matrix::session_is(session)
     }
 
-    // Loads on the GTK thread, a slice at a time.
     fn fetch_members(&self, sdk_room: Room, ask_homeserver: bool) {
         let room_id = sdk_room.room_id().to_string();
         let stamp = self.imp().load.bump();
@@ -494,8 +474,8 @@ impl MembersView {
         if !self.members_land(stamp, session) {
             return;
         }
-        // Update the index first. An open conversation colors and groups by it and must agree
-        // with this list. Only joined members make the index.
+        // Update the index before the list: an open conversation colors and groups by it. Only
+        // joined members make the index.
         if shown == crate::matrix::MembersShown::Joined {
             crate::identity::index::adopt_members(room_id, &members);
         }
@@ -530,12 +510,11 @@ fn opens_menu(key: gtk::gdk::Key, state: gtk::gdk::ModifierType) -> bool {
     key == gtk::gdk::Key::Menu || (key == gtk::gdk::Key::F10 && shift)
 }
 
-// A refusal names the level the room requires and the level the user has.
 fn invite_tooltip(power: crate::matrix::InvitePower) -> String {
     if power.can {
-        return gettextrs::gettext("Invite someone to this room");
+        return gettext("Invite someone to this room");
     }
-    gettextrs::gettext("You need power level {needed} to invite people (you have {mine}).")
+    gettext("You need power level {needed} to invite people (you have {mine}).")
         .replace("{needed}", &power.needed.to_string())
         .replace("{mine}", &power.mine.to_string())
 }
@@ -543,10 +522,10 @@ fn invite_tooltip(power: crate::matrix::InvitePower) -> String {
 fn shown_label(shown: crate::matrix::MembersShown) -> String {
     use crate::matrix::MembersShown as S;
     match shown {
-        S::Joined => gettextrs::gettext("Joined"),
-        S::Invited => gettextrs::gettext("Invited"),
-        S::Banned => gettextrs::gettext("Banned"),
-        S::Left => gettextrs::gettext("Left or Removed"),
+        S::Joined => gettext("Joined"),
+        S::Invited => gettext("Invited"),
+        S::Banned => gettext("Banned"),
+        S::Left => gettext("Left or Removed"),
     }
 }
 
@@ -625,7 +604,7 @@ mod tests {
     use super::*;
 
     // Built from a member snapshot, the way `build_member_list` does.
-    fn identity_from_accounts(accounts: &[(&str, &str, i64)]) -> IdentityObject {
+    pub(super) fn identity_from_accounts(accounts: &[(&str, &str, i64)]) -> IdentityObject {
         let members: Vec<crate::matrix::MemberInfo> = accounts
             .iter()
             .map(|(user_id, name, power)| crate::matrix::MemberInfo {
@@ -741,11 +720,9 @@ mod tests {
         skip_without_gtk!();
         let context = glib::MainContext::new();
         let (_server, room) = context.block_on(crate::test_support::on_runtime(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(
-                &server,
-                matrix_sdk::ruma::room_id!("!members:localhost"),
-            )
+            let (server, room) = crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!(
+                "!members:localhost"
+            ))
             .await;
             (server, room)
         }));
@@ -812,7 +789,8 @@ mod tests {
         assert!(imp.status_label.is_visible());
         assert_eq!(imp.status_label.label(), "🎧 Listening");
         let column = imp.status_label.parent().and_downcast::<gtk::Box>();
-        assert_eq!(column, imp.name_label.parent().and_downcast::<gtk::Box>());
+        let name_line = imp.name_label.parent().expect("the name line");
+        assert_eq!(column, name_line.parent().and_downcast::<gtk::Box>());
         assert_eq!(
             column.map(|column| column.orientation()),
             Some(gtk::Orientation::Vertical),

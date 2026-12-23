@@ -1,5 +1,5 @@
-//! Per-conversation drafts, kept across restarts in the SDK's encrypted state store
-//! (`Room::save_composer_draft`). Device-only, wiped at sign-out, never logged.
+//! Drafts are kept in the SDK's encrypted state store: device-only, wiped at sign-out, never
+//! logged.
 
 mod store;
 #[cfg(test)]
@@ -12,10 +12,9 @@ use matrix_sdk::Client;
 
 const SAVE_DELAY_MS: u64 = 900;
 
-// Keys typed after the first wait this long before other views hear of them.
 const SHARE_DELAY_MS: u64 = 300;
 
-// Separates room ID and thread root in a key. No room ID contains it.
+// No room ID contains this character.
 const THREAD_MARK: char = '|';
 
 const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
@@ -24,13 +23,12 @@ thread_local! {
     static DRAFTS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
     static DIRTY: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static FAILS: RefCell<HashMap<String, u8>> = RefCell::new(HashMap::new());
-    // `None` before [`load`], and keys typed earlier wait in [`DIRTY`].
     static CLIENT: RefCell<Option<Client>> = const { RefCell::new(None) };
     // Each logout starts a new epoch, so a late read from the last session is dropped.
     static EPOCH: crate::support::generation::Generation = const { crate::support::generation::Generation::new() };
     static SCHEDULE_WRITE: Box<dyn Fn()> =
         Box::new(crate::support::debounce::coalesce(SAVE_DELAY_MS, write_now));
-    // Set between a sign-out and the next [`load`], and changes are dropped meanwhile.
+    // Set between a sign-out and the next [`load`]. Changes are dropped meanwhile.
     static SIGNED_OUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static SCHEDULED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static SCHEDULE_SHARE: Box<dyn Fn()> = Box::new(crate::support::debounce::coalesce(
@@ -62,12 +60,11 @@ pub(crate) fn get(key: &str) -> String {
     DRAFTS.with(|drafts| drafts.borrow().get(key).cloned().unwrap_or_default())
 }
 
-/// True if the room, or one of its threads, has a draft.
 pub(crate) fn has_draft(room_id: &str) -> bool {
     DRAFTS.with(|drafts| drafts.borrow().keys().any(|key| split(key).0 == room_id))
 }
 
-/// Blank text is no draft. Returns `false` when the store refuses it, after a sign-out.
+/// Returns `false` when the store refuses the text, after a sign-out.
 pub(crate) fn set(key: &str, text: &str) -> bool {
     if SIGNED_OUT.with(std::cell::Cell::get) {
         return false;
@@ -86,7 +83,6 @@ pub(crate) fn set(key: &str, text: &str) -> bool {
     true
 }
 
-/// [`set`], then `Signal::DraftChanged` to show the new draft in every other view of the room.
 pub(crate) fn set_and_share(key: &str, text: &str) -> bool {
     let kept = set(key, text);
     if kept {
@@ -97,11 +93,8 @@ pub(crate) fn set_and_share(key: &str, text: &str) -> bool {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Share {
-    // Draft appears or goes, and the roster mark follows at once.
     Now,
-    // The draft's text changes, and the views hear at most every [`SHARE_DELAY_MS`].
     Later,
-    // No draft before or after.
     Never,
 }
 
@@ -126,10 +119,8 @@ pub(crate) fn set_while_typing(key: &str, text: &str) -> bool {
     kept
 }
 
-/// Reads the main composers' drafts for `known_rooms` from `client`'s store. Call once, when the
-/// session has its rooms. On completion (`Signal::Drafts`) an open, still-empty composer takes its draft.
 pub(crate) fn load(client: Client, known_rooms: HashSet<String>) {
-    // New accounts (after an expiry, say) start without the last account's drafts.
+    // A new account must not start with the last account's drafts.
     let other = CLIENT.with(|held| {
         held.borrow()
             .as_ref()
@@ -160,8 +151,6 @@ pub(crate) fn load(client: Client, known_rooms: HashSet<String>) {
     });
 }
 
-/// Reads the draft of the thread at `root` in `room_id` unless one is in memory. On arrival an
-/// open, still-empty composer of that thread takes it.
 pub(crate) fn load_thread(room_id: &str, root: &str) {
     let key = key(room_id, Some(root));
     if DRAFTS.with(|drafts| drafts.borrow().contains_key(&key)) || pending(&key) {
@@ -197,7 +186,7 @@ pub(crate) fn load_thread(room_id: &str, root: &str) {
     });
 }
 
-// Text typed since session start wins over the store. Returns whether a draft was added.
+// Text typed since session start wins over the store.
 fn adopt(session: u64, stored: HashMap<String, String>, known_rooms: &HashSet<String>) -> bool {
     if session != epoch() {
         return false;
@@ -234,13 +223,13 @@ fn forget() {
     EPOCH.with(crate::support::generation::Generation::bump);
 }
 
-// [`forget`] at sign-out, after which a composer closing saves nothing until the next [`load`].
+// After [`forget`] at sign-out, a closing composer must save nothing until the next [`load`].
 fn forget_for_sign_out() {
     forget();
     SIGNED_OUT.with(|signed_out| signed_out.set(true));
 }
 
-/// Accepts changes again before the rooms load. Another account's leftover drafts go first.
+/// Another account's leftover drafts must go before changes are accepted again.
 pub(crate) fn begin_session(client: &Client) {
     let other = CLIENT.with(|held| {
         held.borrow()
@@ -252,14 +241,12 @@ pub(crate) fn begin_session(client: &Client) {
     }
     CLIENT.with(|held| held.replace(Some(client.clone())));
     SIGNED_OUT.with(|signed_out| signed_out.set(false));
-    // A voice message kept across an expiry belongs to its account, like a draft.
     if let Some(user) = client.user_id() {
         super::voice::kept::begin_session(user.as_str());
     }
 }
 
-/// Moves the room draft of `old` to `new` when the user follows an upgrade. Returns whether it
-/// moved. A draft already in the new room stays, and the old one with it.
+/// A draft already in the new room stays, and so does the old one.
 pub(crate) fn move_room_draft(old: &str, new: &str) -> bool {
     let (from, to) = (key(old, None), key(new, None));
     let text = get(&from);
@@ -272,8 +259,7 @@ pub(crate) fn move_room_draft(old: &str, new: &str) -> bool {
     true
 }
 
-/// Forgets every draft on logout so one account's text never shows under the next. The sign-out
-/// wipes the store, and this also removes a kept voice message.
+/// Forgets every draft on logout so one account's text never shows under the next.
 pub(crate) fn clear() {
     forget_for_sign_out();
     super::voice::kept::clear();
@@ -290,7 +276,6 @@ fn take_dirty() -> Option<(Client, Vec<(String, String)>)> {
     Some((client, entries.collect()))
 }
 
-// Writes off the GTK thread. A key whose write failed is marked changed again.
 fn write_now() {
     let Some((client, entries)) = take_dirty() else {
         return;
@@ -309,7 +294,7 @@ fn write_now() {
 
 const MAX_FAILS: u8 = 3;
 
-// Retries a failed key up to [`MAX_FAILS`] times, which keeps a refusing store from being hit every second.
+// Retries stop at [`MAX_FAILS`], so a refusing store isn't hit every second.
 fn again(session: u64, failed: Vec<String>) {
     if failed.is_empty() || session != epoch() {
         return;
@@ -332,8 +317,7 @@ fn again(session: u64, failed: Vec<String>) {
     schedule_write();
 }
 
-/// Writes the changed drafts at quit and waits briefly. The main loop has stopped and the
-/// timer-based write wouldn't run.
+/// The main loop has stopped at quit, so the timer-based write wouldn't run.
 pub(crate) fn flush_at_quit() {
     let Some((client, entries)) = take_dirty() else {
         return;

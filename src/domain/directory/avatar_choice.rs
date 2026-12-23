@@ -1,12 +1,10 @@
-//! Whether Join a Room fetches a room's avatar. It follows Show Media (MSC4278). A room anyone
-//! can join counts as public.
+//! Follows Show Media (MSC4278). A room anyone can join counts as public.
 
 use super::super::media_preview::MediaPolicy;
 use super::JoinRule;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AvatarChoice {
-    /// Fetch it from the homeserver, using authenticated media.
     Fetch,
     Letter,
 }

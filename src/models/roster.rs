@@ -1,6 +1,3 @@
-//! Buddy list model, a [`gio::ListStore`] of [`RoomObject`]s kept in sync by [`reduce_update`].
-//! Sort and filter models don't watch properties. Rooms move on `items-changed` or a filter rerun.
-
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -14,6 +11,7 @@ use std::collections::HashMap;
 
 use super::reduce::reduce_update;
 use super::{RoomObject, ThreadObject};
+use crate::support::list_model::items;
 
 mod among;
 pub(crate) mod dropped;
@@ -28,7 +26,6 @@ type SearchTerm = Rc<RefCell<String>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SortMode {
-    /// Most recent activity first. This is the default.
     Activity,
     Name,
 }
@@ -41,7 +38,6 @@ impl SortMode {
         }
     }
 
-    /// An unknown stored `roster-sort` value gives the activity order.
     pub(crate) fn from_key(key: &str) -> Self {
         match key {
             "name" => Self::Name,
@@ -50,7 +46,6 @@ impl SortMode {
     }
 }
 
-/// Category of the icon strip's quick-filter tiles. It combines with the space filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ViewMode {
     All,
@@ -62,32 +57,26 @@ pub(crate) enum ViewMode {
 
 type CurrentView = Rc<RefCell<ViewMode>>;
 
-/// Section models of the buddy list over one backing store. Clones share them.
 #[derive(Debug, Clone)]
 pub(crate) struct Roster {
     store: gio::ListStore,
-    // The sorted model that every section shares (see `set_sort_mode`).
     sorted: gtk::SortListModel,
     pub(crate) invites: gtk::FilterListModel,
-    /// Invites with no sign of spam, and invites that collapse into Possible Spam.
     pub(crate) plain_invites: gtk::FilterListModel,
-    /// Invites from a user banned in one of the user's rooms or on a ban list.
     pub(crate) suspect_invites: gtk::FilterListModel,
     pub(crate) spaces: gtk::FilterListModel,
     pub(crate) favourites: gtk::FilterListModel,
     pub(crate) low_priority: gtk::FilterListModel,
-    /// Rooms with the `m.server_notice` tag. They sit in no other section.
     pub(crate) server_notices: gtk::FilterListModel,
     pub(crate) direct: gtk::FilterListModel,
     pub(crate) rooms: gtk::FilterListModel,
-    /// Same three sets for Home. Home shows the whole account, and the icon strip and the search
-    /// box must not filter them.
+    /// The icon strip and the search box must not filter the Home sets.
     pub(crate) home_direct: gtk::FilterListModel,
     pub(crate) home_rooms: gtk::FilterListModel,
     pub(crate) home_unread: gtk::FilterListModel,
     pub(crate) unified: gtk::FilterListModel,
     pub(crate) open: gtk::FilterListModel,
-    // `set_open_state` reruns it. `is-open` doesn't change the backing store.
+    // `set_open_state` reruns `open_filter`, as `is-open` doesn't change the backing store.
     open_filter: gtk::CustomFilter,
     space_filter: gtk::CustomFilter,
     current_space: CurrentSpace,
@@ -95,9 +84,7 @@ pub(crate) struct Roster {
     search_term: SearchTerm,
     view_filter: gtk::CustomFilter,
     current_view: CurrentView,
-    // Thread child store per room (`room_id` to `ListStore<ThreadObject>`).
     threads: Rc<RefCell<HashMap<String, gio::ListStore>>>,
-    // Reverse space index: `room_id` to `(space_id, space_name)` of the primary parent.
     parent_index: Rc<RefCell<HashMap<String, (String, String)>>>,
 }
 
@@ -116,8 +103,6 @@ impl Roster {
             Some(sorter_for(SortMode::Activity)),
         );
 
-        // Invites and spaces each have a model. The other sections show joined rooms
-        // in the selected space that match the search.
         let invites_filter = gtk::BoolFilter::new(Some(property_expr("is-invite")));
         let invites = gtk::FilterListModel::new(Some(sorted.clone()), Some(invites_filter));
         let split = |suspect| {
@@ -137,8 +122,6 @@ impl Roster {
 
         let (current_view, view_filter) = build_view_filter();
 
-        // Each joined room is in one group: favorites first, then low priority,
-        // then People or Rooms.
         let section = |filter: gtk::EveryFilter| {
             gtk::FilterListModel::new(Some(sorted.clone()), Some(filter))
         };
@@ -189,12 +172,10 @@ impl Roster {
         }
     }
 
-    /// For the tree's `create_child_model`.
     pub(crate) fn thread_stores(&self) -> Rc<RefCell<HashMap<String, gio::ListStore>>> {
         self.threads.clone()
     }
 
-    /// Replaces a room's thread children and sets `thread-count`. Call it once they are loaded.
     pub(crate) fn set_room_threads(&self, room_id: &str, threads: &[ThreadObject]) {
         let store = self
             .threads
@@ -202,29 +183,21 @@ impl Roster {
             .entry(room_id.to_owned())
             .or_insert_with(gio::ListStore::new::<ThreadObject>)
             .clone();
-        // One splice is one change, so the tree updates once.
         store.splice(0, store.n_items(), threads);
         let count = u32::try_from(threads.len()).unwrap_or(u32::MAX);
-        for index in 0..self.store.n_items() {
-            if let Some(room) = self.store.item(index).and_downcast::<RoomObject>() {
-                if room.room_id() == room_id {
-                    room.set_thread_count(count);
-                    break;
-                }
-            }
+        let mut rooms = items::<RoomObject>(&self.store);
+        if let Some(room) = rooms.find(|room| room.room_id() == room_id) {
+            room.set_thread_count(count);
         }
     }
 
-    /// Sets the reverse space index and writes each room's parent space (empty if not indexed).
-    /// Returns whether a parent ID changed. A property write doesn't fire `rooms_changed`.
+    /// A property write doesn't fire `rooms_changed`.
     pub(crate) fn set_parent_index(&self, index: &HashMap<String, (String, String)>) -> bool {
         let mut changed = false;
-        let held = crate::support::list_model::items::<RoomObject>(&self.store);
+        let held = items::<RoomObject>(&self.store);
         for room in held {
             changed |= standalone::write_parent(&room, index);
         }
-        // Standalone tabs outside the store get the parent too. They don't change
-        // the list's grouping. The result is ignored.
         for room in standalone::live() {
             standalone::write_parent(&room, index);
         }
@@ -236,8 +209,6 @@ impl Roster {
         self.parent_index.borrow().get(room_id).cloned()
     }
 
-    /// Marks rooms open in a tab or window, and the focused room, writing only changes.
-    /// Returns whether an `open` state changed. An `is_open` write fires no `rooms_changed`.
     pub(crate) fn set_open_state(
         &self,
         open: &HashSet<String>,
@@ -245,10 +216,7 @@ impl Roster {
         current: Option<&str>,
     ) -> bool {
         let mut open_changed = false;
-        for i in 0..self.store.n_items() {
-            let Some(room) = self.store.item(i).and_downcast::<RoomObject>() else {
-                continue;
-            };
+        for room in items::<RoomObject>(&self.store) {
             let id = room.room_id();
             let is_open = open.contains(&id);
             let is_current = current == Some(id.as_str());
@@ -271,47 +239,34 @@ impl Roster {
     }
 
     pub(crate) fn open_room_ids(&self) -> HashSet<String> {
-        let mut out = HashSet::new();
-        for i in 0..self.store.n_items() {
-            if let Some(room) = self.store.item(i).and_downcast::<RoomObject>() {
-                if room.is_open() {
-                    out.insert(room.room_id());
-                }
-            }
-        }
-        out
+        items::<RoomObject>(&self.store)
+            .filter(RoomObject::is_open)
+            .map(|room| room.room_id())
+            .collect()
     }
 
-    /// Re-reads these rooms after an action that sync won't report soon, such as muting a space.
     pub(crate) fn refresh_rooms(&self, ids: &[String]) {
         if ids.is_empty() {
             return;
         }
-        for i in 0..self.store.n_items() {
-            if let Some(room) = self.store.item(i).and_downcast::<RoomObject>() {
-                if ids.contains(&room.room_id()) {
-                    room.refresh();
-                }
+        for room in items::<RoomObject>(&self.store) {
+            if ids.contains(&room.room_id()) {
+                room.refresh();
             }
         }
     }
 
-    /// Applies changed nicknames to DM names and makes no request.
     pub(crate) fn reapply_contact_names(&self) {
-        for index in 0..self.store.n_items() {
-            if let Some(room) = self.store.item(index).and_downcast::<RoomObject>() {
-                if room.is_direct() {
-                    room.reapply_contact_name();
-                }
+        for room in items::<RoomObject>(&self.store) {
+            if room.is_direct() {
+                room.reapply_contact_name();
             }
         }
     }
 
     pub(crate) fn reload_avatars(&self) {
-        for index in 0..self.store.n_items() {
-            if let Some(room) = self.store.item(index).and_downcast::<RoomObject>() {
-                room.reload_avatar();
-            }
+        for room in items::<RoomObject>(&self.store) {
+            room.reload_avatar();
         }
     }
 
@@ -325,7 +280,6 @@ impl Roster {
         self.search_filter.changed(gtk::FilterChange::Different);
     }
 
-    /// Limits the DM and room sections to a space's children; `None` for all.
     pub(crate) fn set_space(&self, child_ids: Option<HashSet<String>>) {
         self.current_space.replace(child_ids);
         self.space_filter.changed(gtk::FilterChange::Different);
@@ -340,26 +294,22 @@ impl Roster {
         *self.current_view.borrow()
     }
 
-    /// For the space badges on the icon strip. A muted room counts only its mentions. Direct
-    /// messages are left out: any space admin can list one in a space.
+    /// Direct messages are left out, as any space admin can list one in a space.
     pub(crate) fn unread_by_room(&self) -> HashMap<String, u32> {
-        self.store
-            .iter::<RoomObject>()
-            .filter_map(Result::ok)
+        items::<RoomObject>(&self.store)
             .filter(|room| !room.is_invite() && !room.is_space() && !room.is_direct())
             .map(|room| (room.room_id(), unread::counted_unread(&room)))
             .filter(|(_, count)| *count > 0)
             .collect()
     }
 
-    /// Runs `f` when the room set changes, and on a count change too: sliding sync sends an unread
-    /// change as a `Set` diff.
+    /// Sliding sync sends an unread count change as a `Set` diff.
     pub(crate) fn connect_rooms_changed<F: Fn() + 'static>(&self, f: F) {
         self.store.connect_items_changed(move |_, _, _, _| f());
     }
 
-    /// A `Set` updates its `RoomObject` in place. A rebuild reruns every construction fetch.
-    /// The SDK moves a room as `Remove` plus `Insert`. A removed object waits for its `Insert`.
+    /// A `Set` updates its `RoomObject` in place, as a rebuild reruns every construction
+    /// fetch. The SDK moves a room as `Remove` plus `Insert`.
     pub(crate) fn apply(&self, diffs: Vec<VectorDiff<Room>>) {
         let removes = diffs.iter().any(removes_rooms);
         let moving: RefCell<HashMap<String, RoomObject>> = RefCell::default();
@@ -409,22 +359,14 @@ impl Roster {
         if stores.is_empty() {
             return;
         }
-        let held: HashSet<String> = crate::support::list_model::items::<RoomObject>(&self.store)
+        let held: HashSet<String> = items::<RoomObject>(&self.store)
             .map(|room| room.room_id())
             .collect();
-        let stale: Vec<String> = stores
-            .keys()
-            .filter(|id| !held.contains(*id))
-            .cloned()
-            .collect();
-        let dropped: Vec<gio::ListStore> =
-            stale.iter().filter_map(|id| stores.remove(id)).collect();
+        let dropped: Vec<_> = stores.extract_if(|id, _| !held.contains(id)).collect();
         drop(stores);
         drop(dropped);
     }
 
-    // Keeps the object of each room that stays. Its watch and avatar survive. A kept room whose
-    // sort keys moved is reported to the sort models.
     fn reset(&self, rooms: Vec<Room>) {
         let moved = RefCell::new(Vec::new());
         crate::models::reduce::reset_keyed(
@@ -449,8 +391,8 @@ impl Roster {
         }
     }
 
-    // A mute or server notice tag change sends no SDK diff. Each list, the icon strip and the
-    // tree re-read the room through a watcher.
+    // A mute or server notice tag change sends no SDK diff, so a watcher makes the lists re-read
+    // the room.
     fn new_object(&self, room: &Room) -> glib::Object {
         let object = RoomObject::new(room);
         watch_mute(&self.store, &object);
@@ -458,7 +400,6 @@ impl Roster {
         object.upcast()
     }
 
-    /// Test-only insert of an object. [`Roster::apply`] needs an SDK `Room`.
     #[cfg(test)]
     pub(crate) fn insert_synthetic(&self, room: &RoomObject) {
         watch_mute(&self.store, room);
@@ -470,7 +411,6 @@ impl Roster {
         self.store.remove_all();
         let dropped = std::mem::take(&mut *self.threads.borrow_mut());
         drop(dropped);
-        // The space tree belongs to the account. The search box and the tiles keep theirs.
         self.parent_index.borrow_mut().clear();
     }
 }
@@ -540,7 +480,6 @@ fn build_view_filter() -> (CurrentView, gtk::CustomFilter) {
                 ViewMode::Dms => room.is_direct(),
                 ViewMode::Favourites => room.is_favourite(),
                 ViewMode::Unread => room.has_unread(),
-                // The SDK count, or the push rules applied to the latest event. See `RoomObject`.
                 ViewMode::Mentions => room.mention_count() > 0 || room.has_mention(),
             }
         }
@@ -556,14 +495,12 @@ fn section_filter(
 ) -> gtk::EveryFilter {
     let filter = unified_filter(space_filter, search_filter, view_filter);
     filter.append(bool_filter("is-direct", direct));
-    // Favorites and low-priority rooms go into their own groups.
     filter.append(bool_filter("is-favourite", false));
     filter.append(bool_filter("is-low-priority", false));
     filter.append(bool_filter("is-server-notice", false));
     filter
 }
 
-// A favorite is never in the low-priority group, and a server notice room is in neither.
 fn tag_section_filter(
     tag_prop: &str,
     space_filter: &gtk::CustomFilter,
@@ -580,17 +517,6 @@ fn tag_section_filter(
         }
         _ => {}
     }
-    filter
-}
-
-fn unread_filter(
-    want: bool,
-    space_filter: &gtk::CustomFilter,
-    search_filter: &gtk::CustomFilter,
-    view_filter: &gtk::CustomFilter,
-) -> gtk::EveryFilter {
-    let filter = unified_filter(space_filter, search_filter, view_filter);
-    filter.append(bool_filter("has-unread", want));
     filter
 }
 
@@ -614,10 +540,9 @@ fn home_models(
         Some(sorted.clone()),
         Some(section_filter(false, &space, &search, &view)),
     );
-    let unread = gtk::FilterListModel::new(
-        Some(sorted.clone()),
-        Some(unread_filter(true, &space, &search, &view)),
-    );
+    let unread = unified_filter(&space, &search, &view);
+    unread.append(bool_filter("has-unread", true));
+    let unread = gtk::FilterListModel::new(Some(sorted.clone()), Some(unread));
     (direct, rooms, unread)
 }
 
@@ -632,14 +557,9 @@ fn unified_filter(
     search_filter: &gtk::CustomFilter,
     view_filter: &gtk::CustomFilter,
 ) -> gtk::EveryFilter {
-    let not_invite = gtk::BoolFilter::new(Some(property_expr("is-invite")));
-    not_invite.set_invert(true);
-    let not_space = gtk::BoolFilter::new(Some(property_expr("is-space")));
-    not_space.set_invert(true);
-
     let filter = gtk::EveryFilter::new();
-    filter.append(not_invite);
-    filter.append(not_space);
+    filter.append(bool_filter("is-invite", false));
+    filter.append(bool_filter("is-space", false));
     filter.append(space_filter.clone());
     filter.append(search_filter.clone());
     filter.append(view_filter.clone());
@@ -647,8 +567,7 @@ fn unified_filter(
 }
 
 pub(crate) fn sorter_for(mode: SortMode) -> gtk::Sorter {
-    // Newest message first, by `last-ts`. The SDK `recency` stamp can lag or stay 0
-    // under sliding sync. It only breaks a tie for rooms with no message.
+    // The SDK `recency` stamp can lag or stay 0 under sliding sync, so sort by `last-ts`.
     let activity = || {
         let latest = gtk::NumericSorter::new(Some(property_expr("last-ts")));
         latest.set_sort_order(gtk::SortType::Descending);

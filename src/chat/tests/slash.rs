@@ -131,7 +131,6 @@ fn parse_slash_validates_users_levels() {
         }
     );
 
-    // Power levels: /op default 50, an explicit level, /deop, /mute, /unmute.
     assert_eq!(
         act("/op @m:b.org"),
         SlashAction::SetPower {
@@ -300,7 +299,7 @@ fn directory_accepts_public_private() {
 fn grouped_commands_once_in_order() {
     use crate::chat::slash::{grouped_commands, Category, COMMANDS};
 
-    let grouped = grouped_commands();
+    let grouped = grouped_commands(|_| true);
 
     let order: Vec<Category> = grouped.iter().map(|(c, _)| *c).collect();
     let expected = [

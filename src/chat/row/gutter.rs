@@ -1,6 +1,3 @@
-//! Left side of a message row. It is the avatar gutter in the rows and bubbles styles, IRC's fixed
-//! column, or warm's time column, and warm puts the avatar beside the name.
-
 use gtk::prelude::*;
 
 use crate::appearance::{zoomed, ThemeMetrics};
@@ -40,7 +37,6 @@ pub(crate) fn gutter_plan(
     }
 }
 
-/// One slot in a direct message and three in a group. The last shows "+N" when more users read.
 pub(crate) const fn receipt_slots(direct: bool) -> usize {
     if direct {
         1
@@ -49,7 +45,7 @@ pub(crate) const fn receipt_slots(direct: bool) -> usize {
     }
 }
 
-// Overlap in pixels, matching `.receipt-avatar` and `.receipt-overflow` in `composer.css`.
+// Overlap in px. Must match `.receipt-avatar` and `.receipt-overflow` in `composer.css`.
 const RECEIPT_OVERLAP: i32 = 4;
 
 pub(crate) fn receipt_column(avatar_size: i32, slots: usize, spacing: i32) -> i32 {
@@ -58,8 +54,7 @@ pub(crate) fn receipt_column(avatar_size: i32, slots: usize, spacing: i32) -> i3
 }
 
 impl super::imp::ChatRow {
-    /// A style change rebuilds the row factory (`ChatView::apply_message_style`), so the style read
-    /// at setup is current.
+    /// A style change rebuilds the row factory, so the style read at setup is current.
     pub(super) fn resize_gutter(&self, direct: bool) {
         let plan = gutter_plan(
             &crate::appearance::metrics(),
@@ -87,7 +82,7 @@ impl super::imp::ChatRow {
             line.set_margin_start(column);
         }
         self.avatar.set_size(plan.avatar);
-        // Keep the seen-by column's width whether or not anyone has read the event.
+        // Keep the seen-by column's width even with no readers.
         let slots = receipt_slots(direct);
         self.receipts.slots.set(slots);
         let avatar_size = crate::appearance::zoomed(
@@ -101,7 +96,6 @@ impl super::imp::ChatRow {
         ));
     }
 
-    // Moves the one avatar widget, and its rings and click go with it.
     fn place_avatar(&self, beside_name: bool) {
         let avatar = self.avatar.get();
         let target = if beside_name {

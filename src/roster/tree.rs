@@ -1,6 +1,4 @@
-//! The tree layout: spaces, rooms, then threads in a [`gtk::TreeListModel`]. Two synthetic roots
-//! (Direct Messages, Ungrouped) hold rooms with no space. Assignment logic has no GTK types.
-
+use gettextrs::gettext;
 use std::collections::{HashMap, HashSet};
 
 use gtk::gio;
@@ -15,7 +13,6 @@ pub(crate) enum RootNode {
 }
 
 impl RootNode {
-    /// Stable key for the child model and collapse state. Synthetic keys can't match a room ID.
     pub(crate) fn key(&self) -> String {
         match self {
             Self::Space(id) => id.clone(),
@@ -25,7 +22,7 @@ impl RootNode {
     }
 }
 
-/// Plain data about a room, which spares tests a `RoomObject`.
+/// Plain data, so tests need no `RoomObject`.
 #[derive(Debug, Clone)]
 pub(crate) struct RoomPlacement {
     pub(crate) room_id: String,
@@ -33,7 +30,6 @@ pub(crate) struct RoomPlacement {
     pub(crate) is_direct: bool,
 }
 
-// Parent space if joined, else Direct Messages for a DM, else Ungrouped. Never drops a room.
 fn root_node_for(placement: &RoomPlacement, known_spaces: &HashSet<String>) -> RootNode {
     if !placement.parent_space_id.is_empty() && known_spaces.contains(&placement.parent_space_id) {
         RootNode::Space(placement.parent_space_id.clone())
@@ -44,8 +40,7 @@ fn root_node_for(placement: &RoomPlacement, known_spaces: &HashSet<String>) -> R
     }
 }
 
-// Groups rooms into root buckets: Direct Messages, each space in `space_order`, then Ungrouped.
-// Every bucket exists even when empty. The top level then doesn't move, and room order is kept.
+// Every bucket exists even when empty, so the top level doesn't move.
 fn assign_rooms(
     placements: &[RoomPlacement],
     space_order: &[String],
@@ -116,8 +111,8 @@ fn build_stores(
     }
 }
 
-// Expands before the `ListView` has the model. A bind callback that mutates a list model
-// re-enters `GtkListItemManager`. Root positions index the root store and don't shift.
+// Expands before the `ListView` has the model. A bind callback that mutates a list model re-enters
+// `GtkListItemManager`.
 fn expand_roots(
     tree_model: &gtk::TreeListModel,
     root_count: u32,
@@ -139,7 +134,6 @@ fn expand_roots(
     }
 }
 
-// A branch with an open room stays expanded. With no tab strip the tree is the only way to it.
 fn node_expanded(collapsed: bool, holds_open_room: bool) -> bool {
     !collapsed || holds_open_room
 }
@@ -151,15 +145,12 @@ fn aggregate_unread(room_ids: &[String], unread: &HashMap<String, u32>) -> u32 {
         .fold(0u32, |acc, n| acc.saturating_add(*n))
 }
 
-/// Roots, titles and rooms, without counts. A rebuild of the same shape updates counts and order
-/// in place. Open rooms aren't part of it. Expanding a branch keeps the model and scroll.
 #[derive(Debug)]
 pub(crate) struct TreeShape {
     nodes: Vec<(String, String, Vec<String>)>,
 }
 
 impl TreeShape {
-    // Rooms go in a set, so room order isn't part of the shape.
     fn unordered(&self) -> Vec<(&str, &str, std::collections::BTreeSet<&str>)> {
         self.nodes
             .iter()
@@ -210,8 +201,6 @@ mod node_imp {
 }
 
 glib::wrapper! {
-    /// Root row with a title and an unread count. Its children are the `gio::ListStore` at
-    /// [`RootNode::key`].
     pub struct SpaceNodeObject(ObjectSubclass<node_imp::SpaceNodeObject>);
 }
 
@@ -225,7 +214,6 @@ impl SpaceNodeObject {
     }
 }
 
-/// Folds or unfolds a space heading on click. Returns false for other rows.
 pub(super) fn toggle_space(list_row: &gtk::TreeListRow) -> bool {
     if list_row.item().and_downcast::<SpaceNodeObject>().is_none() {
         return false;
@@ -239,19 +227,18 @@ fn node_title(node: &RootNode, spaces_by_id: &HashMap<String, RoomObject>) -> St
         RootNode::Space(id) => spaces_by_id
             .get(id)
             .map_or_else(|| id.clone(), RoomObject::display_name),
-        RootNode::DirectMessages => gettextrs::gettext("Direct Messages"),
-        RootNode::Ungrouped => gettextrs::gettext("Other Rooms"),
+        RootNode::DirectMessages => gettext("Direct Messages"),
+        RootNode::Ungrouped => gettext("Other Rooms"),
     }
 }
 
 impl RosterView {
-    /// Rebuilds the tree model and does nothing outside the tree layout.
     pub(crate) fn rebuild_tree(&self) {
-        self.rebuild_tree_for(crate::settings::roster_layout());
+        self.rebuild_tree_for(crate::settings::ROSTER_LAYOUT.get());
     }
 
-    /// [`Self::rebuild_tree`] for `layout`, while a layout is being applied and before
-    /// [`crate::settings::roster_layout`] reads it back.
+    /// [`Self::rebuild_tree`] for `layout`, while it is applied and before
+    /// [`crate::settings::ROSTER_LAYOUT`] reads it back.
     pub(crate) fn rebuild_tree_for(&self, layout: crate::settings::RosterLayout) {
         if layout != crate::settings::RosterLayout::Tree {
             return;
@@ -285,7 +272,6 @@ impl RosterView {
                 parent_space_id: room.parent_space_id(),
                 is_direct: room.is_direct(),
             });
-            // A muted room counts only its mentions.
             unread.insert(id.clone(), crate::models::counted_unread(&room));
             room_by_id.insert(id, room);
         }
@@ -313,7 +299,6 @@ impl RosterView {
             .map(|(_, _, room_ids)| aggregate_unread(room_ids, &unread))
             .collect();
         if self.has_tree_shape(&shape) {
-            // Only counts or objects changed. The rows follow them and the model stays.
             for (node, count) in imp.tree.nodes.borrow().iter().zip(counts) {
                 node.set_unread_count(count);
             }
@@ -395,7 +380,6 @@ impl RosterView {
     }
 
     // A sort change makes a new `RoomObject` for the same room and the old one stops updating.
-    // Swap in the current object.
     fn swap_rebuilt_rooms(&self, shape: &TreeShape, room_by_id: &HashMap<String, RoomObject>) {
         let children = self.imp().tree.children.borrow();
         for (key, _, room_ids) in &shape.nodes {
@@ -413,8 +397,7 @@ impl RosterView {
         }
     }
 
-    // Whether the list holds the tree for `shape`, which lets a rebuild keep it. Another layout
-    // may have put its own model on the shared list.
+    // Another layout may have put its own model on the shared list.
     fn has_tree_shape(&self, shape: &TreeShape) -> bool {
         let imp = self.imp();
         let installed = imp
@@ -426,11 +409,9 @@ impl RosterView {
         imp.tree.matches_stored(installed.as_ref(), shape)
     }
 
-    // Rows record each space's collapse state in `imp.tree.collapsed`, which a rebuild keeps.
     fn bind_tree_list(&self, tree_model: &gtk::TreeListModel) {
         let imp = self.imp();
-        // Build the factory once and change only the model. A new factory makes GTK rebind
-        // every row.
+        // A new factory makes GTK rebind every row, so build it once.
         if imp.tree.factory.get().is_none() {
             let factory = gtk::SignalListItemFactory::new();
             factory.connect_setup(|_, item| {
@@ -455,8 +436,7 @@ impl RosterView {
         imp.unified_list
             .set_model(Some(&gtk::NoSelection::new(Some(tree_model.clone()))));
         imp.tree.installed.replace(Some(tree_model.clone()));
-        // Another layout can set its own factory. Always set the cached one.
-        // The GTK setter does nothing for the same factory.
+        // Another layout can set its own factory, so set the cached one every time.
         imp.unified_list.set_factory(imp.tree.factory.get());
         imp.unified_list.set_single_click_activate(true);
     }

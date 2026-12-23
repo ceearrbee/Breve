@@ -1,6 +1,7 @@
 //! Ends a session, for a sign-out and an expiry alike, in one place.
 
 use super::*;
+use crate::support::one_window::close_with_dialogs;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Ending {
@@ -27,7 +28,6 @@ impl MatrixClientApplication {
         window: Option<&MatrixClientWindow>,
         ending: Ending,
     ) -> Option<Arc<SyncService>> {
-        // Stop sending requests with the dead token, and stop each watcher of this client.
         crate::matrix::set_session_active(false);
         crate::matrix::retire_session_generation();
         // A lookup or retry of an open from this session opens nothing in the next one.
@@ -67,7 +67,6 @@ impl MatrixClientApplication {
         crate::matrix::forget_notification_settings();
         // A click on a notification from this account must not act on the next account.
         crate::matrix::withdraw_notifications();
-        // Memos that advance a generation as they clear. They aren't plain stores.
         crate::matrix::forget_session_memos();
         let imp = self.imp();
         imp.window_sources.borrow_mut().clear();
@@ -84,21 +83,21 @@ impl MatrixClientApplication {
         // Take the chat windows out of the map first. `close()` calls the close-request handler
         // immediately, and that handler borrows the map.
         for (_, chat_window) in imp.chat_windows.take() {
-            crate::chat_window::without_asking(|| chat_window.close());
+            crate::chat_window::without_asking(|| close_with_dialogs(&chat_window));
         }
         // A torn-off, moved or floating window isn't in the map, and it also holds this account's
         // decrypted messages.
         close_chat_windows(&self.windows());
-        // A widget window has a driver for this client, which is dead now.
+        crate::room_settings::close_all();
         #[cfg(any(test, feature = "web-embed"))]
         crate::widgets_embed::close_windows();
         if let Some(window) = window {
+            window.close_dialogs();
             window.close_session_pages();
         }
         crate::room_directory::window::close_open();
         crate::support::one_window::close_of_session();
         crate::shell::space_window::close_all();
-        // Settings has account pages for this session.
         crate::preferences::close_signed_in();
         crate::chat::clear_sticker_removals();
         #[cfg(test)]
@@ -138,11 +137,13 @@ impl MatrixClientApplication {
         }
     }
 
-    // The mentions list holds message text and is cleared at both endings. The room rings stay
-    // after an expiry. The same account can come back.
+    // The mentions list holds message text and is cleared at both endings, and the next sign-in can
+    // be a new device after either. The room rings stay after an expiry. The same account can come
+    // back.
     fn forget_account_lists(&self, ending: Ending) {
         let imp = self.imp();
         imp.mentions.clear();
+        crate::onboarding::checklist_card::forget_verified();
         if ending == Ending::SignOut {
             imp.recents.borrow_mut().clear();
             imp.closed_rooms.borrow_mut().clear();
@@ -168,7 +169,7 @@ pub(super) mod steps {
 fn close_chat_windows(windows: &[gtk::Window]) {
     for window in windows {
         if let Some(chat_window) = window.downcast_ref::<ChatWindow>() {
-            crate::chat_window::without_asking(|| chat_window.close());
+            crate::chat_window::without_asking(|| close_with_dialogs(chat_window));
         }
     }
 }
@@ -184,10 +185,7 @@ mod tests {
     }
 
     fn application() -> (MatrixClientApplication, MatrixClientWindow) {
-        let app = MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         let window = MatrixClientWindow::new(&app);
         (app, window)
     }
@@ -319,6 +317,49 @@ mod tests {
             .imp()
             .mentions_button
             .has_css_class("has-mentions"));
+    }
+
+    #[test]
+    fn open_dialogs_end_with_session() {
+        let _cache = isolate();
+        skip_without_gtk!();
+        let app = crate::test_support::breve_app();
+        app.register(gio::Cancellable::NONE).expect("registered");
+        let window = MatrixClientWindow::new(&app);
+        let chat = ChatWindow::new(&app);
+        let settings = crate::room_settings::RoomSettingsWindow::default();
+        window.present();
+        chat.present();
+        gtk::prelude::GtkWindowExt::present(&settings);
+        let chat_window = chat.upcast_ref::<gtk::Window>();
+        for parent in [window.upcast_ref::<gtk::Window>(), chat_window, chat_window] {
+            adw::prelude::AdwDialogExt::present(&adw::Dialog::new(), Some(parent));
+        }
+        app.end_session(Some(&window), Ending::Expired);
+        assert!(!chat.is_visible(), "chat window stays");
+        assert!(!settings.is_visible(), "Room Settings stays");
+        let left = adw::prelude::AdwApplicationWindowExt::visible_dialog(&window);
+        assert!(left.is_none(), "dialog stays");
+        window.destroy();
+    }
+
+    #[test]
+    fn expiry_asks_to_verify_again() {
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        let _cache = isolate();
+        skip_without_gtk!();
+        let (app, window) = application();
+        let verify = crate::onboarding::checklist::Item::Verify;
+        let done = || {
+            let keys = crate::settings::ONBOARDING_CHECKLIST.get();
+            keys.iter().any(|key| key == verify.as_key())
+        };
+        crate::onboarding::checklist_card::record(verify);
+        assert!(done());
+        app.end_session(Some(&window), Ending::Expired);
+        assert!(!done(), "the next sign-in can be a new device");
     }
 
     #[test]

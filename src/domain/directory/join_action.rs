@@ -1,6 +1,4 @@
-//! The main button of a room in Join a Room. Join rule, membership and replacement room decide it.
-//! A space can let a user in (MSC3083, MSC3787), and a ban list makes a click ask first.
-
+use gettextrs::gettext;
 use std::collections::HashSet;
 
 use super::{JoinRule, Membership};
@@ -14,14 +12,11 @@ pub(crate) struct JoinFacts {
     pub join_rule: JoinRule,
     pub membership: Option<Membership>,
     pub joined: bool,
-    /// A ban list includes the room or its server.
     pub flagged: bool,
     pub replacement: Option<String>,
     pub is_space: bool,
-    /// The rooms whose members can join, for a restricted rule.
     pub allowed_rooms: Vec<String>,
     pub joined_rooms: HashSet<String>,
-    /// The user asked to join from this dialog.
     pub knocked: bool,
 }
 
@@ -40,33 +35,28 @@ pub(crate) enum Primary {
     JoinSpace,
     JoinAgain,
     AskToJoin,
-    /// The user already asked, so the button is disabled.
     Asked,
     AcceptInvite,
     GoToNewRoom(String),
-    /// The room banned the user. The button is disabled.
     Banned,
-    /// Only an invite lets a user in. The button is disabled.
     NeedsInvite,
-    /// Only members of a specific space can join, and the user is in none. The button is
-    /// disabled.
     NeedsSpace,
 }
 
 impl Primary {
     pub(crate) fn label(&self) -> String {
         match self {
-            Self::Open => gettextrs::gettext("Open"),
-            Self::Join => gettextrs::gettext("Join"),
-            Self::JoinSpace => gettextrs::gettext("Join Space"),
-            Self::JoinAgain => gettextrs::gettext("Join Again"),
-            Self::AskToJoin => gettextrs::gettext("Ask to Join"),
-            Self::Asked => gettextrs::gettext("Request Sent"),
-            Self::AcceptInvite => gettextrs::gettext("Accept Invite"),
-            Self::GoToNewRoom(_) => gettextrs::gettext("Go to New Room"),
-            Self::Banned => gettextrs::gettext("Banned"),
-            Self::NeedsInvite => gettextrs::gettext("Needs an Invite"),
-            Self::NeedsSpace => gettextrs::gettext("Needs a Space"),
+            Self::Open => gettext("Open"),
+            Self::Join => gettext("Join"),
+            Self::JoinSpace => gettext("Join Space"),
+            Self::JoinAgain => gettext("Join Again"),
+            Self::AskToJoin => gettext("Ask to Join"),
+            Self::Asked => gettext("Request Sent"),
+            Self::AcceptInvite => gettext("Accept Invite"),
+            Self::GoToNewRoom(_) => gettext("Go to New Room"),
+            Self::Banned => gettext("Banned"),
+            Self::NeedsInvite => gettext("Needs an Invite"),
+            Self::NeedsSpace => gettext("Needs a Space"),
         }
     }
 
@@ -79,12 +69,12 @@ impl Primary {
 
     pub(crate) fn reason(&self) -> Option<String> {
         Some(match self {
-            Self::Asked => gettextrs::gettext("Request sent. Waiting for a member to approve it."),
-            Self::Banned => gettextrs::gettext("You are banned from this room."),
-            Self::NeedsInvite => gettextrs::gettext("You need an invite from a member."),
-            Self::NeedsSpace => gettextrs::gettext(
-                "Only members of a listed space can join, and you aren't in any of them.",
-            ),
+            Self::Asked => gettext("Request sent. Waiting for a member to approve it."),
+            Self::Banned => gettext("You are banned from this room."),
+            Self::NeedsInvite => gettext("You need an invite from a member."),
+            Self::NeedsSpace => {
+                gettext("Only members of a listed space can join, and you aren't in any of them.")
+            }
             _ => return None,
         })
     }
@@ -93,9 +83,7 @@ impl Primary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct JoinPlan {
     pub primary: Primary,
-    /// A ban list includes the room. A click that sends a request asks first.
     pub confirm_first: bool,
-    /// A replaced room also offers Join Old Room.
     pub join_old_room: bool,
 }
 
@@ -148,7 +136,6 @@ fn by_rule(facts: &JoinFacts) -> Primary {
     }
 }
 
-// Whether the rule lets the user join this room itself. Used for Join Old Room.
 fn can_join(facts: &JoinFacts) -> bool {
     matches!(by_rule(facts), Primary::Join | Primary::JoinSpace)
 }

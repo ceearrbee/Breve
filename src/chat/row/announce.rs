@@ -1,6 +1,3 @@
-//! Accessible label of a message row, worded by `domain::announce`. It goes on the list item when
-//! the timeline has one (it takes focus) and on the row otherwise.
-
 use super::*;
 use crate::domain::announce::{message_announcement, MessageFacts};
 
@@ -28,7 +25,8 @@ impl ChatRow {
         let reply = reply_words(&item.reply_quote());
         let affordance =
             send_status_affordance(item.send_status(), item.send_stalled(), item.aux_send());
-        let failure = send_failure_line(&affordance, item.send_failure()).unwrap_or_default();
+        let failure = send_failure_line(&affordance, item.send_failure(), &item.send_said())
+            .unwrap_or_default();
         let reactions = item.reactions();
         let receipts = item.read_receipts().iter().filter(|id| **id != own).count();
         let trust = item.trust().words();
@@ -52,7 +50,7 @@ impl ChatRow {
     }
 }
 
-// Returns the plain text of `quote`, which is Pango markup shaped "↩ sender: preview".
+// `quote` is Pango markup shaped "↩ sender: preview".
 fn reply_words(quote: &str) -> String {
     if quote.is_empty() {
         return String::new();

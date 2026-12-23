@@ -1,6 +1,3 @@
-//! Widget-free tree of the panes in a window. A leaf is a pane with its tabs, as record entries
-//! (`reopen::encode_tab`). A node splits its area in two along a direction.
-
 mod geometry;
 pub(crate) mod record;
 #[cfg(test)]
@@ -10,7 +7,6 @@ pub(crate) use geometry::Side;
 
 use serde::{Deserialize, Serialize};
 
-// The smallest and largest share of a split that one child can get.
 const RATIO_MIN: f64 = 0.1;
 const RATIO_MAX: f64 = 0.9;
 
@@ -19,7 +15,6 @@ const PLACEHOLDER: PaneId = PaneId(u32::MAX);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) struct PaneId(pub(crate) u32);
 
-/// How a node arranges its two children: `Row` puts the second on the right, `Column` below it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Direction {
     Row,
@@ -91,7 +86,6 @@ impl Layout {
             .map(|pane| pane.id)
     }
 
-    /// The new pane is empty, comes second and gets the focus. Returns its ID.
     #[cfg(test)]
     pub(crate) fn split(&mut self, pane: PaneId, direction: Direction) -> Option<PaneId> {
         let side = match direction {
@@ -101,7 +95,6 @@ impl Layout {
         self.split_to(pane, side)
     }
 
-    /// The new pane is empty and gets the focus. Returns its ID.
     pub(crate) fn split_to(&mut self, pane: PaneId, side: Side) -> Option<PaneId> {
         let new_id = self.next_id();
         let leaf = find_leaf_mut(&mut self.root, pane)?;
@@ -129,7 +122,6 @@ impl Layout {
         Some(new_id)
     }
 
-    /// Returns the tabs the pane held, or `None` for the last pane, which can't close.
     pub(crate) fn close(&mut self, pane: PaneId) -> Option<Vec<String>> {
         let tabs = remove_leaf(&mut self.root, pane)?;
         if self.active == pane {
@@ -138,7 +130,6 @@ impl Layout {
         Some(tabs)
     }
 
-    /// Returns `false` for an entry no pane holds or a `to` that isn't in the tree.
     #[cfg(test)]
     pub(crate) fn move_tab(&mut self, entry: &str, to: PaneId) -> bool {
         let Some(from) = self.pane_of(entry) else {
@@ -199,7 +190,6 @@ impl Layout {
         out
     }
 
-    /// A list of another length changes nothing and returns `false`.
     pub(crate) fn set_ratios(&mut self, ratios: &[f64]) -> bool {
         if ratios.len() != self.ratios().len() {
             return false;
@@ -274,7 +264,6 @@ fn find_leaf_mut(node: &mut Node, id: PaneId) -> Option<&mut Node> {
     }
 }
 
-// A root leaf is never removed.
 fn remove_leaf(node: &mut Node, id: PaneId) -> Option<Vec<String>> {
     let Node::Split { first, second, .. } = node else {
         return None;
@@ -294,7 +283,6 @@ fn remove_leaf(node: &mut Node, id: PaneId) -> Option<Vec<String>> {
     })
 }
 
-/// A ratio a split can use: within the bounds, and the middle for `NaN`.
 pub(crate) fn clamp_ratio(ratio: f64) -> f64 {
     if ratio.is_finite() {
         ratio.clamp(RATIO_MIN, RATIO_MAX)

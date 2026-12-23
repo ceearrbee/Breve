@@ -1,18 +1,15 @@
-//! One Stickers tab section per pack, with the controls the pack permits.
-//! My Stickers adds, imports and removes. A room pack adds and removes where the user can write.
+use gettextrs::gettext;
 
 use super::expression_sticker::{cached_tile, keep_tile};
 use super::stickers::{PackSource, Sticker, StickerPack};
 use super::*;
 
-/// One section per pack, plus the case-folded search text that filters them.
 #[derive(Clone)]
 pub(crate) struct StickerGrid {
     pub(super) sections: gtk::Box,
     pub(super) needle: std::rc::Rc<std::cell::RefCell<String>>,
 }
 
-/// [`StickerGrid`] without strong widget refs for network waits, so a closed picker frees it.
 #[derive(Clone)]
 pub(crate) struct WeakStickerGrid {
     sections: glib::WeakRef<gtk::Box>,
@@ -61,20 +58,18 @@ impl StickerGrid {
     }
 }
 
-// Empty sections (such as an empty My Stickers) hide during a search.
 fn section_visible(needle: &str, matches: &[bool]) -> bool {
     needle.is_empty() || matches.iter().any(|matched| *matched)
 }
 
-/// The pack's own name, else where it comes from.
 pub(super) fn section_title(pack: &StickerPack) -> String {
     if let Some(name) = &pack.name {
         return name.clone();
     }
     match pack.source {
-        PackSource::Personal => gettextrs::gettext("My Stickers"),
-        PackSource::Room { .. } => gettextrs::gettext("This Room"),
-        PackSource::Elsewhere { .. } => gettextrs::gettext("Another Room"),
+        PackSource::Personal => gettext("My Stickers"),
+        PackSource::Room { .. } => gettext("This Room"),
+        PackSource::Elsewhere { .. } => gettext("Another Room"),
     }
 }
 
@@ -92,9 +87,7 @@ fn removal_asks(source: &PackSource) -> bool {
 
 impl super::ChatView {
     pub(super) fn populate_sticker_packs(&self, grid: &StickerGrid, packs: &[StickerPack]) {
-        while let Some(section) = grid.sections.first_child() {
-            grid.sections.remove(&section);
-        }
+        crate::support::widgets::empty_box(&grid.sections);
         let Some(client) = self
             .imp()
             .room
@@ -111,7 +104,6 @@ impl super::ChatView {
             grid.sections.append(&section);
         }
         grid.filter();
-        // A few downloads at a time. A tile gone by its turn is skipped.
         glib::spawn_future_local(async move {
             let fetch = |url: String| {
                 let client = client.clone();
@@ -136,7 +128,6 @@ impl super::ChatView {
         });
     }
 
-    // Tiles whose image isn't decoded yet go in `tiles`.
     fn sticker_section(
         &self,
         grid: &StickerGrid,
@@ -149,7 +140,7 @@ impl super::ChatView {
         let needle = std::rc::Rc::clone(&grid.needle);
         flow.set_filter_func(move |child| Self::flow_child_matches(child, &needle.borrow()));
         if pack.stickers.is_empty() {
-            let empty = gtk::Label::new(Some(&gettextrs::gettext("No stickers yet")));
+            let empty = gtk::Label::new(Some(&gettext("No stickers yet")));
             empty.add_css_class("dimmed");
             empty.set_xalign(0.0);
             section.append(&empty);
@@ -175,7 +166,7 @@ impl super::ChatView {
         title.set_ellipsize(gtk::pango::EllipsizeMode::End);
         header.append(&title);
         if editable(&pack.source) {
-            let add = flat_button(&gettextrs::gettext("Add Sticker"));
+            let add = flat_button(&gettext("Add Sticker"));
             let (source, grid) = (pack.source.clone(), grid.downgrade());
             add.connect_clicked(weak!(self as view, move |_| {
                 if let Some(grid) = grid.upgrade() {
@@ -185,7 +176,7 @@ impl super::ChatView {
             header.append(&add);
         }
         if pack.source == PackSource::Personal {
-            let edit = flat_button(&gettextrs::gettext("Edit Pack…"));
+            let edit = flat_button(&gettext("Edit Pack…"));
             edit.connect_clicked(weak!(self as view, move |button| {
                 let client = view
                     .imp()
@@ -200,7 +191,7 @@ impl super::ChatView {
                 }
             }));
             header.append(&edit);
-            let import = flat_button(&gettextrs::gettext("Import Pack…"));
+            let import = flat_button(&gettext("Import Pack…"));
             let grid = grid.downgrade();
             import.connect_clicked(weak!(self as view, move |_| {
                 if let Some(grid) = grid.upgrade() {
@@ -215,7 +206,6 @@ impl super::ChatView {
         header
     }
 
-    // `None` for the personal pack, which is in every room already.
     fn everywhere_switch(
         &self,
         grid: &StickerGrid,
@@ -241,9 +231,9 @@ impl super::ChatView {
                 (room_id.clone(), state_key.clone(), true)
             }
         };
-        let check = gtk::CheckButton::with_label(&gettextrs::gettext("In every room"));
+        let check = gtk::CheckButton::with_label(&gettext("In every room"));
         check.set_active(on);
-        check.set_tooltip_text(Some(&gettextrs::gettext(
+        check.set_tooltip_text(Some(&gettext(
             "Show this pack in the Stickers tab of every room",
         )));
         let grid = grid.downgrade();
@@ -268,7 +258,6 @@ impl super::ChatView {
                 )
                 .await
             });
-            // Disable until the write ends. The refill below gives a fresh switch.
             check.set_sensitive(false);
             let (grid, check) = (grid.downgrade(), check.downgrade());
             crate::support::widgets::when_ready(&view, work, move |view, result| {
@@ -277,9 +266,9 @@ impl super::ChatView {
                 }
                 if let Err(error) = result {
                     tracing::warn!(%error, "failed to save pack switch");
-                    view.toast(&gettextrs::gettext("Breve couldn't change the pack"));
+                    view.toast(&gettext("Breve couldn't change the pack"));
                 }
-                // Refill, also after a failure, to show the homeserver's state on the switch.
+                // Refill after a failure too, to show the homeserver's state on the switch.
                 if let Some(grid) = grid.upgrade() {
                     view.refresh_sticker_packs(&grid);
                 }
@@ -288,7 +277,6 @@ impl super::ChatView {
         Some(check)
     }
 
-    // Has a remove button if the pack of `source` is editable. Returns the tile and its image.
     fn sticker_tile(
         &self,
         grid: &StickerGrid,
@@ -317,7 +305,7 @@ impl super::ChatView {
         if !editable(source) {
             return (button.upcast(), picture);
         }
-        let label = gettextrs::gettext("Remove sticker");
+        let label = gettext("Remove sticker");
         let remove = gtk::Button::from_icon_name("window-close-symbolic");
         remove.set_halign(gtk::Align::End);
         remove.set_valign(gtk::Align::Start);
@@ -328,7 +316,6 @@ impl super::ChatView {
         }
         let (source, url, grid) = (source.clone(), sticker.url.clone(), grid.downgrade());
         remove.connect_clicked(weak!(self as view, move |_| {
-            // The grid is only refilled after the write. A closed picker still removes.
             if !removal_asks(&source) {
                 view.remove_sticker(source.clone(), url.clone(), grid.clone());
                 return;
@@ -336,9 +323,9 @@ impl super::ChatView {
             let (source, url, grid) = (source.clone(), url.clone(), grid.clone());
             crate::support::widgets::confirm(
                 &view,
-                &gettextrs::gettext("Remove this sticker from the room pack?"),
-                &gettextrs::gettext("Each member of the room loses the sticker."),
-                &gettextrs::gettext("Remove"),
+                &gettext("Remove this sticker from the room pack?"),
+                &gettext("Each member of the room loses the sticker."),
+                &gettext("Remove"),
                 glib::clone!(
                     #[weak]
                     view,
@@ -347,11 +334,9 @@ impl super::ChatView {
             );
         }));
         let overlay = gtk::Overlay::new();
-        // `gif-tile-overlay` reveals the `gif-star` remove button on hover or focus.
         overlay.add_css_class("gif-tile-overlay");
         overlay.set_child(Some(&button));
         overlay.add_overlay(&remove);
-        // The search key is on the child of the grid cell.
         overlay.set_widget_name(&button.widget_name());
         (overlay.upcast(), picture)
     }

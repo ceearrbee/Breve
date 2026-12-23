@@ -1,5 +1,4 @@
-//! Event sounds from the user's freedesktop sound theme (no bundled audio), off by default.
-//! `gtk::MediaFile` plays them, as GNOME Shell ignores the `sound-name` hint.
+//! `gtk::MediaFile` plays the sounds, as GNOME Shell ignores the `sound-name` hint.
 
 use crate::support::i18n::N_;
 use std::path::PathBuf;
@@ -8,7 +7,6 @@ use std::path::PathBuf;
 pub(crate) enum Event {
     MessageIn,
     MessageSent,
-    /// Message that names the user or matches a keyword.
     Mention,
     InviteIn,
     SendFailed,
@@ -16,7 +14,6 @@ pub(crate) enum Event {
 }
 
 impl Event {
-    // True for events that come from another user. The user's own actions are not alerts.
     fn is_alert(self) -> bool {
         match self {
             Self::MessageIn | Self::Mention | Self::InviteIn | Self::CallIn => true,
@@ -36,18 +33,14 @@ impl Event {
     }
 }
 
-/// True when the pending invite count rose. The first count has no previous value and no cue.
 pub(crate) fn invite_cue_due(previous: Option<u32>, now: u32) -> bool {
     previous.is_some_and(|previous| now > previous)
 }
 
 const FALLBACK_THEME: &str = "freedesktop";
 
-// Sound-theme file types, in order of preference.
 const SOUND_EXTENSIONS: [&str; 3] = ["oga", "ogg", "wav"];
 
-// Candidate paths for the sound `name` from the user's theme, then the fallback. Each theme is
-// searched in its stereo profile, then at its root, across `data_dirs` (user directory first).
 fn sound_candidates(name: &str, theme: &str, data_dirs: &[PathBuf]) -> Vec<PathBuf> {
     let theme = theme.trim();
     let mut themes = Vec::new();
@@ -78,8 +71,7 @@ fn data_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-// The desktop sound theme and whether event sounds are on. GTK reads both from
-// `org.gnome.desktop.sound`, through the portal in a sandbox.
+// GTK reads both from `org.gnome.desktop.sound`, through the portal in a sandbox.
 fn desktop_sounds() -> (String, bool) {
     use gtk::prelude::ObjectExt;
     let Some(settings) = gtk::Settings::default() else {
@@ -91,7 +83,6 @@ fn desktop_sounds() -> (String, bool) {
     (theme, settings.property::<bool>("gtk-enable-event-sounds"))
 }
 
-// First file for the sound `name`, or `None` if the desktop turned event sounds off.
 fn resolve_name(name: &str) -> Option<PathBuf> {
     let (theme, enabled) = desktop_sounds();
     if !enabled {
@@ -103,21 +94,18 @@ fn resolve_name(name: &str) -> Option<PathBuf> {
 }
 
 thread_local! {
-    // The cue that plays now, held so playback doesn't stop. Use it on the main thread only.
+    // Held so playback doesn't stop. Main thread only.
     static PLAYER: std::cell::RefCell<Option<gtk::MediaFile>> = const { std::cell::RefCell::new(None) };
-    // Set at quit, so a cue that starts later is not held.
     static RELEASED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LAST_CUE: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
 }
 
-// Shortest time between two cues. A burst, such as after waking from suspend, plays one.
 const CUE_GAP: std::time::Duration = std::time::Duration::from_secs(1);
 
 fn too_soon(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
     last.is_some_and(|last| now.saturating_duration_since(last) < CUE_GAP)
 }
 
-// Only a cue that plays updates `last`.
 fn admit(last: &std::cell::Cell<Option<std::time::Instant>>, now: std::time::Instant) -> bool {
     if too_soon(last.get(), now) {
         return false;
@@ -130,8 +118,6 @@ fn silenced(event: Event, do_not_disturb: bool) -> bool {
     do_not_disturb && event.is_alert()
 }
 
-/// Plays the theme sound for `event` at low volume. A missing sound is skipped. The caller checks
-/// the event's setting.
 pub(crate) fn play(event: Event) {
     if silenced(event, crate::support::do_not_disturb::is_on()) {
         return;
@@ -143,8 +129,6 @@ pub(crate) fn play(event: Event) {
     }
 }
 
-/// Plays the sound `name` from the user's theme for a contact cue. Skipped if the theme lacks
-/// it. Do Not Disturb silences it, like an incoming message cue.
 pub(crate) fn play_named(name: &str) {
     if silenced(Event::MessageIn, crate::support::do_not_disturb::is_on()) {
         return;
@@ -158,7 +142,6 @@ fn now() -> std::time::Instant {
     std::time::Instant::now()
 }
 
-// Path of a cue the throttle admits. A cue with no file doesn't take the throttle's slot.
 fn admitted_path(
     last: &std::cell::Cell<Option<std::time::Instant>>,
     now: std::time::Instant,
@@ -180,8 +163,7 @@ fn play_path(path: PathBuf) {
     media.play();
 }
 
-// Holds `media` in [`PLAYER`] until it ends or fails, then releases it. An idle player keeps its
-// media pipeline and threads alive.
+// An idle player keeps its media pipeline and threads alive, so release it when it ends or fails.
 fn hold(media: &gtk::MediaFile) {
     use glib::object::ObjectExt;
     use gtk::prelude::MediaStreamExt;
@@ -209,7 +191,6 @@ fn hold(media: &gtk::MediaFile) {
     }
 }
 
-// Empties [`PLAYER`] if it holds `media`. A newer cue stays.
 fn release(media: &gtk::MediaFile) {
     let gone = PLAYER.with(|player| player.borrow_mut().take_if(|held| held == media));
     if let Some(gone) = gone {
@@ -217,8 +198,8 @@ fn release(media: &gtk::MediaFile) {
     }
 }
 
-/// Releases the cue that is playing. Call it at quit while GTK still runs, or the thread-local
-/// drops the player in the process's exit handlers.
+/// Call at quit while GTK still runs, or the thread-local drops the player in the process's exit
+/// handlers.
 pub(crate) fn release_at_quit() {
     RELEASED.set(true);
     if let Some(gone) = PLAYER.with(std::cell::RefCell::take) {
@@ -226,7 +207,6 @@ pub(crate) fn release_at_quit() {
     }
 }
 
-/// Cues a contact can use, as (sound-theme name, label). Names exist in the `freedesktop` theme.
 pub(crate) const CONTACT_SOUNDS: [(&str, &str); 6] = [
     ("message", N_("A message")),
     ("message-new-instant", N_("A new message")),
@@ -236,7 +216,6 @@ pub(crate) const CONTACT_SOUNDS: [(&str, &str); 6] = [
     ("device-added", N_("A click")),
 ];
 
-/// `None` for a name this build doesn't offer.
 pub(crate) fn contact_sound_label(name: &str) -> Option<&'static str> {
     CONTACT_SOUNDS
         .iter()
@@ -244,8 +223,6 @@ pub(crate) fn contact_sound_label(name: &str) -> Option<&'static str> {
         .map(|(_, label)| *label)
 }
 
-/// Picks the message cue from the contact's cue, then the room's. A name this build doesn't
-/// offer is ignored. `None` means the shared cue.
 pub(crate) fn message_cue(person: Option<&str>, room: Option<&str>) -> Option<&'static str> {
     [person, room]
         .into_iter()

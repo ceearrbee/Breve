@@ -1,8 +1,6 @@
-//! Account notification defaults on the Notifications page.
-//! Each write reloads the rules, which restores the row after a rejection.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::Preferences;
 
@@ -82,7 +80,6 @@ impl Preferences {
         imp.category_rows.replace(rows);
     }
 
-    // A rule the homeserver lacks has its row hidden.
     fn refresh_category_rows(&self) {
         let Some(client) = self.client() else {
             return;
@@ -114,13 +111,12 @@ impl Preferences {
         let Some(client) = self.client() else {
             return;
         };
-        // A stopped write was told already. The refresh resets the switch either way.
         crate::support::widgets::on_tokio(self, op(client), |prefs, result| {
             if let Ok(Err(error)) = result {
                 tracing::warn!(%error, "failed to change notification rule");
                 crate::support::widgets::toast_near(
                     prefs,
-                    &gettextrs::gettext("Couldn't update notification rule"),
+                    &gettext("Couldn't update notification rule"),
                 );
             }
             prefs.refresh_notify_rules();
@@ -130,7 +126,6 @@ impl Preferences {
 
 fn category_words(category: crate::matrix::NotificationCategory) -> (String, String) {
     use crate::matrix::NotificationCategory as C;
-    use gettextrs::gettext;
     match category {
         C::Invites => (
             gettext("Invites"),

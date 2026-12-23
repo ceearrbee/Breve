@@ -1,6 +1,3 @@
-//! Third-party IDs of the account. An email gets a link from the homeserver, and a phone gets a
-//! code for its `submit_url`. The add then asks for the password.
-
 use matrix_sdk::ruma::thirdparty::Medium;
 use matrix_sdk::ruma::{ClientSecret, OwnedClientSecret, OwnedSessionId, UInt};
 use matrix_sdk::Client;
@@ -20,8 +17,6 @@ impl Threepid {
     }
 }
 
-/// The client secret Breve made and the session ID the homeserver gave go with the add. A phone
-/// check also holds the `submit_url` that takes the SMS code.
 #[derive(Clone, Debug)]
 pub(crate) struct ContactCheck {
     secret: OwnedClientSecret,
@@ -35,8 +30,7 @@ impl ContactCheck {
         self.phone
     }
 
-    /// True if the user types the SMS code into Breve. Without a `submit_url` the SMS says how to
-    /// confirm.
+    /// Without a `submit_url` the SMS says how to confirm, and no code is typed into Breve.
     pub(crate) fn takes_code(&self) -> bool {
         self.submit_url.is_some()
     }
@@ -81,8 +75,7 @@ pub(crate) async fn send_email_check(
     })
 }
 
-/// The form a homeserver parses without a country: `+`, then 6 to 15 digits, the first not 0.
-/// Spaces, dots, dashes and brackets go, and so does a trunk zero written "(0)".
+/// `+`, then 6 to 15 digits, the first not 0, is the form a homeserver parses without a country.
 pub(crate) fn phone_number(text: &str) -> Option<String> {
     let kept: String = text
         .replacen("(0)", "", 1)
@@ -98,8 +91,8 @@ pub(crate) fn phone_number(text: &str) -> Option<String> {
     .then(|| format!("+{digits}"))
 }
 
-/// `number` is in [`phone_number`] form. `country` is a two-letter code, and with the `+` form it
-/// is only a hint. A `submit_url` must be secure.
+/// `number` is in [`phone_number`] form. With the `+` form the two-letter `country` is only a hint.
+/// A `submit_url` must be secure.
 pub(crate) async fn send_phone_check(
     client: &Client,
     country: &str,
@@ -122,7 +115,6 @@ pub(crate) async fn send_phone_check(
     })
 }
 
-/// `Ok(false)` is a wrong code.
 pub(crate) async fn submit_phone_code(
     client: &Client,
     check: &ContactCheck,
@@ -137,8 +129,8 @@ pub(crate) async fn submit_phone_code(
         "client_secret": check.secret,
         "token": code.trim(),
     });
-    // No redirect: the body holds the secret of the check. A host other than the homeserver
-    // reaches no private address.
+    // No redirect: the body holds the check's secret. A host other than the homeserver reaches no
+    // private address.
     let target = url::Url::parse(url).map_err(|_| Failure::text("a submit_url that is no URL"))?;
     let home = client.homeserver().host_str() == target.host_str();
     let http = if home {
@@ -161,7 +153,6 @@ pub(crate) async fn submit_phone_code(
     parse_code_response(status, &bytes)
 }
 
-// `success`, or `M_THREEPID_AUTH_FAILED` for a wrong code.
 fn parse_code_response(status: u16, bytes: &[u8]) -> Result<bool, Failure> {
     let answer: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
     if (200..300).contains(&status) {
@@ -174,8 +165,7 @@ fn parse_code_response(status: u16, bytes: &[u8]) -> Result<bool, Failure> {
     Err(Failure::text(format!("{code} ({status})")))
 }
 
-/// Tries the add with no proof. Before the link in the email is opened, the homeserver answers
-/// `M_THREEPID_AUTH_FAILED`.
+/// Before the link in the email is opened, the homeserver answers `M_THREEPID_AUTH_FAILED`.
 pub(crate) async fn begin_add(client: &Client, check: &ContactCheck) -> Result<Confirm, Failure> {
     let Err(error) = client
         .account()
@@ -220,7 +210,6 @@ pub(crate) fn wait_again(check: &ContactCheck, failure: &Failure) -> Option<Wait
     match (check.is_phone(), check.takes_code()) {
         (false, _) => Some(WaitAgain::Link),
         (true, false) => Some(WaitAgain::Text),
-        // The code went in already. A second wait gets the same answer.
         (true, true) => None,
     }
 }

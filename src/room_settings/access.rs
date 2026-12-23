@@ -1,8 +1,6 @@
-//! Access page of Room Settings. Without power to write, rows show as text. Every write reloads
-//! the page.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::api::client::room::Visibility;
 
 use super::head::Load;
@@ -31,7 +29,6 @@ impl RoomSettingsWindow {
         let Some(room) = self.imp().room.borrow().as_ref().and_then(RoomObject::room) else {
             return;
         };
-        // The spinner shows on the first load only, as a reload after a write keeps the rows.
         if self.imp().access_built.borrow().is_empty() {
             self.set_access_load(&Load::Pending, false);
         }
@@ -77,9 +74,9 @@ impl RoomSettingsWindow {
     ) {
         self.set_access_busy(self.imp().access_writes.get() > 0);
         let page = self.imp().access_page.get();
-        // Taken out of the cell: a removed row moves the focus, which can start another load.
+        // Taken out of the cell, as a removed row moves focus, which can start another load.
         let mut built = self.imp().access_built.take();
-        // Last section first, as each goes before the next. The moderation groups share the page.
+        // Last section first, as each goes before the next.
         let moderation = || self.imp().moderation_groups.borrow().first().cloned();
         let servers = built
             .servers
@@ -106,7 +103,6 @@ impl RoomSettingsWindow {
         self.set_access_load(&Load::Done, can_change_any(access, addresses, acl));
     }
 
-    // The store always answers, so Access has no Try Again button.
     fn set_access_load(&self, load: &Load, can_change: bool) {
         if let Some(head) = self.imp().access_head.get() {
             head.set(load, can_change, || {});
@@ -115,7 +111,7 @@ impl RoomSettingsWindow {
 
     fn join_group(&self, access: &Access) -> adw::PreferencesGroup {
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Who can join"))
+            .title(gettext("Who can join"))
             .build();
         let labels: Vec<String> = access.offered.iter().map(|c| join_label(*c)).collect();
         let current = access
@@ -125,7 +121,7 @@ impl RoomSettingsWindow {
             .unwrap_or(0);
         let join = add_choice(
             &group,
-            &gettextrs::gettext("Join"),
+            &gettext("Join"),
             &labels,
             current,
             access.can_join_rule,
@@ -143,8 +139,8 @@ impl RoomSettingsWindow {
 
         let guests = add_switch(
             &group,
-            &gettextrs::gettext("Allow guests"),
-            &gettextrs::gettext("Guest accounts on the homeserver can read and join"),
+            &gettext("Allow guests"),
+            &gettext("Guest accounts on the homeserver can read and join"),
             access.guests,
             access.can_guests,
         );
@@ -160,8 +156,8 @@ impl RoomSettingsWindow {
         if let Some(published) = access.published {
             let listed = add_switch(
                 &group,
-                &gettextrs::gettext("List in the room directory"),
-                &gettextrs::gettext("People can find this room in your homeserver's directory"),
+                &gettext("List in the room directory"),
+                &gettext("People can find this room in your homeserver's directory"),
                 published,
                 access.can_publish,
             );
@@ -185,23 +181,20 @@ impl RoomSettingsWindow {
 
     fn history_group(&self, access: &Access) -> adw::PreferencesGroup {
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Who can read history"))
-            .description(gettextrs::gettext(
-                "A change affects only messages sent after it",
-            ))
+            .title(gettext("Who can read history"))
+            .description(gettext("A change affects only messages sent after it"))
             .build();
         let labels = [
-            gettextrs::gettext("Members, since they joined"),
-            gettextrs::gettext("Members, since they were invited"),
-            gettextrs::gettext("Members, the whole history"),
-            gettextrs::gettext("Anyone"),
+            gettext("Members, since they joined"),
+            gettext("Members, since they were invited"),
+            gettext("Members, the whole history"),
+            gettext("Anyone"),
         ];
         let selected = usize::try_from(crate::matrix::history_index(&access.history)).unwrap_or(0);
-        // Warn that the SDK shares keys for earlier messages with an invited user.
         let note = crate::domain::history_share::invite_note(&access.history, access.encrypted);
         let Some(history) = add_choice(
             &group,
-            &gettextrs::gettext("Readers"),
+            &gettext("Readers"),
             &labels,
             selected,
             access.can_history,
@@ -225,15 +218,13 @@ impl RoomSettingsWindow {
 
     fn encryption_group(&self, access: &Access) -> adw::PreferencesGroup {
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Security"))
+            .title(gettext("Security"))
             .build();
-        // Hidden when the encryption state is unknown. Always shown for an encrypted room, as
-        // encryption can't be turned off.
         if access.encrypted.is_some() {
             let encrypt = add_switch(
                 &group,
-                &gettextrs::gettext("Encrypt messages"),
-                &gettextrs::gettext("Encryption can't be turned off once it's on"),
+                &gettext("Encrypt messages"),
+                &gettext("Encryption can't be turned off once it's on"),
                 access.encrypted == Some(true),
                 access.can_encrypt && access.encrypted == Some(false),
             );
@@ -247,13 +238,12 @@ impl RoomSettingsWindow {
         }
 
         let version = adw::ActionRow::builder()
-            .title(gettextrs::gettext("Room version"))
+            .title(gettext("Room version"))
             .subtitle(glib::markup_escape_text(
                 access.version.as_deref().unwrap_or_default(),
             ))
             .build();
         version.add_css_class("property");
-        // Hidden when the create event didn't load.
         version.set_visible(access.version.is_some());
         let recommended = access.recommended.as_deref();
         if access.can_upgrade
@@ -261,7 +251,7 @@ impl RoomSettingsWindow {
         {
             let target = recommended.unwrap_or_default().to_owned();
             let button = gtk::Button::builder()
-                .label(gettextrs::gettext("Upgrade to {version}…").replace("{version}", &target))
+                .label(gettext("Upgrade to {version}…").replace("{version}", &target))
                 .valign(gtk::Align::Center)
                 .css_classes(["flat"])
                 .build();
@@ -275,13 +265,11 @@ impl RoomSettingsWindow {
 
     fn confirm_encryption(&self, row: &adw::SwitchRow) {
         let dialog = crate::support::widgets::alert(
-            Some(&gettextrs::gettext("Encrypt This Room?")),
-            Some(&gettextrs::gettext(
-                "Encryption can't be turned off once it's on.",
-            )),
+            Some(&gettext("Encrypt This Room?")),
+            Some(&gettext("Encryption can't be turned off once it's on.")),
             &[
-                ("cancel", &gettextrs::gettext("Cancel")),
-                ("encrypt", &gettextrs::gettext("Encrypt")),
+                ("cancel", &gettext("Cancel")),
+                ("encrypt", &gettext("Encrypt")),
             ],
         );
         dialog.set_response_appearance("encrypt", adw::ResponseAppearance::Suggested);
@@ -308,9 +296,9 @@ impl RoomSettingsWindow {
     }
 
     fn confirm_upgrade(&self, version: String) {
-        crate::support::widgets::confirm(self, &gettextrs::gettext("Upgrade This Room?"), &gettextrs::gettext(
+        crate::support::widgets::confirm(self, &gettext("Upgrade This Room?"), &gettext(
                 "The homeserver creates a new room and closes this one. Members see a link to the new room and must join it themselves. You can't undo an upgrade.",
-            ), &gettextrs::gettext("Upgrade"), weak!(self as window, move || {
+            ), &gettext("Upgrade"), weak!(self as window, move || {
                         let version = version.clone();
                         window.write_access(move |room| async move {
                             crate::matrix::upgrade_room_version(&room, &version).await
@@ -318,8 +306,8 @@ impl RoomSettingsWindow {
                     }));
     }
 
-    /// The page is disabled until the answer arrives, which keeps a second edit from starting on a
-    /// page that the first edit is changing.
+    /// The page stays disabled until the answer, so a second edit can't start on a page the first
+    /// is changing.
     pub(super) fn write_access<F, Fut>(&self, op: F)
     where
         F: FnOnce(matrix_sdk::Room) -> Fut + 'static,
@@ -343,8 +331,18 @@ impl RoomSettingsWindow {
         }
     }
 
-    /// Asks first when `widening` lets more users in, like the slash commands. Cancelling reloads
-    /// the page, which restores the row.
+    pub(super) fn when_opening_allowed(&self, write: impl FnOnce(&Self) + 'static) {
+        self.note_access_focus();
+        let allowed = crate::support::parent_prompt::when_allowed(
+            self.upcast_ref(),
+            crate::domain::parental::Limit::Joining,
+            weak!(self as window, move || write(&window)),
+        );
+        if !allowed {
+            self.restore_access_rows();
+        }
+    }
+
     pub(super) fn write_widening<F, Fut>(&self, widening: Option<Widening>, op: F)
     where
         F: FnOnce(matrix_sdk::Room) -> Fut + 'static,
@@ -356,7 +354,16 @@ impl RoomSettingsWindow {
             self.write_access(op);
             return;
         };
-        self.note_access_focus();
+        self.when_opening_allowed(move |window| window.confirm_widening(widening, op));
+    }
+
+    fn confirm_widening<F, Fut>(&self, widening: Widening, op: F)
+    where
+        F: FnOnce(matrix_sdk::Room) -> Fut + 'static,
+        Fut: std::future::Future<Output = Result<(), crate::matrix::RoomSettingsError>>
+            + Send
+            + 'static,
+    {
         let words = crate::domain::widen::words(widening);
         let op = std::cell::Cell::new(Some(op));
         let dialog = crate::support::widgets::confirm_dialog(
@@ -373,7 +380,6 @@ impl RoomSettingsWindow {
         dialog.connect_response(
             Some("cancel"),
             weak!(self as window, move |_, _| {
-                // The page stays disabled until the reload restores the row.
                 window.restore_access_rows();
             }),
         );
@@ -384,8 +390,6 @@ impl RoomSettingsWindow {
         self.imp().access_page.set_sensitive(!busy);
     }
 
-    /// Runs `op` on the room, then `after` with whether `op` worked, if the window is still open.
-    /// Returns `false` when there is no room to write to.
     pub(super) fn write_room<F, Fut>(
         &self,
         op: F,
@@ -400,7 +404,7 @@ impl RoomSettingsWindow {
         let Some(room) = self.imp().room.borrow().as_ref().and_then(RoomObject::room) else {
             return false;
         };
-        // The write outlives the window, but a refusal still shows in the focused window.
+        // The write outlives the window.
         crate::support::widgets::after_request(
             self,
             crate::support::runtime::spawn_tokio_try(op(room.clone())),
@@ -409,7 +413,7 @@ impl RoomSettingsWindow {
                 if let Err(error) = result {
                     crate::moderation::report_failure(
                         window,
-                        &gettextrs::gettext("Breve can't change this room setting."),
+                        &gettext("Breve can't change this room setting."),
                         &error.to_string(),
                     );
                 }
@@ -430,22 +434,21 @@ fn gone_notice(result: &Result<(), crate::matrix::RoomSettingsError>) -> Option<
     tracing::warn!(%error, "room setting refused after its window closed");
     Some(format!(
         "{} {}",
-        gettextrs::gettext("Breve can't change this room setting."),
+        gettext("Breve can't change this room setting."),
         crate::domain::error_text::reason(&error.to_string())
     ))
 }
 
 fn join_label(choice: JoinKind) -> String {
     match choice {
-        JoinKind::Invite => gettextrs::gettext("Only invited people"),
-        JoinKind::Knock => gettextrs::gettext("People who ask, once a member approves"),
-        JoinKind::Public => gettextrs::gettext("Anyone"),
-        JoinKind::Space => gettextrs::gettext("Members of a space"),
-        JoinKind::KnockOrSpace => gettextrs::gettext("Space members, or ask to join"),
+        JoinKind::Invite => gettext("Only invited people"),
+        JoinKind::Knock => gettext("People who ask, once a member approves"),
+        JoinKind::Public => gettext("Anyone"),
+        JoinKind::Space => gettext("Members of a space"),
+        JoinKind::KnockOrSpace => gettext("Space members, or ask to join"),
     }
 }
 
-// Returns `None` when `can` is false and the value shows as text instead.
 fn add_switch(
     group: &adw::PreferencesGroup,
     title: &str,
@@ -455,9 +458,9 @@ fn add_switch(
 ) -> Option<adw::SwitchRow> {
     if !can {
         let value = if active {
-            gettextrs::gettext("On")
+            gettext("On")
         } else {
-            gettextrs::gettext("Off")
+            gettext("Off")
         };
         group.add(&text_row(title, &value));
         return None;

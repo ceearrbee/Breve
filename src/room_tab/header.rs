@@ -1,4 +1,4 @@
-//! Tab header: tools shared with the pane bar, the copy menu on the info line, and the topic.
+use gettextrs::gettext;
 
 use super::*;
 
@@ -75,7 +75,6 @@ impl RoomTab {
         }
     }
 
-    /// Names Settings and Leave by the kind: room, space or conversation.
     pub(super) fn name_kind_items(&self, room: &RoomObject) {
         let Some(menu) = self.imp().header_overflow.menu_model() else {
             return;
@@ -100,7 +99,6 @@ impl RoomTab {
 }
 
 impl RoomTab {
-    /// [`Self::shutdown`] stops the watch.
     pub(super) fn watch_header_facts(&self, room: &RoomObject) {
         let Some(sdk_room) = room.room() else {
             return;
@@ -136,10 +134,9 @@ impl RoomTab {
         last: Option<&crate::matrix::HeaderFacts>,
     ) {
         let imp = self.imp();
-        // An unknown state shows no lock, and doesn't claim the room is unencrypted either.
-        let encrypted = facts.encrypted == Some(true);
-        imp.header_lock.set_visible(encrypted);
-        imp.chat_view.set_encrypted(facts.encrypted);
+        for view in [&imp.chat_view, &imp.thread_chat] {
+            view.set_encrypted(facts.encrypted, facts.public);
+        }
         if let Some(action) = imp.invite_action.get() {
             action.set_enabled(facts.can_invite);
         }
@@ -216,15 +213,10 @@ impl RoomTab {
         if !room.is_direct() {
             crate::support::widgets::name_control(
                 &*imp.header_profile_button,
-                &gettextrs::gettext("Room Settings"),
+                &gettext("Room Settings"),
             );
             imp.header_profile_button
-                .connect_clicked(weak!(self as tab, move |_| {
-                    let room = tab.imp().room.borrow().clone();
-                    if let Some(room) = room {
-                        tab.open_settings(&room);
-                    }
-                }));
+                .connect_clicked(weak!(self as tab, move |_| tab.present_room_settings()));
             return;
         }
 
@@ -260,7 +252,7 @@ impl RoomTab {
             .map(RoomObject::display_name)
             .unwrap_or_default();
         if self.is_thread() {
-            return gettextrs::gettext("Thread · {room}").replace("{room}", &name);
+            return gettext("Thread · {room}").replace("{room}", &name);
         }
         name
     }
@@ -303,7 +295,6 @@ impl RoomTab {
         );
     }
 
-    /// Shows a topic that arrived late, with the member count as of now.
     pub(super) fn show_late_topic(&self, html: &str) {
         let markup = crate::models::topic_to_pango(html);
         if markup.is_empty() {
@@ -337,9 +328,9 @@ const CRUMB_NAME_CHARS: usize = 64;
 fn space_crumb_name(space: &str) -> String {
     let space = crate::support::chars::prefix(space.trim(), CRUMB_NAME_CHARS);
     if space.is_empty() {
-        return gettextrs::gettext("Open space");
+        return gettext("Open space");
     }
-    gettextrs::gettext("Open {space}").replace("{space}", space)
+    gettext("Open {space}").replace("{space}", space)
 }
 
 #[cfg(test)]

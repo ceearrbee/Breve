@@ -1,6 +1,5 @@
-//! A tab, window or quit that would delete an unsent voice message asks first, like a room switch.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use std::cell::{Cell, RefCell};
 
@@ -8,15 +7,13 @@ use crate::room_tab::RoomTab;
 
 thread_local! {
     static FORCED: Cell<bool> = const { Cell::new(false) };
-    // Pages whose close waits on the question. libadwaita ignores a second close of them.
+    // libadwaita ignores a second close of a page that waits here.
     static PENDING: RefCell<Vec<Pending>> = const { RefCell::new(Vec::new()) };
     #[cfg(test)]
     static ASKED: Cell<u32> = const { Cell::new(0) };
-    // Windows whose close waits on the question. A second close doesn't ask again.
     static ASKING: RefCell<Vec<glib::WeakRef<gtk::Window>>> = const { RefCell::new(Vec::new()) };
 }
 
-// Marks `window` as asking; `false` if it already was.
 fn start_asking(window: &gtk::Window) -> bool {
     ASKING.with_borrow_mut(|asking| {
         asking.retain(|held| held.upgrade().is_some());
@@ -42,7 +39,6 @@ struct Pending {
     dialog: glib::WeakRef<adw::AlertDialog>,
 }
 
-// Removes and returns the question of `page`, if one waits.
 fn take_pending(page: &adw::TabPage) -> Option<glib::WeakRef<adw::AlertDialog>> {
     PENDING.with_borrow_mut(|pending| {
         let index = pending
@@ -65,7 +61,6 @@ pub(crate) fn close_page_now(view: &adw::TabView, page: &adw::TabPage) {
     without_asking(|| view.close_page(page));
 }
 
-/// Runs a close the app starts (sign-out, left room, tour) that deletes a held recording unasked.
 pub(crate) fn without_asking<T>(close: impl FnOnce() -> T) -> T {
     let outer = FORCED.replace(true);
     let result = close();
@@ -89,7 +84,6 @@ pub(crate) fn ask_before_closing_recording(view: &adw::TabView) {
         let (view, page) = (view.clone(), page.clone());
         let held = page.downgrade();
         let dialog = ask(tab.clone().upcast_ref(), move |delete| {
-            // A close by the app already finished it.
             if take_pending(&page).is_none() {
                 return;
             }
@@ -123,8 +117,8 @@ pub(crate) fn ask_before_closing_window(window: &impl IsA<gtk::Window>) {
         let _ = ask(window.clone().upcast_ref(), move |delete| {
             stop_asking(&window);
             if delete {
-                // Only tabs asked about that are still here. A tab that moved in during
-                // the question gets its own question from the close below.
+                // A tab that moved in during the question gets its own question from the close
+                // below.
                 let here = super::room_tabs_of(&window);
                 tabs.iter()
                     .filter(|tab| here.contains(tab))
@@ -136,9 +130,6 @@ pub(crate) fn ask_before_closing_window(window: &impl IsA<gtk::Window>) {
     });
 }
 
-/// Runs `then` with the tabs asked about once the user agrees to lose their unsent voice
-/// messages, or at once when there are none. [`delete_held_recordings`] deletes them once the
-/// quit is certain.
 pub(crate) fn confirm_discard_recordings(
     app: &gtk::Application,
     then: impl Fn(&[RoomTab]) + 'static,
@@ -164,7 +155,7 @@ pub(crate) fn confirm_discard_recordings(
     }))
 }
 
-/// Call once the quit is certain. It deletes the unsent voice messages of `tabs` and their copies.
+/// Call once the quit is certain: it deletes the unsent voice messages.
 pub(crate) fn delete_held_recordings(tabs: &[RoomTab]) {
     tabs.iter().for_each(RoomTab::delete_recordings);
 }
@@ -173,9 +164,9 @@ fn ask(parent: &gtk::Widget, on_response: impl Fn(bool) + 'static) -> adw::Alert
     #[cfg(test)]
     ASKED.set(ASKED.get() + 1);
     let dialog = crate::support::widgets::confirm_dialog(
-        &gettextrs::gettext("Delete the Recording?"),
-        &gettextrs::gettext("Closing deletes the unsent voice message."),
-        &gettextrs::gettext("Delete"),
+        &gettext("Delete the Recording?"),
+        &gettext("Closing deletes the unsent voice message."),
+        &gettext("Delete"),
         adw::ResponseAppearance::Destructive,
         || {},
     );

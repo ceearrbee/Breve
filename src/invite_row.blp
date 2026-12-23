@@ -5,7 +5,7 @@ using Gtk 4.0;
 using Adw 1;
 
 // One pending invite: avatar, room name and Join / Decline actions. Bound to a `RoomObject` by the
-// roster's invites factory (see `roster.rs`).
+// roster and Home factories (see `roster/grouped.rs` and `home/requests.rs`).
 template $InviteRow: Adw.Bin {
   Gtk.Box {
     orientation: vertical;
@@ -20,7 +20,7 @@ template $InviteRow: Adw.Bin {
     Gtk.Box {
       spacing: 8;
 
-      // A knock: the invite shows someone waiting to be let in. The mark is visual only; the list
+      // A knock: the invite shows someone waiting to be let in. The mark is visual only. The list
       // item describes the invite in words.
       Gtk.Label knock_mark {
         label: "🚪";

@@ -27,13 +27,8 @@
     window, the <gui>Show Buddy List</gui> button shows the overall unread
     total, and Plasma or Dash to Dock display it on Breve's dock icon.</p>
 
-    <p>When sorted by activity, a subtle recency tint in your accent color
-    highlights conversations active in the last six hours, fading out as they
-    age. The conversation you currently have open isn't tinted. Messages from
-    the last five minutes also show a thin accent line along the edge that
-    pulses three times when a message arrives. Conversations open in their own
-    window keep a wider, pale accent bar along the edge while that window stays
-    open.</p>
+    <p>For the colors, lines and icons on a row, see
+    <link xref="buddy-list#marks"/>.</p>
 
     <p>A thread icon before the preview means the latest message is inside a
     thread rather than the main timeline. Rooms with threads show an arrow you
@@ -41,11 +36,8 @@
     and unread counts below them (or on the single line when there are no new
     messages).</p>
 
-    <p>Three dots after the name mean someone is typing (or small dots over the
-    picture when collapsed to pictures only). The dots stop moving when reduced
-    motion is on. Rooms use rounded squares and people use round pictures. Direct
-    messages show the person's status line, a phone icon if they're in a call, or
-    a headset icon for active room calls. Your own latest messages start with
+    <p>Rooms use rounded squares and people use round pictures. Direct messages
+    show the person's status line. Your own latest messages start with
     <gui>You</gui>, and <gui>Draft</gui> marks unsent text (see
     <link xref="composer#drafts"/>).</p>
 
@@ -58,6 +50,85 @@
     <gui>Copy</gui> (name, address, ID, or invite link), space membership,
     <gui>Room Settings</gui>, or leaving the conversation. To export history,
     see <link xref="conversations#export"/>.</p>
+  </section>
+
+  <section id="marks">
+    <title>What the marks mean</title>
+    <p>Each mark has its own switch in the <gui>Buddy list marks</gui> group on
+    the <gui>Buddy List</gui> page of Settings, which shows sample rows with the
+    marks you chose. <gui>Turn All Off</gui> removes every mark at once.
+    On Home, the calls, space name, space color dot and unread counts
+    switches also apply to the conversations and space chips.</p>
+
+    <media type="image" src="figures/marks.png">
+      <p>Four buddy list rows: one with a lock, typing dots and a line on its
+      edge, one with an open lock, a space color dot and a headset icon, one with a mention badge, and
+      one with no tint.</p>
+    </media>
+
+    <terms>
+      <item>
+        <title><gui>Recent activity tint</gui></title>
+        <p>A recency tint in your accent color shades conversations with a
+        message in the last six hours. It's strongest on the newest
+        conversation and gets lighter in steps, so the last tinted row is about
+        six hours old. Rows below it have had no message for longer. The tint
+        shows only when the list is sorted by activity, and the conversation
+        you have open is never tinted. With high contrast on, the tint is a line
+        on the row's edge.</p>
+      </item>
+      <item>
+        <title><gui>New message line</gui></title>
+        <p>A thin accent line on the edge of a row whose last message is less
+        than five minutes old. The row pulses three times when the message
+        arrives.</p>
+      </item>
+      <item>
+        <title><gui>Space color dot</gui></title>
+        <p>The small dot after the picture has the color of the room's space.
+        The same color rings that space's icon in the icon column, so you can
+        match rooms to spaces. A room in no space has no dot.</p>
+      </item>
+      <item>
+        <title><gui>Space name</gui></title>
+        <p>The gray name after the room name is the space the room is in.
+        This mark is off until you turn it on.</p>
+      </item>
+      <item>
+        <title><gui>Space colors in the icon column</gui></title>
+        <p>A ring in each space's color around its icon. The selected space has
+        a ring set apart from the icon, and a dashed ring marks the spaces it's
+        in. With this switch off, only those two rings stay.</p>
+      </item>
+      <item>
+        <title><gui>Open in a window</gui></title>
+        <p>A wider, pale accent line on the edge of a conversation that's open
+        in a window of its own.</p>
+      </item>
+      <item>
+        <title><gui>Typing</gui></title>
+        <p>Three dots after the name mean someone is typing. When the list shows
+        pictures only, the dots sit on the picture. They stop moving when
+        reduced motion is on.</p>
+      </item>
+      <item>
+        <title><gui>Calls</gui></title>
+        <p>A phone icon means the person in a direct message is in a call
+        somewhere. A headset icon means a call is going on in that room.</p>
+      </item>
+      <item>
+        <title><gui>Encryption</gui></title>
+        <p>A lock after the name means the conversation is encrypted. An open
+        lock means it isn't. This mark is off until you turn it on. The message
+        box also shows the lock. See <link xref="encryption"/>.</p>
+      </item>
+      <item>
+        <title><gui>Unread counts</gui></title>
+        <p>The badge shows how many messages you haven't read. With this switch
+        off, the badge is a dot. A mention in a room that isn't muted still shows
+        <gui>@</gui>.</p>
+      </item>
+    </terms>
   </section>
 
   <section id="sort">
@@ -73,7 +144,7 @@
     Read</gui> in the sort menu.</p>
 
     <p>You can group conversations by type, show one flat list, or view them as
-    a space tree on the <gui>Layout</gui> page of Settings.</p>
+    a space tree on the <gui>Buddy List</gui> page of Settings.</p>
   </section>
 
   <section id="rail">
@@ -108,15 +179,14 @@
       </item>
     </terms>
 
-    <p>The <gui>Layout</gui> page of Settings can put the list on the right side
+    <p>The <gui>Buddy List</gui> page of Settings can put the list on the right side
     of the window, except in the Classic layout, and the icon column on the
     right side of the list.</p>
 
     <p>Below those filters, each space has its own icon. Selecting a space shows
     only its rooms, with a header displaying its room and member counts. Click
     that header to open the space's page (see
-    <link xref="rooms-spaces-threads#spaces"/>). Rooms inside a space also show
-    the space name at the end of their row.</p>
+    <link xref="rooms-spaces-threads#spaces"/>).</p>
 
     <p>Your spaces act as a single <key>Tab</key> stop. Use <key>Up</key>,
     <key>Down</key>, <key>Home</key>, and <key>End</key> to move between them.
@@ -152,8 +222,8 @@
 
   <section id="you">
     <title>Your name, picture, and state</title>
-    <p>Your picture and name sit at the top of the buddy list. Your avatar opens
-    your account profile, your name provides account state options.</p>
+    <p>Your picture and name sit at the top of the buddy list. Your picture opens
+    your account profile, and your name opens the account state options.</p>
 
     <p>When <gui>Hidden</gui>, your homeserver shows you as
     offline, Breve sends no typing notices, and read receipts stay private to
@@ -162,8 +232,8 @@
     depends on homeserver support.</p>
 
     <p>The action buttons here open <gui>Search all rooms</gui>
-    (<keyseq><key>Ctrl</key><key>Shift</key><key>F</key></keyseq> across all
-    rooms), <gui>All threads</gui>, <gui>Recent mentions</gui>
+    (<keyseq><key>Ctrl</key><key>Shift</key><key>F</key></keyseq>),
+    <gui>All threads</gui>, <gui>Recent mentions</gui>
     (<keyseq><key>Alt</key><key>M</key></keyseq>, grouped by day), and the
     button to start a new conversation.</p>
   </section>

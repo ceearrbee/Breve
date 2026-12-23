@@ -1,5 +1,4 @@
-//! Trim Sound form of the confirm dialog, and the swap of the trimmed file into the batch.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -9,7 +8,6 @@ use adw::prelude::*;
 use super::staged::{Source, Staged};
 use crate::domain::trim::{clock, Trim};
 
-/// Local sounds the system can decode and write as Opus.
 pub(super) fn trims(file: &Staged) -> bool {
     matches!(file.source, Source::File(_))
         && file.mime.starts_with("audio/")
@@ -21,7 +19,7 @@ pub(super) fn button(
     batch: &Rc<RefCell<Vec<Staged>>>,
     done: impl Fn(Staged) + 'static,
 ) -> gtk::Button {
-    let button = gtk::Button::with_mnemonic(&gettextrs::gettext("_Trim"));
+    let button = gtk::Button::with_mnemonic(&gettext("_Trim"));
     let Source::File(path) = file.source.clone() else {
         return button;
     };
@@ -45,7 +43,7 @@ pub(super) fn button(
             let Ok(Ok(length)) = length else {
                 crate::support::widgets::toast_near(
                     &parent,
-                    &gettextrs::gettext("Couldn't read this audio file"),
+                    &gettext("Couldn't read this audio file"),
                 );
                 return;
             };
@@ -90,13 +88,9 @@ struct Parts {
 }
 
 fn build(name: &str, length: Duration) -> Parts {
-    let form = crate::support::dialog::Form::new(
-        &gettextrs::gettext("Trim Sound"),
-        name,
-        &gettextrs::gettext("_Trim"),
-    );
-    let (start_row, start) = slider_row(&gettextrs::gettext("Start"), length, Duration::ZERO);
-    let (end_row, end) = slider_row(&gettextrs::gettext("End"), length, length);
+    let form = crate::support::dialog::Form::new(&gettext("Trim Sound"), name, &gettext("_Trim"));
+    let (start_row, start) = slider_row(&gettext("Start"), length, Duration::ZERO);
+    let (end_row, end) = slider_row(&gettext("End"), length, length);
     let kept = gtk::Label::builder()
         .css_classes(["dimmed", "caption", "numeric"])
         .xalign(0.0)
@@ -130,14 +124,13 @@ fn show(parts: &Parts, trim: Trim, busy: bool) {
     parts.form.action.set_sensitive(!busy && !trim.is_whole());
     parts
         .kept
-        .set_label(&gettextrs::gettext("{length} kept").replace("{length}", &clock(trim.kept())));
+        .set_label(&gettext("{length} kept").replace("{length}", &clock(trim.kept())));
     parts.start_row.set_subtitle(&clock(trim.start));
     parts.end_row.set_subtitle(&clock(trim.end));
     parts.start.set_value(trim.start.as_secs_f64());
     parts.end.set_value(trim.end.as_secs_f64());
 }
 
-// Closing before the cut finishes drops the cut.
 fn present(
     parent: &gtk::Widget,
     path: std::path::PathBuf,
@@ -239,10 +232,7 @@ fn finish(
     }
     let Some((out, size)) = out else {
         if let Some(parent) = toast_at {
-            crate::support::widgets::toast_near(
-                &parent,
-                &gettextrs::gettext("Couldn't trim the audio"),
-            );
+            crate::support::widgets::toast_near(&parent, &gettext("Couldn't trim the audio"));
         }
         return;
     };

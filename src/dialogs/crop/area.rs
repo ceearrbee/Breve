@@ -1,6 +1,4 @@
-//! Crop area widget. It draws the image, a dark veil outside the frame and the handles, and takes
-//! drags and arrow keys. The rules are in `domain::crop`.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -10,19 +8,15 @@ use gtk::prelude::*;
 
 use crate::domain::crop::{Crop, CropRect, Fit, Grip};
 
-// How far from a corner or edge a press still grabs it, in view points.
 const REACH: f64 = 20.0;
 const HANDLE: f64 = 14.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FrameInk {
-    /// Opacity of the black veil outside the frame.
     pub veil: f64,
-    /// Opacity of the white thirds lines.
     pub thirds: f64,
 }
 
-/// Darker veil and solid lines under high contrast.
 pub(super) fn frame_ink(high_contrast: bool) -> FrameInk {
     if high_contrast {
         FrameInk {
@@ -37,7 +31,6 @@ pub(super) fn frame_ink(high_contrast: bool) -> FrameInk {
     }
 }
 
-// The four corners and the middle of each edge.
 fn handle_points(left: f64, top: f64, right: f64, bottom: f64) -> [(f64, f64); 8] {
     let (middle_x, middle_y) = (f64::midpoint(left, right), f64::midpoint(top, bottom));
     [
@@ -54,7 +47,6 @@ fn handle_points(left: f64, top: f64, right: f64, bottom: f64) -> [(f64, f64); 8
 
 type Changed = Rc<RefCell<Option<Box<dyn Fn(CropRect)>>>>;
 
-/// State shared by the area and the dialog.
 pub(super) struct Area {
     pub(super) widget: gtk::DrawingArea,
     pub(super) crop: Rc<RefCell<Crop>>,
@@ -62,7 +54,6 @@ pub(super) struct Area {
 }
 
 impl Area {
-    /// `crop` holds the full image size; `pixbuf` is the preview to draw.
     pub(super) fn new(pixbuf: Pixbuf, crop: Crop) -> Self {
         let widget = gtk::DrawingArea::builder()
             .hexpand(true)
@@ -71,7 +62,7 @@ impl Area {
             .content_width(320)
             .content_height(240)
             .build();
-        widget.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        widget.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Crop area. Use the arrow keys to move the frame, or Shift and the arrow keys to resize it.",
         ))]);
         let area = Self {
@@ -90,7 +81,7 @@ impl Area {
         self.changed.replace(Some(Box::new(notify)));
     }
 
-    /// Redraws and notifies the dialog. The crop isn't borrowed while the notification runs.
+    /// The crop must not be borrowed while the change notification runs.
     pub(super) fn refresh(&self) {
         refresh(&self.widget, &self.crop, &self.changed);
     }
@@ -105,7 +96,6 @@ impl Area {
     }
 
     fn setup_draw(&self, pixbuf: Pixbuf) {
-        // Image scaled to the view, rebuilt when the size changes.
         let scaled: RefCell<Option<(i32, i32, Pixbuf)>> = RefCell::default();
         let crop = self.crop.clone();
         self.widget
@@ -133,7 +123,7 @@ impl Area {
     fn connect_drag(&self) {
         let drag = gtk::GestureDrag::new();
         let held: Rc<Cell<Option<(Grip, CropRect)>>> = Rc::default();
-        // A controller belongs to the widget and holds only a weak reference to it.
+        // A controller belongs to the widget, so it must hold only a weak reference to it.
         let (crop, widget) = (self.crop.clone(), self.widget.downgrade());
         let begin_held = held.clone();
         drag.connect_drag_begin(move |_, x, y| {
@@ -223,7 +213,6 @@ fn refresh(widget: &gtk::DrawingArea, crop: &Rc<RefCell<Crop>>, changed: &Change
 
 fn shown_size(crop: &Crop, fit: Fit) -> (i32, i32) {
     let side = |pixels: u32| {
-        // A view side is far smaller than `i32::MAX`.
         #[expect(clippy::cast_possible_truncation)]
         let points = (f64::from(pixels) * fit.scale).round().max(1.0) as i32;
         points
@@ -255,8 +244,6 @@ fn cursor_of(grip: Grip) -> &'static str {
     }
 }
 
-// The handles use the area's text color, which follows the skin, the dark style and high
-// contrast.
 fn draw_frame(area: &gtk::DrawingArea, cairo: &gtk::cairo::Context, fit: Fit, rect: CropRect) {
     let (left, top) = fit.to_view(f64::from(rect.x), f64::from(rect.y));
     let (right, bottom) = fit.to_view(f64::from(rect.x + rect.w), f64::from(rect.y + rect.h));

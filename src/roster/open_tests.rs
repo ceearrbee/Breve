@@ -100,3 +100,44 @@ fn counted_mention_makes_next_unread() {
     roster.insert_synthetic(&unread_room("!y:example.org", 20));
     assert_eq!(catch_up_opens(&view).as_deref(), Some("!x:example.org"));
 }
+
+#[test]
+fn thread_row_opens_its_thread() {
+    use gtk::{gio, prelude::*};
+
+    skip_without_gtk!();
+    let view = RosterView::default();
+    let room: crate::models::RoomObject = glib::Object::new();
+    room.set_room_id("!room:example.org");
+    let thread: crate::models::ThreadObject = glib::Object::new();
+    thread.set_root_event_id("$root:example.org");
+    let rooms = gio::ListStore::new::<crate::models::RoomObject>();
+    rooms.append(&room);
+    let threads = gio::ListStore::new::<crate::models::ThreadObject>();
+    threads.append(&thread);
+    let tree = gtk::TreeListModel::new(rooms, false, true, move |item| {
+        item.is::<crate::models::RoomObject>()
+            .then(|| threads.clone().upcast::<gio::ListModel>())
+    });
+    let list = gtk::ListView::new(
+        Some(gtk::NoSelection::new(Some(tree))),
+        None::<gtk::ListItemFactory>,
+    );
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let rooms_sink = opened.clone();
+    view.connect_room_activated(move |room| rooms_sink.borrow_mut().push(room.room_id()));
+    let threads_sink = opened.clone();
+    view.connect_thread_activated(move |room, root| {
+        threads_sink
+            .borrow_mut()
+            .push(format!("{} {root}", room.room_id()));
+    });
+
+    view.row_activated(&list, 1);
+    view.row_activated(&list, 0);
+
+    assert_eq!(
+        *opened.borrow(),
+        ["!room:example.org $root:example.org", "!room:example.org"]
+    );
+}

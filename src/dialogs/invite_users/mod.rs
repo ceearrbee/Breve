@@ -1,9 +1,7 @@
-//! Invite People form dialog. Invitees whose invites failed stay selected for a retry. Every entry
-//! point that invites someone to a room opens it through [`present`].
-
 mod choice;
 mod parts;
 
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
@@ -17,6 +15,14 @@ use choice::{InviteCandidate, Link, Selection};
 use parts::Results;
 
 pub(crate) fn present(parent: &impl IsA<gtk::Widget>, room: matrix_sdk::Room) {
+    let (again, held) = (parent.clone(), room.clone());
+    if crate::support::parent_prompt::refuses(
+        Some(parent.upcast_ref()),
+        crate::domain::parental::Limit::NewConversations,
+        move || present(&again, held),
+    ) {
+        return;
+    }
     let ui = Ui::new(parent.as_ref(), room);
     ui.connect_signals();
     let held = RefCell::new(Some(Rc::clone(&ui)));
@@ -29,8 +35,7 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>, room: matrix_sdk::Room) {
     ui.search.grab_focus();
 }
 
-// Handlers hold it weakly. The dialog holds it while it is open, and a running invite holds it
-// until it finishes.
+// Handlers hold `Ui` weakly. A running invite holds it strongly until it finishes.
 struct Ui {
     dialog: adw::Dialog,
     page: adw::PreferencesPage,
@@ -47,9 +52,7 @@ struct Ui {
     closed: Cell<bool>,
     selection: RefCell<Selection>,
     checks: RefCell<HashMap<String, gtk::CheckButton>>,
-    /// Only the answer to the newest search fills the list.
     generation: crate::support::generation::Generation,
-    /// The running search, which a new keystroke cancels along with its requests.
     search_task: RefCell<Option<tokio::task::AbortHandle>>,
     sending: Cell<bool>,
 }
@@ -58,7 +61,7 @@ impl Ui {
     fn new(parent: &gtk::Widget, room: matrix_sdk::Room) -> Rc<Self> {
         let room_name = crate::matrix::room_label(&room);
         let form = crate::support::dialog::Form::new(
-            &gettextrs::gettext("Invite People"),
+            &gettext("Invite People"),
             &room_name,
             &choice::invite_label(0),
         );
@@ -70,24 +73,25 @@ impl Ui {
             .max_children_per_line(4)
             .visible(false)
             .build();
-        chips.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        chips.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Selected people",
         ))]);
         let search = gtk::SearchEntry::builder()
-            .placeholder_text(gettextrs::gettext("Search by name or user ID"))
+            .placeholder_text(gettext("Search by name or user ID"))
             .input_hints(crate::support::widgets::IDENTIFIER)
             .build();
-        search.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        search.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Search by name or user ID",
         ))]);
         let statement = gtk::Label::builder()
             .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
             .xalign(0.0)
             .selectable(true)
             .visible(false)
             .css_classes(["error"])
             .build();
-        let results = Results::new();
+        let results = Results::new(&room.client());
         let top = adw::PreferencesGroup::new();
         let column = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -174,12 +178,11 @@ impl Ui {
         if let (Some(copy), Some(link)) = (&self.copy, self.link.clone()) {
             copy.connect_clicked(move |button| {
                 button.clipboard().set_text(&link);
-                crate::support::widgets::toast_near(button, &gettextrs::gettext("Link copied"));
+                crate::support::widgets::toast_near(button, &gettext("Link copied"));
             });
         }
     }
 
-    // A full user ID counts as a result even if the directory has no match.
     fn run_search(self: &Rc<Self>) {
         let term = self.search.text().trim().to_owned();
         let current = self.generation.bump();
@@ -208,7 +211,6 @@ impl Ui {
                 send.send((found, states)).ok();
             })));
         glib::spawn_future_local(async move {
-            // A cancelled search sends nothing.
             let Ok((found, states)) = answer.await else {
                 return;
             };
@@ -219,7 +221,7 @@ impl Ui {
                 return;
             }
             if found.found_users.is_empty() && found.directory_failed {
-                ui.results.failure.set_description(Some(&gettextrs::gettext(
+                ui.results.failure.set_description(Some(&gettext(
                     "Try again, or enter the full user ID, such as @name:example.org.",
                 )));
                 ui.results.stack.set_visible_child_name(parts::FAILED);
@@ -236,12 +238,13 @@ impl Ui {
     ) {
         self.results.clear();
         self.checks.borrow_mut().clear();
-        let note = if found.found_users.is_empty() {
-            Some(gettextrs::gettext(
-                "Nobody found. Enter the full user ID, such as @name:example.org.",
+        let nobody = found.found_users.is_empty();
+        let note = if nobody {
+            Some(gettext(
+                "Nobody found. People on other homeservers may not show up here. Enter their full user ID, such as @name:example.org, or send them your link.",
             ))
         } else if found.directory_failed {
-            Some(gettextrs::gettext(
+            Some(gettext(
                 "The homeserver didn't answer the search. Only the user ID shows.",
             ))
         } else {
@@ -262,7 +265,7 @@ impl Ui {
             }
             self.results.list.append(&row);
         }
-        self.results.show_rows(note.as_deref());
+        self.results.show_rows(note.as_deref(), nobody);
     }
 
     fn toggle(
@@ -290,7 +293,6 @@ impl Ui {
     fn unselect(self: &Rc<Self>, user_id: &str) {
         self.selection.borrow_mut().remove(user_id);
         let check = self.checks.borrow().get(user_id).cloned();
-        // The check box handler has already seen that the user is gone.
         if let Some(check) = check {
             check.set_active(false);
         }
@@ -353,7 +355,7 @@ impl Ui {
             .await
             // Which invites went out is unknown, so each counts as failed and stays selected.
             .unwrap_or_else(|_| {
-                let why = std::iter::repeat(gettextrs::gettext(
+                let why = std::iter::repeat(gettext(
                     "Action stopped due to an error. See the log for details.",
                 ));
                 let asked = people.iter().filter(|p| OwnedUserId::try_from(p.user_id.as_str()).is_ok());
@@ -363,7 +365,6 @@ impl Ui {
         });
     }
 
-    // If no invite failed, the dialog closes and a toast on the window says who was invited.
     fn finish(
         self: &Rc<Self>,
         people: &[InviteCandidate],
@@ -386,17 +387,14 @@ impl Ui {
         let statement = choice::result_statement(&invited_names, &failed_named);
         let failed_ids: Vec<String> = failed.iter().map(|(id, _)| id.clone()).collect();
         self.selection.borrow_mut().keep_failed(&failed_ids);
-        // If the dialog is already closed, show the result on its parent window.
         if failed.is_empty() || self.closed.get() {
             self.dialog.close();
-            // If the tab is closed or out of sight, the active window shows the toast.
             crate::support::toast::toast_near_or_active(self.parent.upgrade(), &statement);
             return;
         }
         self.statement.set_label(&statement);
         self.statement.set_visible(true);
         self.show_selection();
-        // Refresh the rows so they show who is invited now.
         self.run_search();
     }
 }

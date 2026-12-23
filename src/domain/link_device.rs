@@ -1,10 +1,10 @@
+use gettextrs::gettext;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Failure {
-    /// The account has no recovery. This device has no secrets to give.
     NoRecovery,
     WrongCode,
     Expired,
-    /// The new device or the homeserver lacks support.
     Unsupported,
     DeviceInUse,
     Other,
@@ -14,26 +14,25 @@ from_panicked!(Failure, |_| Self::Other);
 
 pub(crate) fn words(failure: Failure) -> String {
     match failure {
-        Failure::NoRecovery => gettextrs::gettext(
+        Failure::NoRecovery => gettext(
             "This device doesn't have all your account keys. Verify this device or turn on recovery, then try again.",
         ),
-        Failure::WrongCode => gettextrs::gettext(
+        Failure::WrongCode => gettext(
             "The numbers didn't match. Start over and enter the code shown on the new device.",
         ),
-        Failure::Expired => gettextrs::gettext("The code expired. Start over."),
-        Failure::Unsupported => gettextrs::gettext(
+        Failure::Expired => gettext("The code expired. Start over."),
+        Failure::Unsupported => gettext(
             "The new device or your homeserver doesn't support linking this way.",
         ),
-        Failure::DeviceInUse => gettextrs::gettext(
+        Failure::DeviceInUse => gettext(
             "A device with this ID already exists on your account. Start over on the new device.",
         ),
-        Failure::Other => gettextrs::gettext(
+        Failure::Other => gettext(
             "Linking failed. Not all homeservers support it. Check the logs for details.",
         ),
     }
 }
 
-/// Exactly two ASCII digits, else `None`.
 pub(crate) fn check_code(text: &str) -> Option<u8> {
     let text = text.trim();
     (text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit()))

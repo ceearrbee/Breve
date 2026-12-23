@@ -58,8 +58,7 @@ async fn video_and_room() -> (
     )
     .await;
     let item = first_message(&items);
-    let server = MatrixMockServer::new().await;
-    let room = crate::test_support::mock_joined_room(&server, room_id!("!gate:localhost")).await;
+    let (server, room) = crate::test_support::mock_server_room(room_id!("!gate:localhost")).await;
     (item, room, server)
 }
 

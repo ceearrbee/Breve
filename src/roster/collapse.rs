@@ -1,6 +1,3 @@
-//! The buddy list has four stages: list beside the icon strip, names only, avatars only or nothing.
-//! [`crate::domain::layout::snap_collapse`] picks a stage as the divider drags.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
@@ -12,12 +9,9 @@ const NAMES_ONLY: &str = "names-only";
 
 const ICONS_ONLY: &str = "icons-only";
 
-// Classes of a section name and of the box that pairs it with its count. Both are removed
-// in the avatars column, which has no room for text.
 const SECTION_CLASSES: [&str; 2] = ["roster-section", "roster-heading"];
 
-// The measured minimum width if it lies between `below` and `above`, else `guess`. A
-// measurement from another stage would put the headers out of order.
+// A measurement from another stage would put the headers out of order.
 fn stands_between(measured: i32, below: i32, above: i32, guess: i32) -> i32 {
     if measured > below && measured < above {
         measured
@@ -26,8 +20,8 @@ fn stands_between(measured: i32, below: i32, above: i32, guess: i32) -> i32 {
     }
 }
 
-/// Returns the `(icons, names)` minimum widths. An unmeasured stage sits between its
-/// neighbors. Out-of-order minimum widths make the drag rule refuse every drag.
+/// Returns `(icons, names)`. An unmeasured stage sits between its neighbors, as out-of-order widths
+/// block every drag.
 pub(super) fn narrow_min_widths(
     icon_strip: i32,
     list_min_width: i32,
@@ -47,12 +41,8 @@ pub(super) fn narrow_min_widths(
 }
 
 impl RosterView {
-    /// Without the control, the buddy list reappears and the saved setting stays.
-    pub(crate) fn set_list_collapse_available(&self, available: bool) {
-        self.imp().sidebar_toggle.set_visible(available);
-        if !available {
-            self.apply_collapse(Collapse::List);
-        }
+    pub(crate) fn offer_list_collapse(&self) {
+        self.imp().sidebar_toggle.set_visible(true);
     }
 
     pub(crate) fn list_collapse_available(&self) -> bool {
@@ -63,8 +53,6 @@ impl RosterView {
         self.imp().collapse.get()
     }
 
-    /// Persists `collapse` as the user's choice and applies the stage itself. `set_active`
-    /// notifies only on a change.
     pub(crate) fn set_collapse(&self, collapse: Collapse) {
         let imp = self.imp();
         crate::settings::set_roster_collapse(collapse);
@@ -72,16 +60,13 @@ impl RosterView {
         let (collapsed, hidden) = crate::domain::layout::settings_of_collapse(collapse);
         crate::settings::SIDEBAR_COLLAPSED.set(collapsed);
         crate::settings::ROSTER_HIDDEN.set(hidden);
-        // The toggle has two states and can't show Away. Its handler is held off and neither
-        // persists again nor applies a stage of its own.
+        // The handler is held off, so this neither persists again nor applies a stage of its own.
         imp.suppress_collapse_persist.set(true);
         imp.sidebar_toggle.set_active(collapsed);
         imp.suppress_collapse_persist.set(false);
         self.apply_collapse(collapse);
     }
 
-    /// Sets the stage for the narrow breakpoint without saving it. Does nothing while the collapse
-    /// control is unavailable.
     pub(crate) fn set_collapse_transient(&self, collapse: Collapse) {
         let imp = self.imp();
         if !imp.sidebar_toggle.get_visible() {
@@ -97,8 +82,6 @@ impl RosterView {
         self.collapse() != Collapse::List
     }
 
-    /// Backs `win.toggle-sidebar`: switches between the list and the icon strip. From Away
-    /// it goes to the full list. Does nothing without the control.
     pub(crate) fn toggle_list_collapse(&self) {
         let toggle = &self.imp().sidebar_toggle;
         if !toggle.get_visible() {
@@ -111,9 +94,6 @@ impl RosterView {
         toggle.set_active(!toggle.is_active());
     }
 
-    // Shows the widgets of `collapse` and notifies the window, which moves the `Gtk.Paned` divider.
-    // When the list widens, the window shows the list after the divider glide
-    // ([`Self::reveal_the_list`]). GTK warns about a visible column at icon strip width.
     fn apply_collapse(&self, collapse: Collapse) {
         let imp = self.imp();
         // Measure first. A hidden GTK widget measures nothing, and a minimum width of zero
@@ -130,12 +110,11 @@ impl RosterView {
         };
         let list = collapse.is_showing_list();
         let icon_strip = collapse != Collapse::Away;
-        // The class is added before the measurement below. The minimum width reflects the rows
-        // that the stage holds.
+        // Restyle before measuring, as the minimum width reflects the rows the stage holds.
         self.restyle_rows(collapse);
         self.size_identity_avatar();
-        // The pane must never hold a visible buddy list at icon strip width. To narrow,
-        // hide first and then move the divider. To widen, move it first.
+        // The pane must never hold a visible list at icon strip width, so to narrow, hide before
+        // the divider moves.
         if collapse.is_narrower_than(previous) {
             imp.roster_list.set_visible(list);
             imp.icon_strip_separator.set_visible(list);
@@ -149,14 +128,10 @@ impl RosterView {
                 self.reveal_the_list();
             }
         }
-        // A collapsed list keeps its actions on the icon strip. In the full list, the
-        // identity header holds them.
         imp.icon_strip_actions
             .set_visible(collapse != Collapse::List);
     }
 
-    /// The window calls this after the divider glide. Without a window,
-    /// [`Self::apply_collapse`] calls it.
     pub(crate) fn reveal_the_list(&self) {
         let imp = self.imp();
         let list = self.collapse().is_showing_list();
@@ -165,8 +140,6 @@ impl RosterView {
         self.measure_the_stages();
     }
 
-    // The class sets the spacing, and each row rebinds to drop the parts the stage does not
-    // show.
     fn restyle_rows(&self, collapse: Collapse) {
         use super::liveliness::RowStage;
 
@@ -186,20 +159,16 @@ impl RosterView {
         ] {
             imp.roster_list.set_class(class, wanted);
         }
-        // A narrow column can't fit these headers. The icon strip holds their actions.
         // A hidden row of text still sets the column's width.
         let rows = stage == RowStage::Rows;
         imp.identity_card.set_visible(rows);
         imp.search_bar.set_visible(rows);
         imp.catch_up_revealer.set_visible(rows);
         imp.user_search_revealer.set_visible(rows);
-        // The section names go, but the expanders stay. A section still collapses. The rows
-        // keep their widgets and change their styling in place.
         imp.avatars_only.set(stage == RowStage::Icons);
         self.restyle(stage != RowStage::Icons);
     }
 
-    // Walks every section and room row, and runs once per stage change.
     fn restyle(&self, named: bool) {
         fn walk(widget: &gtk::Widget, named: bool) {
             if let Some(row) = widget.downcast_ref::<super::row::RoomRow>() {
@@ -245,13 +214,11 @@ impl RosterView {
         }
     }
 
-    /// An unmeasured minimum width is a guess until its stage is on screen.
     pub(crate) fn collapse_widths(&self) -> CollapseWidths {
         self.measure_the_stages();
         self.imp().widths.collapse_widths()
     }
 
-    /// Called when the user picks an icon strip filter or a space.
     pub(super) fn expand_list_if_collapsed(&self) {
         if self.list_collapse_available() && self.is_list_collapsed() {
             self.set_collapse(Collapse::List);

@@ -1,12 +1,6 @@
-//! A space's page opens in the docked pane in the single-window layout, otherwise in its own
-//! Space window (`crate::shell::space_window`).
-
 use super::*;
 use crate::support::widgets::SetClass;
 
-/// True if a click on a space tile opens the space's page. Always in the docked pane, which has
-/// room beside the list. In Classic only for a space with no joined room (the list would be
-/// empty). Otherwise the space heading opens the page.
 pub(super) fn tile_opens_home(joined: usize, docked: bool) -> bool {
     docked || joined == 0
 }
@@ -43,7 +37,6 @@ impl RosterView {
         }
     }
 
-    /// `(id, name)` pairs, top parent first, from the rail order.
     pub(crate) fn space_parents_named(&self, space_id: &str) -> Vec<(String, String)> {
         let ids = self.imp().tree.parents(space_id);
         let Some(roster) = self.imp().roster.get() else {
@@ -61,7 +54,7 @@ impl RosterView {
     }
 }
 
-/// Wraps at the ends. With no `current`, it returns the first (forward) or the last.
+/// Wraps at the ends. With no `current`, returns the first (forward) or the last.
 pub(super) fn next_space(order: &[String], current: Option<&str>, forward: bool) -> Option<String> {
     if order.is_empty() {
         return None;
@@ -78,7 +71,6 @@ pub(super) fn next_space(order: &[String], current: Option<&str>, forward: bool)
 }
 
 impl RosterView {
-    /// Bound to Alt+Shift+Page Down and Page Up.
     pub(crate) fn step_space(&self, forward: bool) {
         let order: Vec<String> = self
             .imp()

@@ -1,52 +1,49 @@
-//! Sign-out from the menu. It warns that encrypted history can be lost with this device when
-//! the key backup lacks a key (`crate::domain::sign_out`). `app.logout` skips the prompt.
+use gettextrs::gettext;
 
 use super::*;
 use crate::domain::sign_out::{Remedy, Risk};
 
-// Longest wait for the key backup upload before the sign-out dialog asks again.
 const UPLOAD_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 thread_local! {
-    // Set while a closed Settings window owes the sign-out question.
     static REASK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub(super) fn logout_copy(risk: Risk) -> (String, String, String) {
-    let lose = || gettextrs::gettext("Sign Out and Lose Your Encrypted Messages?");
-    let anyway = || gettextrs::gettext("Sign Out Anyway");
+    let lose = || gettext("Sign Out and Lose Your Encrypted Messages?");
+    let anyway = || gettext("Sign Out Anyway");
     match risk {
         Risk::Safe => (
-            gettextrs::gettext("Sign Out?"),
-            gettextrs::gettext(
+            gettext("Sign Out?"),
+            gettext(
                 "Recovery is on. To read your encrypted messages again, sign in and use your recovery key or another device.",
             ),
-            gettextrs::gettext("Sign Out"),
+            gettext("Sign Out"),
         ),
         Risk::Uploading => (
-            gettextrs::gettext("Sign Out Before Your Keys Are Saved?"),
-            gettextrs::gettext(
+            gettext("Sign Out Before Your Keys Are Saved?"),
+            gettext(
                 "Some of this device's keys aren't in your key backup yet. If you sign out now, you may lose access to some encrypted messages.",
             ),
             anyway(),
         ),
         Risk::NoRecovery => (
             lose(),
-            gettextrs::gettext(
+            gettext(
                 "Recovery isn't on. The keys that unlock your encrypted messages are only on this device. If you sign out, you lose access to those messages. Turn on recovery first to keep them.",
             ),
             anyway(),
         ),
         Risk::Incomplete => (
             lose(),
-            gettextrs::gettext(
+            gettext(
                 "Recovery is on for your account, but this device can't use it. Some keys are only on this device, so if you sign out, you lose access to those messages. Verify this device or enter your recovery key first.",
             ),
             anyway(),
         ),
         Risk::Unknown => (
-            gettextrs::gettext("Sign Out Without a Known Key Backup?"),
-            gettextrs::gettext(
+            gettext("Sign Out Without a Known Key Backup?"),
+            gettext(
                 "Can't confirm whether your key backup has all your keys. Signing out now may lose access to encrypted messages. Export your keys to a file first to keep them.",
             ),
             anyway(),
@@ -56,19 +53,18 @@ pub(super) fn logout_copy(risk: Risk) -> (String, String, String) {
 
 fn remedy_response(remedy: Remedy) -> (&'static str, String) {
     match remedy {
-        Remedy::WaitForUpload => ("wait", gettextrs::gettext("Wait for the Key Backup")),
-        Remedy::Recovery => ("recovery", gettextrs::gettext("Turn On Recovery")),
-        Remedy::Verify => ("verify", gettextrs::gettext("Verify This Device")),
-        Remedy::ExportKeys => ("export", gettextrs::gettext("Export Keys")),
+        Remedy::WaitForUpload => ("wait", gettext("Wait for the Key Backup")),
+        Remedy::Recovery => ("recovery", gettext("Turn On Recovery")),
+        Remedy::Verify => ("verify", gettext("Verify This Device")),
+        Remedy::ExportKeys => ("export", gettext("Export Keys")),
     }
 }
 
-/// `None` means the homeserver and this device are both clean.
 pub(super) fn leftover_copy(server_failed: bool, local_failed: bool) -> Option<String> {
-    let server = gettextrs::gettext(
+    let server = gettext(
         "Couldn't remove this device from your account. It is still in your list of devices; remove it from another device.",
     );
-    let local = gettextrs::gettext(
+    let local = gettext(
         "Couldn't delete all of this account's data from this device. See the log for details.",
     );
     match (server_failed, local_failed) {
@@ -114,7 +110,7 @@ impl MatrixClientApplication {
         let dialog = crate::support::widgets::alert(
             Some(&heading),
             Some(&body),
-            &[("cancel", &gettextrs::gettext("Cancel"))],
+            &[("cancel", &gettext("Cancel"))],
         );
         for (index, remedy) in crate::domain::sign_out::remedies(risk, facts.device_verified)
             .into_iter()
@@ -147,22 +143,20 @@ impl MatrixClientApplication {
         dialog.present(Some(window));
     }
 
-    // Settings at Encryption holds every remedy. The question comes back when it closes,
-    // with the risk read again.
     fn remedy_then_ask(&self, window: &MatrixClientWindow) {
         let Some(client) = self.imp().session.borrow().clone() else {
             return;
         };
         let session = crate::matrix::current_session_generation();
         let settings = super::present::present_account(window, client, "encryption");
-        // A second remedy while Settings is still open reuses the first question.
+        // A second remedy while Settings is still open must not queue a second question.
         if !REASK.with(|armed| !armed.replace(true)) {
             return;
         }
         let (app, window) = (self.downgrade(), window.downgrade());
         crate::support::widgets::on_close(&settings, move || {
             REASK.with(|armed| armed.set(false));
-            // Another account signed in meanwhile: this question was for the old one.
+            // Another account may have signed in meanwhile, and this question was for the old one.
             let same = crate::matrix::current_session_generation() == session;
             if let (true, Some(app), Some(window)) = (same, app.upgrade(), window.upgrade()) {
                 app.ask_logout(&window);
@@ -176,7 +170,7 @@ impl MatrixClientApplication {
         };
         crate::support::widgets::toast_near(
             window,
-            &gettextrs::gettext("Sending your keys to the key backup…"),
+            &gettext("Sending your keys to the key backup…"),
         );
         crate::support::widgets::on_tokio_ok(
             window,

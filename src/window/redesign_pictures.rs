@@ -220,12 +220,12 @@ fn mock_the_account(server: &matrix_sdk::test_utils::mocks::MatrixMockServer) {
 }
 
 #[test]
-fn settings_window_lists_seven_pages() {
+fn settings_window_lists_nine_pages() {
     skip_without_gtk!();
     let prefs = crate::preferences::Preferences::default();
     let list = sidebar_of(prefs.upcast_ref()).expect("a page list");
-    assert!(list.row_at_index(6).is_some());
-    assert!(list.row_at_index(7).is_none());
+    assert!(list.row_at_index(8).is_some());
+    assert!(list.row_at_index(9).is_none());
     prefs.destroy();
 }
 

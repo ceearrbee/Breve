@@ -1,23 +1,15 @@
-//! Private cache paths for decrypted media and notification icons, and the XDG roots the app writes
-//! under. Directories are mode 0700 and files 0600. The shared temp directory is world-readable.
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-// `$XDG_CACHE_HOME/<app-id>/<subdir>` of this profile, without touching the
-// filesystem.
 fn cache_subdir(subdir: &str) -> PathBuf {
     profile_dir(&cache_root()).join(subdir)
 }
 
-/// The directory of this profile under `root`: `<root>/<app-id>` for the default
-/// profile, `<root>/<app-id>/profiles/<name>` for another.
 pub(crate) fn profile_dir(root: &Path) -> PathBuf {
     root.join(crate::profile::current().storage_key())
 }
 
-/// The directory under `root` that the profiles share. For an isolated profile that is the
-/// profile directory itself.
+/// For an isolated profile the shared directory is the profile directory itself.
 pub(crate) fn shared_dir(root: &Path) -> PathBuf {
     root.join(crate::profile::current().shared_key())
 }
@@ -34,7 +26,6 @@ pub(crate) fn config_root() -> PathBuf {
     glib::user_config_dir()
 }
 
-/// Creates the private cache subdirectory at mode 0700; `None` if that fails.
 pub(crate) fn private_cache_dir(subdir: &str) -> Option<PathBuf> {
     let dir = cache_subdir(subdir);
     match create_private_dir(&dir) {
@@ -46,8 +37,7 @@ pub(crate) fn private_cache_dir(subdir: &str) -> Option<PathBuf> {
     }
 }
 
-/// Creates `dir` and every missing parent at mode 0700. An existing directory is tightened to
-/// 0700 too. A recursive create leaves the mode of one that already exists.
+/// Tightens an existing directory too, as a recursive create leaves its mode.
 pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -58,14 +48,12 @@ pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
             .create(dir)?;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
     }
-    // A Windows test build relies on the default ACL of the profile folder, which other accounts
-    // can't read.
+    // A Windows test build relies on the profile folder's default ACL to keep other accounts out.
     #[cfg(not(unix))]
     std::fs::create_dir_all(dir)?;
     Ok(())
 }
 
-/// A `DirBuilder` whose new directories get mode 0700 on Unix.
 pub(crate) fn private_dir_builder() -> std::fs::DirBuilder {
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
@@ -73,9 +61,6 @@ pub(crate) fn private_dir_builder() -> std::fs::DirBuilder {
     builder
 }
 
-/// Opens `path` for writing at mode 0600, emptying any previous content. For a writer that must
-/// stay open, such as the log. An existing file is tightened to 0600. `mode` applies only
-/// to a new one.
 pub(crate) fn create_private(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -90,12 +75,10 @@ pub(crate) fn create_private(path: &Path) -> std::io::Result<std::fs::File> {
     Ok(file)
 }
 
-/// Name prefix of the temporary file that [`write_private`] stages.
 pub(crate) const STAGING_PREFIX: &str = ".breve-";
 pub(crate) const STAGING_SUFFIX: &str = ".partial";
 
-// A new temporary file in `dir` at mode 0600 (`tempfile` does that). The fixed prefix and
-// suffix let a sweep find a crash's leftover in a folder of the user's.
+// The fixed prefix and suffix let a sweep find a crash's leftover in a folder of the user's.
 fn staging_file_in(dir: &Path) -> std::io::Result<tempfile::NamedTempFile> {
     tempfile::Builder::new()
         .prefix(STAGING_PREFIX)
@@ -103,9 +86,6 @@ fn staging_file_in(dir: &Path) -> std::io::Result<tempfile::NamedTempFile> {
         .tempfile_in(dir)
 }
 
-/// Replaces `path` with `bytes`, mode 0600 on the new file. The bytes go to a temporary file
-/// in the same directory, which is synced and renamed over `path`. An interruption or a full
-/// disk then leaves the old file, not an empty one.
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
 
@@ -117,24 +97,18 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
     temp.persist(path).map_err(|error| error.error)?;
-    // The rename is durable only once the folder is synced. The file is in place either way.
-    // Some file systems (FUSE) refuse a folder sync on every write, which is why this logs at
-    // debug level.
+    // Some file systems (FUSE) refuse a folder sync on every write, so log at debug level only.
     if let Err(error) = std::fs::File::open(dir).and_then(|dir| dir.sync_all()) {
         tracing::debug!(%error, "folder not synced after write");
     }
     Ok(())
 }
 
-// Removes every file in the private cache `subdir`. A failure goes to the debug log, and a
-// missing directory stays absent.
 #[cfg(test)]
 fn sweep(subdir: &str) {
     sweep_except(subdir, &BTreeSet::new());
 }
 
-// Removes the files of the private cache `subdir`, but keeps each path in `kept` and each
-// folder that holds one. A failure goes to the debug log.
 fn sweep_except(subdir: &str, kept: &BTreeSet<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(cache_subdir(subdir)) else {
         return;
@@ -161,20 +135,15 @@ fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
-// Private cache folders that hold decrypted content: media, avatars, an unsent voice recording
-// from a closed window, crop and trim outputs, a forwarded image of an encrypted room, and a
-// metadata-stripped image that a send didn't delete.
 const DECRYPTED: [&str; 6] = ["media", "avatars", "voice", "crops", "trims", "cleaned"];
 
-// Files this run gave to another application, which can still read them after a
-// quit.
+// Files this run gave to another application, which can still read them after a quit.
 static HANDED: std::sync::Mutex<BTreeSet<PathBuf>> = std::sync::Mutex::new(BTreeSet::new());
 
 pub(crate) fn mark_handed(path: &Path) {
     crate::support::locks::lock(&HANDED).insert(real(path));
 }
 
-/// Forgets `path` as handed, for a file that its owner is deleting.
 pub(crate) fn unmark_handed(path: &Path) {
     let mut handed = crate::support::locks::lock(&HANDED);
     handed.remove(&real(path));
@@ -191,12 +160,9 @@ fn handed_files() -> BTreeSet<PathBuf> {
     crate::support::locks::lock(&HANDED).clone()
 }
 
-// Files a view of this run still shows or a dialog still holds, with a count for each
-// holder. Two holders of the same bytes share one file.
 static HELD: std::sync::Mutex<std::collections::BTreeMap<PathBuf, usize>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-/// Keeps a media cache file from the age sweep while it lives.
 #[derive(Debug)]
 #[must_use = "the hold ends when this drops"]
 pub(crate) struct HeldMedia(PathBuf);
@@ -221,29 +187,23 @@ impl Drop for HeldMedia {
     }
 }
 
-// The handed and the held files, which the age sweep skips.
 fn spared_files() -> BTreeSet<PathBuf> {
     let mut spared = handed_files();
     spared.extend(crate::support::locks::lock(&HELD).keys().cloned());
     spared
 }
 
-// Forgets the handed files, which a whole sweep takes too.
 fn forget_handed() {
     crate::support::locks::lock(&HANDED).clear();
 }
 
-// How long a decrypted file stays in the media cache while the app runs. Three days:
-// `relatime` and `noatime` mounts update the read time late or never, and a file in use can
-// look unread for a day.
+// `relatime` and `noatime` mounts update the read time late or never, so a file in use can look
+// unread for a day.
 const MEDIA_MAX_AGE: std::time::Duration = std::time::Duration::from_hours(72);
 
-// Minimum seconds between two age sweeps of the media cache.
 const MEDIA_SWEEP_EVERY: u64 = 3600;
 
-// Removes plain files of the private cache `subdir` that nothing has written or read for
-// `max_age` at `now`, except those in `kept`. Folders and links stay. An open reader can't be
-// seen, so the last read time (where the file system keeps it) stands in for it.
+// The last read time stands in for an open reader, which can't be seen.
 fn sweep_older_than(
     subdir: &str,
     max_age: std::time::Duration,
@@ -273,14 +233,10 @@ fn sweep_older_than(
     }
 }
 
-// Whether an hourly job that last ran at `last` (seconds, 0 for never) is due at `now`.
 fn sweep_due(last: u64, now: u64) -> bool {
     last == 0 || now.saturating_sub(last) >= MEDIA_SWEEP_EVERY
 }
 
-/// Removes decrypted media files over three days old, at most once an hour. Media cache writers
-/// call it. Without it, a run that stays open for days would pile up decrypted files that only
-/// a start, sign-out or quit removes. Handed and held files stay.
 pub(crate) fn sweep_old_media() {
     static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     use std::sync::atomic::Ordering::Relaxed;
@@ -290,7 +246,6 @@ pub(crate) fn sweep_old_media() {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
     let last = LAST.load(Relaxed);
-    // One caller wins the hour. Two writers at once don't both sweep.
     if sweep_due(last, seconds)
         && LAST
             .compare_exchange(last, seconds, Relaxed, Relaxed)
@@ -300,13 +255,12 @@ pub(crate) fn sweep_old_media() {
     }
 }
 
-/// Removes every decrypted file. It runs at start (for the last run) and at sign-out.
+/// Runs at start (for the last run) and at sign-out.
 pub(crate) fn sweep_decrypted() {
     sweep_decrypted_sparing(&BTreeSet::new());
 }
 
-/// [`sweep_decrypted`] that keeps each file in `spared`, such as a recording that an expiry
-/// keeps until the microphone has finished writing it.
+/// `spared` can hold a recording that an expiry keeps until the microphone has finished writing it.
 pub(crate) fn sweep_decrypted_sparing(spared: &BTreeSet<PathBuf>) {
     forget_handed();
     let spared = spared.iter().map(|path| real(path)).collect();
@@ -315,8 +269,6 @@ pub(crate) fn sweep_decrypted_sparing(spared: &BTreeSet<PathBuf>) {
     }
 }
 
-/// Removes the decrypted files at quit, except those that another application can
-/// still read. The next start takes them.
 pub(crate) fn sweep_decrypted_at_quit() {
     let kept = handed_files();
     for subdir in DECRYPTED {

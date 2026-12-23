@@ -1,5 +1,4 @@
-//! Signs out another profile's session when that profile is deleted, from its keyring items alone.
-//! It opens no store: an in-memory client with the saved tokens revokes the session.
+//! Opens no store: an in-memory client with the saved tokens revokes the session.
 
 #[cfg(windows)]
 use crate::support::windows_keyring as oo7;
@@ -21,16 +20,13 @@ use crate::profile::ProfileName;
 pub(crate) enum SignedOut {
     NoSession,
     Revoked,
-    /// The stores are in another home sharing the keyring, so the session and its item stay.
     OtherHome,
 }
 
-/// Another home uses the keyring items. Deleting the profile keeps them.
 pub(crate) fn retains_keyring(signed: &SignedOut) -> bool {
     matches!(signed, SignedOut::OtherHome)
 }
 
-/// An OAuth `invalid_grant`, which the SDK also reads as a session that is already gone.
 pub(super) fn is_invalid_grant(error: &matrix_sdk::RefreshTokenError) -> bool {
     use matrix_sdk::authentication::oauth::error::{BasicErrorResponseType, RequestTokenError};
     use matrix_sdk::authentication::oauth::OAuthError;
@@ -121,7 +117,6 @@ async fn stored_of(
     Ok(Some(serde_json::from_slice(&secret)?))
 }
 
-// After a failure, returns the session with renewed tokens if a refresh changed them.
 async fn revoke_stored(stored: StoredSession) -> (Result<(), SessionError>, Option<StoredSession>) {
     let saved = stored.clone();
     let client = match revoke_client(stored).await {
@@ -172,13 +167,12 @@ async fn revoke_client(stored: StoredSession) -> Result<Client, SessionError> {
 async fn revoke_open(client: &Client, saved: &StoredSession) -> Result<(), SessionError> {
     let refreshable = has_refresh_token(&saved.auth);
     let oauth = matches!(saved.auth, StoredAuth::OAuth(_));
-    // Let the encryption setup finish: a task that outlives the call could use a revoked token.
+    // A task outliving this call could use a revoked token.
     client
         .encryption()
         .wait_for_e2ee_initialization_tasks()
         .await;
-    // The OAuth revoke sends the saved access token as is, and a server can accept a token it no
-    // longer knows, so refresh first.
+    // The OAuth revoke sends the saved access token as is, so refresh first.
     if oauth && refreshable {
         match client.oauth().refresh_access_token().await {
             Ok(()) => {}

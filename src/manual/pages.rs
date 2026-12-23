@@ -1,11 +1,10 @@
-//! The manual's pages, compiled in from the Mallard help under `help/C/` that meson also installs.
-//! An `AppImage` and a source build have no system help viewer that finds them.
+//! Compiled in, as an `AppImage` and a source build have no system help viewer that finds the
+//! pages.
 
 use std::sync::OnceLock;
 
 use super::parse::{parse, Page};
 
-// Each page as its ID and source, in sidebar order within each group.
 const SOURCES: &[(&str, &str)] = &[
     ("index", include_str!("../../help/C/index.page")),
     (
@@ -43,13 +42,16 @@ const SOURCES: &[(&str, &str)] = &[
     ("account", include_str!("../../help/C/account.page")),
     ("privacy", include_str!("../../help/C/privacy.page")),
     (
+        "parental-controls",
+        include_str!("../../help/C/parental-controls.page"),
+    ),
+    (
         "troubleshooting",
         include_str!("../../help/C/troubleshooting.page"),
     ),
 ];
-// help-pages: end. `just help-apply` adds a new page before the `];` above.
+// `just help-apply` adds a new page before the `];` above.
 
-// The title of `target` (`page` or `page#section`), read from its source without a full parse.
 fn title_of(target: &str) -> Option<String> {
     let (id, section) = target.split_once('#').unwrap_or((target, ""));
     let (_, source) = SOURCES.iter().find(|(page, _)| *page == id)?;
@@ -78,7 +80,6 @@ fn title_of(target: &str) -> Option<String> {
 
 const MALLARD: &str = "http://projectmallard.org/1.0/";
 
-/// Every page, parsed once. A page that doesn't parse is logged and left out.
 pub(crate) fn all() -> &'static [Page] {
     static PAGES: OnceLock<Vec<Page>> = OnceLock::new();
     PAGES.get_or_init(|| {

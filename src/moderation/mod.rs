@@ -1,5 +1,3 @@
-//! Kick, ban, unban and delete over `matrix::moderation`: wording, confirm dialog, result.
-
 pub(crate) mod bot;
 pub(crate) mod dialog;
 mod outcome;
@@ -13,6 +11,7 @@ pub(crate) use outcome::{report_failure, report_refusal, write_then};
 pub(crate) use power::{ask_level, ask_rule_level, change_power};
 pub(crate) use rejoin::Rejoin;
 
+use gettextrs::gettext;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -33,38 +32,37 @@ pub(crate) struct Target {
 impl Action {
     pub(crate) fn heading(self) -> String {
         match self {
-            Self::Kick => gettextrs::gettext("Remove from Room"),
-            Self::Ban => gettextrs::gettext("Ban"),
-            Self::Unban => gettextrs::gettext("Unban"),
-            Self::Delete => gettextrs::gettext("Delete Messages"),
+            Self::Kick => gettext("Remove from Room"),
+            Self::Ban => gettext("Ban"),
+            Self::Unban => gettext("Unban"),
+            Self::Delete => gettext("Delete Messages"),
         }
     }
 
     pub(crate) fn body(self, name: &str, rejoin: Rejoin) -> String {
         match self {
             Self::Kick | Self::Unban => rejoin.words("{name}"),
-            Self::Ban => gettextrs::gettext("{name} can't join the room again."),
-            Self::Delete => gettextrs::gettext(
-                "Up to {count} recent messages from {name} on this device will be deleted.",
-            )
-            .replace(
-                "{count}",
-                &crate::matrix::moderation::REDACT_CAP.to_string(),
-            ),
+            Self::Ban => gettext("{name} can't join the room again."),
+            Self::Delete => {
+                gettext("Up to {count} recent messages from {name} on this device will be deleted.")
+                    .replace(
+                        "{count}",
+                        &crate::matrix::moderation::REDACT_CAP.to_string(),
+                    )
+            }
         }
         .replace("{name}", name)
     }
 
     pub(crate) fn verb(self) -> String {
         match self {
-            Self::Kick => gettextrs::gettext("Remove"),
-            Self::Ban => gettextrs::gettext("Ban"),
-            Self::Unban => gettextrs::gettext("Unban"),
-            Self::Delete => gettextrs::gettext("Delete"),
+            Self::Kick => gettext("Remove"),
+            Self::Ban => gettext("Ban"),
+            Self::Unban => gettext("Unban"),
+            Self::Delete => gettext("Delete"),
         }
     }
 
-    /// Unban restores access and gets a normal confirm button.
     pub(crate) fn appearance(self) -> adw::ResponseAppearance {
         match self {
             Self::Unban => adw::ResponseAppearance::Suggested,
@@ -73,7 +71,6 @@ impl Action {
     }
 }
 
-/// `can_redact` gates only the redaction control; `after` runs on the GTK thread after the change.
 pub(crate) fn moderate(
     parent: &impl IsA<gtk::Widget>,
     room: Room,
@@ -127,11 +124,10 @@ fn run(parent: &gtk::Widget, room: Room, request: Request, name: String, after: 
     }));
 }
 
-// Gets the people a group action worked for.
 type Done = Rc<dyn Fn(&[OwnedUserId])>;
 
-/// Kicks or bans `people`, one request each. `begin` returns the flag that stops the rest, or
-/// `None` to send nothing. `after` gets the people it worked for.
+/// `begin` returns the flag that stops the rest, or `None` to send nothing. `after` gets the people
+/// it worked for.
 pub(crate) fn moderate_group(
     parent: &impl IsA<gtk::Widget>,
     room: Room,
@@ -204,8 +200,7 @@ fn run_group(
     }));
 }
 
-// The people it worked for, their reports, and a line for each refusal. `results` is shorter than
-// `people` after a stop, and the people with no result are in none of these.
+// `results` is shorter than `people` after a stop.
 fn sort_results(
     people: Vec<Target>,
     results: Vec<Result<Report, impl std::fmt::Display>>,
@@ -227,7 +222,6 @@ fn sort_results(
     (done, reports, failed)
 }
 
-/// Mutes `people` in one write, after a question that names them and anyone who loses a role.
 pub(crate) fn mute_group(
     parent: &impl IsA<gtk::Widget>,
     room: Room,
@@ -235,13 +229,13 @@ pub(crate) fn mute_group(
     demoted: &[String],
     after: impl Fn(bool) + 'static,
 ) {
-    let heading = gettextrs::gettext("Mute {people}?")
-        .replace("{people}", &outcome::people_count(people.len()));
-    let mut body = gettextrs::gettext("They can read the room but can't send messages.");
+    let heading =
+        gettext("Mute {people}?").replace("{people}", &outcome::people_count(people.len()));
+    let mut body = gettext("They can read the room but can't send messages.");
     if !demoted.is_empty() {
         body.push_str("\n\n");
         body.push_str(
-            &gettextrs::gettext("These people lose their role: {names}.")
+            &gettext("These people lose their role: {names}.")
                 .replace("{names}", &demoted.join(", ")),
         );
     }
@@ -250,7 +244,7 @@ pub(crate) fn mute_group(
     let dialog = crate::support::widgets::confirm_dialog(
         &heading,
         &body,
-        &gettextrs::gettext("Mute in Room"),
+        &gettext("Mute in Room"),
         adw::ResponseAppearance::Destructive,
         move || {
             let after = after.clone();
@@ -278,7 +272,6 @@ fn ids_of(people: &[Target]) -> Vec<OwnedUserId> {
     people.iter().map(|person| person.user_id.clone()).collect()
 }
 
-// The levels are read after the user asked, so a refusal names nobody.
 fn change_group(
     parent: &impl IsA<gtk::Widget>,
     room: Room,
@@ -287,7 +280,7 @@ fn change_group(
     after: impl Fn(bool) + 'static,
 ) {
     let change = crate::matrix::power::Change::People { user_ids, to };
-    let name = gettextrs::gettext("One of these people");
+    let name = gettext("One of these people");
     change_power(parent, room, &name, change, move |done| {
         after(done.is_some());
     });

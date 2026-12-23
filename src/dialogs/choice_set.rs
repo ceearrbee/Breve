@@ -1,7 +1,3 @@
-//! Selection state for dialogs that pick several items, in selection order with one entry per key.
-//! It has no GTK dependency.
-
-/// Two items with the same key count as the same item.
 pub(crate) trait Chosen {
     fn key(&self) -> &str;
 }
@@ -18,7 +14,6 @@ impl<T> Default for ChoiceSet<T> {
 }
 
 impl<T: Chosen> ChoiceSet<T> {
-    /// Returns `false` if an item with the same key is already present.
     pub(crate) fn add(&mut self, item: T) -> bool {
         if self.contains(item.key()) {
             return false;
@@ -27,7 +22,6 @@ impl<T: Chosen> ChoiceSet<T> {
         true
     }
 
-    /// Returns `false` if the key was absent.
     pub(crate) fn remove(&mut self, key: &str) -> bool {
         let before = self.items.len();
         self.items.retain(|item| item.key() != key);
@@ -42,7 +36,6 @@ impl<T: Chosen> ChoiceSet<T> {
         &self.items
     }
 
-    /// After a send, the failed items stay selected.
     pub(crate) fn keep_only(&mut self, keys: &[String]) {
         self.items
             .retain(|item| keys.iter().any(|key| key == item.key()));

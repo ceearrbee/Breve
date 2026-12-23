@@ -1,7 +1,5 @@
-//! The Learn Breve page, with a walk, the tips and the first steps.
-//! It is the one place that restarts the tour.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use crate::onboarding::catalog;
 use crate::onboarding::walks::ALL_WALKS;
@@ -9,22 +7,22 @@ use crate::onboarding::walks::ALL_WALKS;
 pub(super) const ID: &str = "learn";
 
 pub(super) fn title() -> String {
-    gettextrs::gettext("Learn Breve")
+    gettext("Learn Breve")
 }
 
-/// Words a manual search uses to find the page: title, groups, rows and the name of each walk.
 pub(super) fn search_words() -> String {
     let mut words = vec![
         title(),
-        gettextrs::gettext("Setup and overview"),
-        gettextrs::gettext("Run Setup Again"),
-        gettextrs::gettext("Feature Guide"),
-        gettextrs::gettext("Guided Tour"),
-        gettextrs::gettext("Walkthroughs"),
-        gettextrs::gettext("The buddy list"),
-        gettextrs::gettext("Tips and first steps"),
-        gettextrs::gettext("Show the tips again"),
-        gettextrs::gettext("Show the first steps again"),
+        gettext("Setup and overview"),
+        gettext("Run Setup Again"),
+        gettext("Feature Guide"),
+        gettext("Guided Tour"),
+        gettext("Encryption Explained"),
+        gettext("Walkthroughs"),
+        gettext("The buddy list"),
+        gettext("Tips and first steps"),
+        gettext("Show the tips again"),
+        gettext("Show the first steps again"),
     ];
     words.extend(ALL_WALKS.iter().map(|id| catalog::walk_title(*id)));
     words.join("\n")
@@ -51,20 +49,20 @@ pub(super) fn page() -> gtk::Widget {
 
 fn tour_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Setup and overview"))
+        .title(gettext("Setup and overview"))
         .build();
     group.add(&action_row(
-        &gettextrs::gettext("Run Setup Again"),
-        &gettextrs::gettext("Select your wording, window layout, and message style again."),
-        &gettextrs::gettext("Start"),
+        &gettext("Run Setup Again"),
+        &gettext("Select your wording, window layout, and message style again."),
+        &gettext("Start"),
         "app.welcome-setup",
         None,
     ));
     let guide = row(
-        &gettextrs::gettext("Feature Guide"),
-        &gettextrs::gettext("Browse every part of Breve by chapter with interactive examples."),
+        &gettext("Feature Guide"),
+        &gettext("Browse every part of Breve by chapter with interactive examples."),
     );
-    let open = suffix(&guide, &gettextrs::gettext("Open"));
+    let open = suffix(&guide, &gettext("Open"));
     open.connect_clicked(|button| {
         if let Some(root) = button.root() {
             crate::onboarding::present_tour(&root);
@@ -72,30 +70,33 @@ fn tour_group() -> adw::PreferencesGroup {
     });
     group.add(&guide);
     group.add(&action_row(
-        &gettextrs::gettext("Guided Tour"),
-        &gettextrs::gettext(
-            "Walk through the buddy list, Home, and an open conversation with pointers.",
-        ),
-        &gettextrs::gettext("Start"),
+        &gettext("Guided Tour"),
+        &gettext("Walk through the buddy list, Home, and an open conversation with pointers."),
+        &gettext("Start"),
         "app.guided-tour",
         Some("full"),
+    ));
+    group.add(&action_row(
+        &gettext("Encryption Explained"),
+        &gettext("What encryption, verification, and the warnings mean for you."),
+        &gettext("Open"),
+        "app.explain-encryption",
+        Some("rooms"),
     ));
     group
 }
 
 fn walks_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Walkthroughs"))
-        .description(gettextrs::gettext(
+        .title(gettext("Walkthroughs"))
+        .description(gettext(
             "Short interactive pointers for individual windows and panels.",
         ))
         .build();
-    let start = gettextrs::gettext("Start");
+    let start = gettext("Start");
     group.add(&action_row(
-        &gettextrs::gettext("The buddy list"),
-        &gettextrs::gettext(
-            "The center of Breve, where you reach your spaces, rooms, and direct messages.",
-        ),
+        &gettext("The buddy list"),
+        &gettext("The center of Breve, where you reach your spaces, rooms, and direct messages."),
         &start,
         "app.guided-tour",
         Some("quick"),
@@ -114,31 +115,29 @@ fn walks_group() -> adw::PreferencesGroup {
 
 fn again_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Tips and first steps"))
+        .title(gettext("Tips and first steps"))
         .build();
     let tips = row(
-        &gettextrs::gettext("Show the tips again"),
-        &gettextrs::gettext("Tips and walkthrough prompts appear the first time you use a feature"),
+        &gettext("Show the tips again"),
+        &gettext("Tips and walkthrough prompts appear the first time you use a feature"),
     );
-    suffix(&tips, &gettextrs::gettext("Reset")).connect_clicked(|button| {
+    suffix(&tips, &gettext("Reset")).connect_clicked(|button| {
         crate::onboarding::tips::reset();
         crate::support::widgets::toast_near(
             button,
-            &gettextrs::gettext(
-                "Tips and walkthroughs will show again the next time you use each feature.",
-            ),
+            &gettext("Tips and walkthroughs will show again the next time you use each feature."),
         );
     });
     group.add(&tips);
     let steps = row(
-        &gettextrs::gettext("Show the first steps again"),
-        &gettextrs::gettext("A quick setup checklist that updates as you complete each step"),
+        &gettext("Show the first steps again"),
+        &gettext("A quick setup checklist that updates as you complete each step"),
     );
-    suffix(&steps, &gettextrs::gettext("Show")).connect_clicked(|button| {
+    suffix(&steps, &gettext("Show")).connect_clicked(|button| {
         let words = if crate::onboarding::checklist_card::reopen() {
-            gettextrs::gettext("First steps are shown on Home or above the buddy list.")
+            gettext("First steps are shown on Home or above the buddy list.")
         } else {
-            gettextrs::gettext("All first steps are complete.")
+            gettext("All first steps are complete.")
         };
         crate::support::widgets::toast_near(button, &words);
     });
@@ -200,6 +199,7 @@ mod tests {
         }
         assert!(targets.contains(&"app.guided-tour:quick".to_owned()));
         assert!(targets.contains(&"app.guided-tour:full".to_owned()));
+        assert!(targets.contains(&"app.explain-encryption:rooms".to_owned()));
     }
 
     #[test]
@@ -217,7 +217,13 @@ mod tests {
         );
         help.destroy();
         let account = crate::preferences::Preferences::default();
-        account.set_client(crate::test_support::offline_client());
+        // Notification settings panic in the SDK for a client with no user ID.
+        let (_server, client) =
+            glib::MainContext::new().block_on(crate::test_support::on_runtime(async {
+                let (server, client) = crate::test_support::mock_client().await;
+                (server, client)
+            }));
+        account.set_client(client);
         account.set_default_size(1000, 900);
         account.show_page("account");
         crate::appearance::figures::shoot(

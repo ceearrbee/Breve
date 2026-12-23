@@ -1,6 +1,4 @@
-//! Detail panel of the gallery for the selected file.
-//! Quote and Start a Thread go back to the conversation.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -27,7 +25,6 @@ pub(super) fn show(view: &RoomFilesView, item: &FileObject) {
     box_.append(&conversation_actions(view, item));
 }
 
-// Show in Conversation takes the gallery's path, which closes the dialog.
 fn details(view: &RoomFilesView, item: &FileObject) -> Rc<AttachmentDetails> {
     let pane = view
         .imp()
@@ -46,8 +43,6 @@ fn details(view: &RoomFilesView, item: &FileObject) -> Rc<AttachmentDetails> {
     pane
 }
 
-// A thumbnail for visual media, a large kind icon otherwise. For video and audio, a press on Play
-// swaps it for a player.
 fn preview(view: &RoomFilesView, item: &FileObject) -> gtk::Widget {
     let frame = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -82,12 +77,10 @@ fn caption_label(caption: &str) -> gtk::Widget {
     label.upcast()
 }
 
-// An image opens in the viewer, video and audio play in the preview, and a document opens in
-// another app.
 fn open_button(view: &RoomFilesView, item: &FileObject) -> gtk::Button {
     let open_label = match item.file().kind {
-        FileKind::Video | FileKind::Audio => gettextrs::gettext("Play"),
-        FileKind::Image | FileKind::Gif | FileKind::Document => gettextrs::gettext("Open"),
+        FileKind::Video | FileKind::Audio => gettext("Play"),
+        FileKind::Image | FileKind::Gif | FileKind::Document => gettext("Open"),
     };
     let open = gtk::Button::with_label(&open_label);
     open.add_css_class("suggested-action");
@@ -104,8 +97,7 @@ fn open_button(view: &RoomFilesView, item: &FileObject) -> gtk::Button {
     open
 }
 
-// The details pane has Show in Conversation. A local echo that still uploads has no event ID.
-// Its actions are disabled, with a reason.
+// A local echo that still uploads has no event ID.
 fn conversation_actions(view: &RoomFilesView, item: &FileObject) -> gtk::Widget {
     let box_ = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -126,7 +118,7 @@ fn conversation_actions(view: &RoomFilesView, item: &FileObject) -> gtk::Widget 
             ));
         } else {
             button.set_sensitive(false);
-            button.set_tooltip_text(Some(&gettextrs::gettext("Still sending")));
+            button.set_tooltip_text(Some(&gettext("Still sending")));
         }
         box_.append(&button);
     }
@@ -134,7 +126,6 @@ fn conversation_actions(view: &RoomFilesView, item: &FileObject) -> gtk::Widget 
     box_.upcast()
 }
 
-/// Quote in composer and Start a thread, with no handler yet.
 pub(super) fn conversation_buttons() -> [(gtk::Button, Action); 2] {
     let button = |label: String, icon: &str| {
         let content = adw::ButtonContent::builder()
@@ -148,17 +139,11 @@ pub(super) fn conversation_buttons() -> [(gtk::Button, Action); 2] {
     };
     [
         (
-            button(
-                gettextrs::gettext("Quote in composer"),
-                "mail-reply-sender-symbolic",
-            ),
+            button(gettext("Quote in composer"), "mail-reply-sender-symbolic"),
             Action::Quote,
         ),
         (
-            button(
-                gettextrs::gettext("Start a thread"),
-                "breve-threads-symbolic",
-            ),
+            button(gettext("Start a thread"), "breve-threads-symbolic"),
             Action::Thread,
         ),
     ]
@@ -171,9 +156,7 @@ pub(crate) enum Action {
     Thread,
 }
 
-/// Audio has no video and the player shows its bar over an empty frame. Plays only in `asked_in`,
-/// the frame of the file that asked, while that frame is on screen. Another file or a closed
-/// panel never plays something that has no controls in sight.
+/// Plays only in `asked_in` while it is on screen, so nothing plays without its controls in sight.
 pub(super) fn play_in_preview(
     view: &RoomFilesView,
     path: &std::path::Path,
@@ -193,7 +176,6 @@ pub(super) fn play_in_preview(
     frame.append(&player);
 }
 
-// Reserved so the panel doesn't jump as different files are selected.
 const PREVIEW_PX: i32 = 180;
 
 #[cfg(test)]
@@ -213,23 +195,10 @@ mod tests {
 
     fn file(kind: FileKind) -> RoomFile {
         RoomFile {
-            event_id: Some("$1:example.org".to_owned()),
-            sender: "Alice".to_owned(),
-            sender_id: "@alice:example.org".to_owned(),
-            timestamp_ms: 1_700_000_000_000,
-            kind,
             file_name: "clip.mp4".to_owned(),
             mime: Some("video/mp4".to_owned()),
             size: Some(2048),
-            caption: None,
-            source: matrix_sdk::ruma::events::room::MediaSource::Plain(
-                matrix_sdk::ruma::OwnedMxcUri::from("mxc://hs/a"),
-            ),
-            thumbnail_source: None,
-            dimensions: None,
-            duration: None,
-            voice: false,
-            sticker: false,
+            ..crate::test_support::room_file(kind)
         }
     }
 

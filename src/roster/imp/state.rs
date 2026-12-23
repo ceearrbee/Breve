@@ -1,73 +1,55 @@
-//! Non-widget state of the buddy list.
-
 use std::cell::RefCell;
 
-/// Counts on the requests button and in the window title.
 #[derive(Default)]
 pub(crate) struct Counts {
     pub(crate) unread_rooms: std::cell::Cell<u32>,
     pub(crate) requests_recount: std::cell::OnceCell<Box<dyn Fn()>>,
-    /// Answerable knocks from the last store read, so an invite change reads no room.
     pub(crate) knocks_counted: std::cell::Cell<Option<usize>>,
     pub(crate) knocks_changed: std::cell::Cell<bool>,
-    /// Invite count before the last change, to tell an arrival from an answer. `None` until the
-    /// first change of a session. An invite at sign-in isn't new.
+    /// `None` until the first change of a session, so an invite present at sign-in is not new.
     pub(crate) invite_baseline: std::rc::Rc<std::cell::Cell<Option<u32>>>,
 }
 
 #[derive(Default)]
 pub(crate) struct SpaceState {
-    /// Space ID on screen. An icon strip rebuild during sync keeps the selection.
     pub(crate) selected: RefCell<Option<String>>,
-    /// Space to open that the icon strip lacks yet, such as one just joined.
     pub(crate) pending: RefCell<Option<String>>,
-    /// Space whose page this list opened last, in the pane or a window.
     pub(crate) opened_home: RefCell<Option<String>>,
     pub(crate) badges: RefCell<std::collections::HashMap<String, gtk::Label>>,
-    /// Current accessible text per tile, so an unread change that alters no text skips the set.
     pub(crate) tile_labels: RefCell<std::collections::HashMap<String, String>>,
     pub(crate) children:
         RefCell<std::collections::HashMap<String, std::collections::HashSet<String>>>,
     pub(crate) icon_strip_shown: RefCell<Vec<crate::roster::spaces::IconStripTile>>,
-    /// Generation of the newest hierarchy read, so a stale answer doesn't draw the icon strip.
     pub(crate) icon_strip_load: crate::support::generation::Generation,
-    /// Stamp of the newest children read per space ID, so an older answer, or one from before a
-    /// reset, stores nothing.
+    /// Newest children read per space ID, so an older answer, or one from before a reset, stores
+    /// nothing.
     pub(crate) children_asked: RefCell<std::collections::HashMap<String, u64>>,
-    pub(crate) children_round: std::cell::Cell<u64>,
+    pub(crate) children_round: crate::support::generation::Generation,
 }
 
 #[derive(Default)]
 pub(crate) struct TreeState {
-    /// The last `(space_id, depth)` hierarchy, for tree rebuilds. Only
-    /// [`crate::roster::RosterView::rebuild_spaces`] resolves it.
     pub(crate) hierarchy: RefCell<Vec<(String, usize)>>,
-    /// Tree shape, root nodes and model. A rebuild that changes only counts keeps the model.
     pub(crate) shape: RefCell<Option<crate::roster::tree::TreeShape>>,
     pub(crate) nodes: RefCell<Vec<crate::roster::tree::SpaceNodeObject>>,
     pub(crate) installed: RefCell<Option<gtk::TreeListModel>>,
     pub(crate) children: RefCell<std::collections::HashMap<String, gtk::gio::ListStore>>,
-    /// Space IDs the user collapsed, shared with the tree rows so a rebuild keeps them collapsed.
     pub(crate) collapsed: std::rc::Rc<RefCell<std::collections::HashSet<String>>>,
     /// Built once, as a new factory makes GTK rebuild every row.
     pub(crate) factory: std::cell::OnceCell<gtk::SignalListItemFactory>,
 }
 
-/// Narrowest measured width per stage. A hidden widget measures nothing. The values stay.
+/// Narrowest measured width per stage. A hidden widget measures nothing, so the values are kept.
 #[derive(Default)]
 pub(crate) struct MinWidths {
-    /// Narrowest width of the full list beside the icon strip. Zero until first measured.
     pub(crate) list: std::cell::Cell<i32>,
-    /// Icon strip width alone. Away hides the strip. Without this value Away can't return.
+    /// Icon strip width alone. Away hides the strip and cannot return without this value.
     pub(crate) icon_strip: std::cell::Cell<i32>,
-    /// Narrowest width of the names stage, which is zero when not measured.
     pub(crate) names: std::cell::Cell<i32>,
-    /// Narrowest width of the avatars stage, which is zero when not measured.
     pub(crate) icons: std::cell::Cell<i32>,
 }
 
 impl Counts {
-    /// Returns the last knock count unless a knock changed since, and clears the change mark.
     pub(crate) fn knocks_still_counted(&self) -> Option<usize> {
         let changed = self.knocks_changed.replace(false);
         self.knocks_counted.get().filter(|_| !changed)
@@ -96,7 +78,6 @@ impl SpaceState {
         self.selected.replace(Some(space_id));
     }
 
-    /// Holds `space_id` until its tile arrives. See [`Self::take_pending_if`].
     pub(crate) fn wait_for(&self, space_id: &str) {
         self.pending.replace(Some(space_id.to_owned()));
     }
@@ -123,15 +104,8 @@ impl SpaceState {
         }
     }
 
-    pub(crate) fn clear_tiles(&self) {
-        self.badges.borrow_mut().clear();
-        self.tile_labels.borrow_mut().clear();
-    }
-
-    /// Returns the stamp of the new read, for [`Self::apply_children_response`].
     pub(crate) fn ask_children(&self, space_id: &str) -> u64 {
-        let round = self.children_round.get().wrapping_add(1);
-        self.children_round.set(round);
+        let round = self.children_round.bump();
         self.children_asked
             .borrow_mut()
             .insert(space_id.to_owned(), round);
@@ -156,7 +130,6 @@ impl SpaceState {
         self.children_asked.borrow_mut().clear();
     }
 
-    /// True when the rooms differ from the stored ones.
     pub(crate) fn store_children(
         &self,
         space_id: String,
@@ -170,7 +143,6 @@ impl SpaceState {
 }
 
 impl TreeState {
-    /// Top parent first.
     pub(crate) fn parents(&self, space_id: &str) -> Vec<String> {
         crate::domain::space_path::parents(&self.hierarchy.borrow(), space_id)
     }
@@ -200,7 +172,6 @@ impl MinWidths {
         }
     }
 
-    /// Widths for dragging the divider, where an unmeasured stage gets a guess.
     pub(crate) fn collapse_widths(&self) -> crate::domain::layout::CollapseWidths {
         let icon_strip = self.icon_strip.get();
         let list_min_width = self.list.get();

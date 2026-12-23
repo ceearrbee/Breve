@@ -1,8 +1,6 @@
-//! Widgets tab of Files and Widgets, for pages attached to the room as state or in `m.widgets`.
-//! Open uses the browser, and Open Here and Show In run it in Breve (`web-embed`, `widgets_embed`).
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use crate::matrix::{AccountWidget, RoomWidget, TemplateFields};
 
@@ -23,10 +21,7 @@ pub(crate) use link::resolved_url;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
-    Room {
-        pinned: bool,
-    },
-    /// `m.widgets` account data, which shows in every room.
+    Room { pinned: bool },
     Account,
 }
 
@@ -43,11 +38,10 @@ impl Default for RoomWidgetsView {
 }
 
 impl RoomWidgetsView {
-    /// `room_name` is shown under the form title.
     pub(crate) fn open(&self, room: matrix_sdk::Room, room_name: &str) {
         let imp = self.imp();
         let room_id = room.room_id().to_owned();
-        // Another room, or a first open: the old list must not show while the read runs.
+        // The old list must not show while the read runs.
         if imp.room_id.replace(Some(room_id.clone())).as_ref() != Some(&room_id) {
             imp.widgets_list.remove_all();
             imp.widgets_stack.set_visible_child_name("loading");
@@ -103,7 +97,6 @@ impl RoomWidgetsView {
                 let can_manage = crate::matrix::can_manage_widgets(&room).await;
                 // A widget URL must not leave an encrypted room unwarned.
                 let encrypted = crate::matrix::encryption_of(&room).await != Some(false);
-                // The same memo of the state as the widgets: no second request.
                 let layout = crate::matrix::load_room_layout(&room)
                     .await
                     .unwrap_or_default();
@@ -164,8 +157,6 @@ impl RoomWidgetsView {
             .as_ref()
             .map(ToString::to_string)
             .unwrap_or_default();
-        // Any member with the state power can add widgets. The list loads a page at a time.
-        // A row reads its URL only when it is built.
         let rows = order::ordered(widgets, &imp.layout.borrow());
         imp.pinned_count
             .set(rows.iter().filter(|(_, pinned)| *pinned).count());
@@ -173,7 +164,7 @@ impl RoomWidgetsView {
         crate::support::paged::append_paged(
             &*imp.widgets_list,
             std::rc::Rc::new(rows),
-            &gettextrs::gettext("Show More Widgets"),
+            &gettext("Show More Widgets"),
             std::rc::Rc::new(
                 move |(widget, pinned): &(RoomWidget, bool)| match view.upgrade() {
                     Some(view) => view
@@ -225,7 +216,6 @@ impl RoomWidgetsView {
         imp.widgets_stack.set_visible_child_name("failed");
     }
 
-    // Re-reads the state afterwards, and `account` writes account data instead of room state.
     fn save_widget(
         &self,
         state_key: &str,
@@ -277,7 +267,6 @@ impl RoomWidgetsView {
         );
     }
 
-    // Pins to the top, or moves to the side panel, for every member.
     fn set_pinned(&self, state_key: &str, pin: bool) {
         let Some(room) = self.imp().room.borrow().clone() else {
             return;
@@ -290,18 +279,16 @@ impl RoomWidgetsView {
         );
     }
 
-    // Reports a refusal, then refreshes either way. `account` means account data, not room state.
     fn after_write(&self, done: Result<(), crate::domain::error_text::Failure>, account: bool) {
         if let Err(error) = done {
             tracing::warn!(%error, account, "failed to write widget");
             let body = refusal_words(&error, account);
-            let dialog = adw::AlertDialog::new(
-                Some(&gettextrs::gettext("Couldn't Change Widget")),
+            crate::support::widgets::alert(
+                Some(&gettext("Couldn't Change Widget")),
                 Some(&body),
-            );
-            dialog.add_response("close", &gettextrs::gettext("Close"));
-            crate::support::dialog::close_on_ctrl_w(&dialog);
-            dialog.present(Some(self));
+                &[("close", &gettext("Close"))],
+            )
+            .present(Some(self));
         }
         self.refresh();
     }
@@ -417,39 +404,34 @@ impl RoomWidgetsView {
         group
     }
 
-    // Disabled for a URL Breve refuses, and while opening widgets is off in the settings.
     fn open_button(
         &self,
         widget: &RoomWidget,
         resolved: Result<url::Url, crate::matrix::UrlProblem>,
     ) -> gtk::Button {
-        let button = gtk::Button::with_label(&gettextrs::gettext("Open"));
+        let button = gtk::Button::with_label(&gettext("Open"));
         button.set_valign(gtk::Align::Center);
-        // Without this a screen reader reads a list of buttons that all say "Open".
         button.update_property(&[gtk::accessible::Property::Label(&format!(
             "{} {}",
-            gettextrs::gettext("Open"),
+            gettext("Open"),
             crate::support::chars::prefix(&widget.name, NAME_IN_LABEL)
         ))]);
         let url = match resolved {
             Ok(url) => url,
             Err(problem) => {
                 button.set_sensitive(false);
-                button.set_tooltip_text(Some(&gettextrs::gettext(problem.message())));
+                button.set_tooltip_text(Some(&gettext(problem.message())));
                 return button;
             }
         };
         if !crate::settings::WIDGET_OPEN_EXTERNAL.get() {
             button.set_sensitive(false);
-            button.set_tooltip_text(Some(&gettextrs::gettext(
-                "Widgets are turned off in settings.",
-            )));
+            button.set_tooltip_text(Some(&gettext("Widgets are turned off in settings.")));
             return button;
         }
         let widget = widget.clone();
         button.connect_clicked(weak!(self as view, move |_| {
-            // Log the kind (a classified enum), not the URL. A widget URL can name the rooms
-            // the user is in.
+            // Log the kind, not the URL. A widget URL can name the rooms the user is in.
             tracing::debug!(kind = ?widget.kind(), "widget open requested");
             open::open_widget(
                 &view,
@@ -461,7 +443,6 @@ impl RoomWidgetsView {
         button
     }
 
-    /// Runs the widget in Breve on the surface `chosen` names, else the default.
     #[cfg_attr(
         not(feature = "web-embed"),
         expect(clippy::unused_self, reason = "no web view in this build")
@@ -491,7 +472,6 @@ impl RoomWidgetsView {
 
 const NAME_IN_LABEL: usize = 80;
 
-// Shows the same menu as a right-click.
 fn menu_button(widget: &RoomWidget) -> gtk::MenuButton {
     let button = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
@@ -499,10 +479,9 @@ fn menu_button(widget: &RoomWidget) -> gtk::MenuButton {
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
-    button.set_tooltip_text(Some(&gettextrs::gettext("Widget menu")));
-    // Without the name, each button reads the same to a screen reader.
+    button.set_tooltip_text(Some(&gettext("Widget menu")));
     button.update_property(&[gtk::accessible::Property::Label(
-        &gettextrs::gettext("Widget menu for {name}").replace(
+        &gettext("Widget menu for {name}").replace(
             "{name}",
             crate::support::chars::prefix(&widget.name, NAME_IN_LABEL),
         ),
@@ -512,10 +491,9 @@ fn menu_button(widget: &RoomWidget) -> gtk::MenuButton {
 
 fn copy_link(near: &impl IsA<gtk::Widget>, link: &str) {
     near.clipboard().set_text(link);
-    crate::support::widgets::toast_near(near, &gettextrs::gettext("Link copied"));
+    crate::support::widgets::toast_near(near, &gettext("Link copied"));
 }
 
-// Account widgets always allow Change and Remove, and have no layout position.
 fn row_menu_of(
     place: Place,
     can_manage: bool,
@@ -533,25 +511,23 @@ fn row_menu_of(
     }
 }
 
-// "Pinned" first for a pinned widget, the kind, and who added a room widget. A sticker picker of
-// the account says so.
 fn row_subtitle(widget: &RoomWidget, place: Place) -> String {
     let kind = widget.kind_label();
     match place {
         Place::Account if crate::matrix::is_sticker_picker(widget) => {
-            gettextrs::gettext("Sticker picker · All your rooms")
+            gettext("Sticker picker · All your rooms")
         }
-        Place::Account => format!("{kind} · {}", gettextrs::gettext("All your rooms")),
+        Place::Account => format!("{kind} · {}", gettext("All your rooms")),
         Place::Room { pinned } => {
             let base = match widget.sender.as_deref() {
                 Some(sender) => format!(
                     "{kind} · {}",
-                    gettextrs::gettext("Added by {name}").replace("{name}", sender)
+                    gettext("Added by {name}").replace("{name}", sender)
                 ),
                 None => kind,
             };
             if pinned {
-                format!("{} · {base}", gettextrs::gettext("Pinned"))
+                format!("{} · {base}", gettext("Pinned"))
             } else {
                 base
             }
@@ -559,7 +535,6 @@ fn row_subtitle(widget: &RoomWidget, place: Place) -> String {
     }
 }
 
-/// Lets one refresh run and queues asks arriving meanwhile for one more round.
 #[derive(Default)]
 pub(crate) struct RefreshGate {
     loading: bool,
@@ -567,7 +542,6 @@ pub(crate) struct RefreshGate {
 }
 
 impl RefreshGate {
-    // `false` means one runs and the gate keeps the ask.
     fn begin(&mut self) -> bool {
         if self.loading {
             self.queued = true;
@@ -577,30 +551,26 @@ impl RefreshGate {
         true
     }
 
-    // `true` asks for one more round.
     fn finish(&mut self) -> bool {
         self.loading = false;
         std::mem::take(&mut self.queued)
     }
 }
 
-// The power level applies to room state only.
 fn refusal_body(account: bool) -> String {
     if account {
-        gettextrs::gettext(
+        gettext(
             "Your homeserver refused the change to your widgets. Check that you're \
              connected, then try again.",
         )
     } else {
-        gettextrs::gettext(
+        gettext(
             "Your homeserver refused the change. Your power level in this room might \
              be too low.",
         )
     }
 }
 
-// A permission refusal in a room names the power level, while other known reasons explain
-// themselves.
 fn refusal_words(error: &crate::domain::error_text::Failure, account: bool) -> String {
     use crate::domain::error_text::Reason;
     match error.reason {
@@ -611,20 +581,17 @@ fn refusal_words(error: &crate::domain::error_text::Failure, account: bool) -> S
 
 fn empty_description(can_manage: bool) -> String {
     if can_manage {
-        gettextrs::gettext("No widgets in this room yet.")
+        gettext("No widgets in this room yet.")
     } else {
-        gettextrs::gettext(
-            "No widgets in this room yet. You can add a personal widget for all your rooms.",
-        )
+        gettext("No widgets in this room yet. You can add a personal widget for all your rooms.")
     }
 }
 
-// Without the room power, users add to their account.
 fn add_label(can_manage: bool) -> String {
     if can_manage {
-        gettextrs::gettext("Add Widget…")
+        gettext("Add Widget…")
     } else {
-        gettextrs::gettext("Add Your Own Widget…")
+        gettext("Add Your Own Widget…")
     }
 }
 

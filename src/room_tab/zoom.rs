@@ -1,14 +1,12 @@
-//! Text zoom of one conversation, a multiplier on the app's text size. Ctrl+plus, Ctrl+minus,
-//! Ctrl+0, pinch and Ctrl+scroll change it.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::*;
 
 thread_local! {
-    // How many times each room's zoom was set outside a step, by a reset or Room Settings. A step
-    // in another view that began earlier neither applies nor saves.
+    // Counts zoom changes per room made outside a step. A step in another view that began earlier
+    // neither applies nor saves.
     static RESETS: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
 }
 
@@ -30,23 +28,22 @@ impl RoomTab {
         self.imp().zoom_epoch.get() != resets_of(&self.room_id())
     }
 
-    fn drop_stale_zoom_step(&self) {
+    fn settle_zoom(&self, epoch: u64, scale: f64) {
         let imp = self.imp();
+        imp.zoom_epoch.set(epoch);
         imp.pending_zoom.set(0.0);
-        if let Some(id) = imp.zoom_timer.borrow_mut().take() {
+        let timer = imp.zoom_timer.borrow_mut().take();
+        if let Some(id) = timer {
             id.remove();
         }
-        imp.zoom_epoch.set(resets_of(&self.room_id()));
-        let scale = self.zoom_now();
         self.set_avatar_zoom(scale);
         self.show_zoom(scale);
     }
 
-    // False after a reset outdated the step, which it drops before showing the stored zoom.
     fn live_zoom_step(&self) -> bool {
         let stale = self.zoom_step_is_stale();
         if stale {
-            self.drop_stale_zoom_step();
+            self.settle_zoom(resets_of(&self.room_id()), self.zoom_now());
         }
         !stale
     }
@@ -64,7 +61,6 @@ impl RoomTab {
         self.set_avatar_zoom(scale);
         self.show_zoom(scale);
 
-        // The capture phase makes the shortcuts work in the composer too.
         let controller = gtk::EventControllerKey::new();
         controller.set_propagation_phase(gtk::PropagationPhase::Capture);
         controller.connect_key_pressed(glib::clone!(
@@ -83,7 +79,6 @@ impl RoomTab {
                     Some(crate::appearance::ZoomKey::Out) => {
                         tab.adjust_zoom(-crate::appearance::ZOOM_STEP);
                     }
-                    // The room's zoom first. At 100% it is the size of the app.
                     Some(crate::appearance::ZoomKey::Reset) => {
                         if crate::appearance::zoom_actions(tab.zoom_now()).reset {
                             tab.reset_zoom();
@@ -98,7 +93,6 @@ impl RoomTab {
         ));
         self.add_controller(controller);
 
-        // Outside the timeline, the window's handler zooms the whole app.
         self.install_zoom_scroll(&*self.imp().chat_view);
         self.install_zoom_scroll(&*self.imp().thread_chat);
         self.install_zoom_pinch(&*self.imp().chat_view);
@@ -136,7 +130,7 @@ impl RoomTab {
         crate::settings::room_text_scale(&self.room_id()).unwrap_or(1.0)
     }
 
-    /// Uses the bubble phase. A capture handler can claim the event sequence.
+    /// Uses the bubble phase, as a capture handler can claim the event sequence.
     pub(super) fn install_zoom_scroll(&self, widget: &impl IsA<gtk::Widget>) {
         let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
         // A touchpad sends many small deltas, so add them to get one step per notch.
@@ -163,14 +157,13 @@ impl RoomTab {
     }
 
     pub(super) fn adjust_zoom(&self, delta: f64) {
-        // Drop a stale step first, so this one starts from the stored zoom.
         self.live_zoom_step();
         let imp = self.imp();
         let scale = crate::appearance::clamp_room_scale(self.zoom_now() + delta);
         imp.pending_zoom.set(scale);
 
-        // Apply the style on the next idle, after the scroll event and before the next frame. This
-        // prevents a re-entrant layout and gives one change per frame.
+        // Apply the style on idle, after the scroll event and before the next frame, to prevent a
+        // re-entrant layout.
         if imp.zoom_timer.borrow().is_none() {
             let id =
                 glib::idle_add_local_once(weak!(self as tab, move || tab.apply_pending_zoom()));
@@ -219,45 +212,23 @@ impl RoomTab {
         }
         crate::settings::set_room_text_scale(&self.room_id(), Some(scale));
         self.set_avatar_zoom(scale);
-        // The setting stores it now. Another view of the room can change it, so the next step
-        // starts from the stored value.
+        // Another view of the room can change the stored zoom, so the next step starts from the
+        // stored value.
         if self.imp().zoom_timer.borrow().is_none() {
             self.imp().pending_zoom.set(0.0);
         }
     }
 
     pub(super) fn reset_zoom(&self) {
-        let imp = self.imp();
-        // Zero means no zoom is pending. A step waiting to apply or save then can't undo the
-        // reset, and the next step doesn't start from that step's target.
-        imp.pending_zoom.set(0.0);
-        let timer = imp.zoom_timer.borrow_mut().take();
-        if let Some(id) = timer {
-            id.remove();
-        }
-        let room_id = self.room_id();
-        imp.zoom_epoch.set(count_reset(&room_id));
-        let class = crate::appearance::room_zoom_class(&room_id);
-        crate::settings::set_room_text_scale(&room_id, None);
-        crate::appearance::set_room_zoom(&class, 1.0);
-        self.set_avatar_zoom(1.0);
-        self.show_zoom(1.0);
+        crate::settings::set_room_text_scale(&self.room_id(), None);
+        self.apply_zoom(1.0);
     }
 
-    /// The caller saved the scale, so this tab has no pending step.
     pub(crate) fn apply_zoom(&self, scale: f64) {
         let scale = crate::appearance::clamp_room_scale(scale);
         let room_id = self.room_id();
-        self.imp().zoom_epoch.set(count_reset(&room_id));
-        let class = crate::appearance::room_zoom_class(&room_id);
-        crate::appearance::set_room_zoom(&class, scale);
-        let timer = self.imp().zoom_timer.borrow_mut().take();
-        if let Some(id) = timer {
-            id.remove();
-        }
-        self.imp().pending_zoom.set(0.0);
-        self.set_avatar_zoom(scale);
-        self.show_zoom(scale);
+        crate::appearance::set_room_zoom(&crate::appearance::room_zoom_class(&room_id), scale);
+        self.settle_zoom(count_reset(&room_id), scale);
     }
 
     pub(super) fn zoom_in(&self) {
@@ -290,7 +261,7 @@ impl RoomTab {
         let reset = gtk::Button::builder()
             .label(crate::appearance::zoom_label(1.0))
             .action_name("room.zoom-reset")
-            .tooltip_text(gettextrs::gettext("Reset zoom"))
+            .tooltip_text(gettext("Reset zoom"))
             .hexpand(true)
             .css_classes(["flat", "numeric"])
             .build();
@@ -303,13 +274,13 @@ impl RoomTab {
         row.append(&step(
             "zoom-out-symbolic",
             "room.zoom-out",
-            &gettextrs::gettext("Zoom out"),
+            &gettext("Zoom out"),
         ));
         row.append(&reset);
         row.append(&step(
             "zoom-in-symbolic",
             "room.zoom-in",
-            &gettextrs::gettext("Zoom in"),
+            &gettext("Zoom in"),
         ));
         popover.add_child(&row, "zoom");
         let _ = imp.zoom_menu_label.set(reset);
@@ -321,7 +292,6 @@ impl RoomTab {
         if let Some(label) = imp.zoom_menu_label.get() {
             let shown = crate::appearance::zoom_label(zoom);
             label.set_label(&shown);
-            // The label is only the percentage. The name says what a press does.
             label.update_property(&[gtk::accessible::Property::Label(&reset_zoom_name(&shown))]);
         }
         let Some(actions) = imp.room_actions.get() else {
@@ -345,5 +315,5 @@ impl RoomTab {
     }
 }
 pub(super) fn reset_zoom_name(shown: &str) -> String {
-    gettextrs::gettext("Reset zoom. The current zoom is {zoom}.").replace("{zoom}", shown)
+    gettext("Reset zoom. The current zoom is {zoom}.").replace("{zoom}", shown)
 }

@@ -1,26 +1,21 @@
-//! The conversations that can get a forwarded message.
-
 use matrix_sdk::Client;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ForwardRoom {
     pub id: String,
     pub name: String,
-    /// Main alias, the other user's ID for a direct message, else the room ID.
     pub main_handle: String,
     pub aliases: Vec<String>,
 }
 
-/// Sorted by name, and spaces and rooms replaced by an upgrade are left out. The handle is the main
-/// alias. A direct message has none, so it uses the other user's ID, the same for every direct
-/// message with that user, or else the room ID. The dialog tells repeats apart by room ID.
+/// A direct message has no alias, so its handle is the other user's ID or else the room ID. The
+/// dialog tells repeats apart by room ID.
 pub(crate) async fn forward_targets(client: &Client) -> Vec<ForwardRoom> {
     let mut rooms = Vec::new();
     for room in client.joined_rooms() {
         if room.is_space() || room.successor_room().is_some() {
             continue;
         }
-        // A server notice room takes no message from the user.
         if crate::matrix::is_server_notice_room(&room).await == Some(true) {
             continue;
         }
@@ -45,7 +40,7 @@ pub(crate) async fn forward_targets(client: &Client) -> Vec<ForwardRoom> {
 mod tests {
     use crate::support::test_users::ALICE;
     use matrix_sdk::ruma::{room_alias_id, room_id, user_id, RoomVersionId};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 
@@ -53,8 +48,7 @@ mod tests {
 
     #[async_test]
     async fn test_forward_skips_spaces_tombstoned() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let (plain, space, old) = (
             room_id!("!plain:localhost"),
             room_id!("!space:localhost"),
@@ -92,8 +86,7 @@ mod tests {
     #[async_test]
     async fn test_server_notice_room_no_forward() {
         use matrix_sdk::ruma::events::tag::TagName;
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let (plain, notices) = (room_id!("!plain:localhost"), room_id!("!notices:localhost"));
         server.sync_joined_room(&client, plain).await;
         server
@@ -116,8 +109,7 @@ mod tests {
 
     #[async_test]
     async fn test_address_alias_else_room_id() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let (named, bare) = (room_id!("!a:localhost"), room_id!("!b:localhost"));
         let f = || EventFactory::new().sender(*ALICE);
         server
@@ -149,8 +141,7 @@ mod tests {
 
     #[async_test]
     async fn test_room_gives_its_other_addresses() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room = room_id!("!a:localhost");
         server
             .sync_room(
@@ -176,8 +167,7 @@ mod tests {
 
     #[async_test]
     async fn test_dm_target_is_other_user() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let (dm, aliased, group) = (
             room_id!("!dm:localhost"),
             room_id!("!aliased:localhost"),
@@ -227,8 +217,7 @@ mod tests {
 
     #[async_test]
     async fn test_one_user_dms_share_target() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let (first, second) = (room_id!("!one:localhost"), room_id!("!two:localhost"));
         server.sync_joined_room(&client, first).await;
         server.sync_joined_room(&client, second).await;

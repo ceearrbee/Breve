@@ -1,12 +1,8 @@
-//! Binds a [`TimelineItemObject`] onto a [`ChatRow`], with the bind and unbind entry points.
-
 use super::*;
 use crate::support::widgets::SetClass;
 use std::cell::RefCell;
 
 impl ChatRow {
-    /// Binds the link-preview labels and `og:image`. The template fixes the image's size request,
-    /// so a paintable binding is enough.
     pub(super) fn bind_url_preview(
         &self,
         item: &TimelineItemObject,
@@ -39,7 +35,6 @@ impl ChatRow {
             "paintable",
         ));
         bindings.push(
-            // Toggle the square that reserves space, as the image inside has no size of its own.
             item.bind_property("preview-image", &*imp.url_preview_thumb, "visible")
                 .transform_to(|_, image: Option<gdk::Paintable>| Some(image.is_some().to_value()))
                 .sync_create()
@@ -56,10 +51,8 @@ impl ChatRow {
         );
     }
 
-    // Avatar image follows the item instead of the recycled row.
     fn bind_identity(&self, item: &TimelineItemObject, bindings: &mut Vec<glib::Binding>) {
         let imp = self.imp();
-        // A receipts diff sets `sender` again, so the transform reapplies the mark rule.
         bindings.push(
             item.bind_property("sender", &*imp.sender_label, "label")
                 .transform_to(|binding, sender: String| {
@@ -80,7 +73,6 @@ impl ChatRow {
 
     fn bind_body(&self, item: &TimelineItemObject, bindings: &mut Vec<glib::Binding>) {
         let imp = self.imp();
-        // `refresh_dynamic` sets `body_label`, which can hold markup.
         bindings.push(bind(item, "body", &*imp.state_label, "label"));
         bindings.push(bind(
             item,
@@ -91,7 +83,6 @@ impl ChatRow {
         bindings.push(bind_filled(item, "state-detail", &*imp.state_detail_label));
         bindings.push(bind(item, "reply-quote", &*imp.reply_quote_label, "label"));
         bindings.push(bind_filled(item, "reply-quote", &*imp.reply_quote_label));
-        // `apply_media` runs from a notify handler, and it also sets a size request.
 
         bindings.push(bind(item, "timestamp", &*imp.timestamp_label, "label"));
         bindings.push(bind(item, "timestamp", &*imp.divider_label, "label"));
@@ -111,23 +102,18 @@ impl ChatRow {
     fn bind_metadata(&self, item: &TimelineItemObject, bindings: &mut Vec<glib::Binding>) {
         let imp = self.imp();
         bindings.push(bind(item, "edited", &*imp.edited_label, "visible"));
-        // `refresh_delete_action` sets the action-bar offers, and delete needs the room's redact
-        // power.
         bindings.push(bind_kind_visible(item, &*imp.divider_label, |k| {
             matches!(
                 k,
                 ItemKind::DateDivider | ItemKind::UnreadDivider | ItemKind::TimelineStart
             )
         }));
-        // `refresh_dynamic` sets `state_label`, `tech_summary_button` and `header_box` (grouping).
         bindings.push(bind_kind_visible(item, &*imp.body_label, is_message_kind));
         bindings.push(bind_filled(item, "utd-help", &*imp.utd_help_button));
         bindings.push(bind(item, "utd-help", &*imp.utd_help_button, "label"));
         bindings.push(bind_kind_visible(item, self, |k| k != ItemKind::Other));
     }
 
-    // One signal per kind of change. A receipt rebuilds only the avatars and a reaction only
-    // the chips, and only a content revision rebinds the body.
     fn connect_item_handlers(&self, item: &TimelineItemObject) {
         let imp = self.imp();
         let handler =
@@ -144,7 +130,6 @@ impl ChatRow {
             row.refresh_announcement(item);
         }));
         imp.item_handlers.stalled.replace(Some(stalled_handler));
-        // An upload tick moves only the bar and skips `revision`.
         let upload_handler =
             item.connect_upload_permille_notify(
                 weak!(self as row, move |item| row.refresh_upload(item))
@@ -156,14 +141,12 @@ impl ChatRow {
                 row.refresh_announcement(item);
             }));
         imp.item_handlers.reactions.replace(Some(reactions_handler));
-        // The card reserves its height when the fetch starts, so the result doesn't grow the row.
         self.apply_preview_slot(item);
         let preview_handler =
             item.connect_preview_state_notify(
                 weak!(self as row, move |item| row.apply_preview_slot(item))
             );
         imp.item_handlers.preview.replace(Some(preview_handler));
-        // The grouping pass can add a break above a bound row, which changes its top spacing.
         let gap_handler = item
             .connect_gap_before_notify(weak!(self as row, move |item| row.apply_row_spacing(item)));
         imp.item_handlers.gap.replace(Some(gap_handler));
@@ -190,7 +173,6 @@ impl ChatRow {
         self.set_class("reply-target", item.reply_target());
     }
 
-    // Fetches avatar, media and link preview, and each skips what has loaded or doesn't apply.
     fn bind_media(&self, item: &TimelineItemObject, room: Option<Room>) {
         let Some(room) = room else {
             return;
@@ -218,8 +200,8 @@ impl ChatRow {
         if let Some(room) = &room {
             imp.power.enter(room.room_id().as_str());
         }
-        // Reset reaction keys and re-hide spoilers for the new event. Keep `receipts`. With equal
-        // receipts `rebuild_receipts` does nothing and loaded avatars stay.
+        // Keep `receipts`: with equal receipts `rebuild_receipts` does nothing and loaded avatars
+        // stay.
         imp.reaction_keys.replace(None);
         imp.spoilers_revealed.set(false);
         item.note_row_bound(true);
@@ -246,7 +228,6 @@ impl ChatRow {
             row.fire(RowAction::MediaLoaded);
         }));
         imp.item_handlers.media.replace(Some(media_handler));
-        // Failure, retry, wait and hidden-image states leave `media-image` unchanged.
         let refresh = |row: &ChatRow| {
             weak!(row, move |item: &TimelineItemObject| row
                 .refresh_media(item))
@@ -283,8 +264,6 @@ impl ChatRow {
         }
         // A pooled row must not hold its last item or textures, or the store can't free them.
         self.imp().bound_item.replace(None);
-        // The next bind, even to this same message, is a new one. The poster and the image are gone
-        // and the streams are paused.
         self.imp().item_id.replace(None);
         self.imp().loading_playback.set(false);
         self.imp().sticker_upload.set(false);
@@ -323,7 +302,6 @@ fn bind_filled(
         .build()
 }
 
-/// `notify::*` handlers on the bound item, disconnected on unbind.
 #[derive(Default)]
 pub(crate) struct ItemHandlers {
     revision: RefCell<Option<glib::SignalHandlerId>>,
@@ -331,7 +309,6 @@ pub(crate) struct ItemHandlers {
     reactions: RefCell<Option<glib::SignalHandlerId>>,
     stalled: RefCell<Option<glib::SignalHandlerId>>,
     upload: RefCell<Option<glib::SignalHandlerId>>,
-    // `kind` and `can-edit`, which set the offers of the action bar.
     offers: RefCell<Vec<glib::SignalHandlerId>>,
     preview: RefCell<Option<glib::SignalHandlerId>>,
     gap: RefCell<Option<glib::SignalHandlerId>>,

@@ -1,8 +1,6 @@
-//! "You in this room" on the General page shows the user's per-room name and avatar, power level,
-//! and what it allows. Every profile write goes through [`RoomSettingsWindow::confirm_and_write`].
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gdk;
 
 use super::head::Load;
@@ -35,14 +33,13 @@ impl RoomSettingsWindow {
                     window.set_capabilities(&caps);
                     window.set_profile_load(&Load::Done);
                 }
-                // An unknown level isn't level 0. The page says so and shows no marks.
                 None => window.set_profile_failed(again),
             },
         );
     }
 
     fn set_profile_failed(&self, room: matrix_sdk::Room) {
-        let load = Load::Failed(gettextrs::gettext(
+        let load = Load::Failed(gettext(
             "Breve couldn't read your power level in this room.",
         ));
         let imp = self.imp();
@@ -77,18 +74,6 @@ impl RoomSettingsWindow {
     pub(super) fn confirm_and_write<F, Fut, E>(
         &self,
         change: &crate::domain::profile_scope::ProfileChange,
-        op: F,
-    ) where
-        F: Fn(matrix_sdk::Room) -> Fut + 'static,
-        Fut: std::future::Future<Output = Result<(), E>> + Send + 'static,
-        E: std::fmt::Display + Send + 'static,
-    {
-        self.confirm_and_write_with(change, None, op);
-    }
-
-    pub(super) fn confirm_and_write_with<F, Fut, E>(
-        &self,
-        change: &crate::domain::profile_scope::ProfileChange,
         avatar_texture: Option<gdk::Texture>,
         op: F,
     ) where
@@ -121,7 +106,6 @@ impl RoomSettingsWindow {
         dialog.present(Some(self));
     }
 
-    // A failure shows a toast. Without it, the user would think the change was saved.
     fn write_profile<F, Fut, E>(
         &self,
         change: crate::domain::profile_scope::ProfileChange,
@@ -142,13 +126,11 @@ impl RoomSettingsWindow {
                 .await
                 .map_err(|panicked| panicked.to_string())
                 .and_then(|done| done.map_err(|error| error.to_string()));
-            // Emit the signal even if this window closed during the write.
             match &result {
                 Ok(()) => crate::application::emit(crate::application::Signal::Profile),
                 Err(error) => tracing::warn!(%error, "room profile write failed"),
             }
             let Some(window) = window.upgrade() else {
-                // The window closed during the write. A failure still shows a toast.
                 if let Err(error) = &result {
                     crate::support::toast::toast_in_active_window(
                         &crate::domain::profile_scope::failure(error),
@@ -170,11 +152,18 @@ impl RoomSettingsWindow {
         });
     }
 
-    // An empty value removes the name for this room. The account profile doesn't change.
     fn apply_my_nick(&self, nick: &str) {
         use crate::domain::profile_scope::ProfileChange;
 
         let nick = nick.trim().to_owned();
+        let held = nick.clone();
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::Profile,
+            weak!(self as window, move || window.apply_my_nick(&held)),
+        ) {
+            return;
+        }
         let room = self.room_name();
         let change = if nick.is_empty() {
             ProfileChange::RoomNameClear { room }
@@ -184,7 +173,7 @@ impl RoomSettingsWindow {
                 name: nick.clone(),
             }
         };
-        self.confirm_and_write(&change, move |room| {
+        self.confirm_and_write(&change, None, move |room| {
             let nick = nick.clone();
             async move {
                 if nick.is_empty() {
@@ -200,6 +189,23 @@ impl RoomSettingsWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn room_profile_needs_parent() {
+        skip_without_gtk!();
+        let window = RoomSettingsWindow::default();
+        gtk::prelude::GtkWindowExt::present(&window);
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        crate::support::parent_lock::lock();
+        window.apply_my_nick("Sam");
+        assert!(window.visible_dialog().is_none(), "name refused");
+        window.clear_my_avatar();
+        assert!(window.visible_dialog().is_none(), "picture refused");
+        crate::support::parent_lock::hold(None);
+        window.apply_my_nick("Sam");
+        assert!(window.visible_dialog().is_some(), "asks to confirm");
+        window.destroy();
+    }
 
     #[test]
     fn name_power_on_general_page() {

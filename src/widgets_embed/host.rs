@@ -1,6 +1,4 @@
-//! A live widget view that any surface can show: the web view, its bridge to the SDK driver (none
-//! for a plain page) and its registry entry. Moving it keeps the page and the driver.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -47,7 +45,6 @@ impl WidgetHost {
         &self.title
     }
 
-    /// Host name of the page. A surface has no address bar, so it shows the host.
     pub(crate) fn page_host(&self) -> &str {
         &self.page_host
     }
@@ -56,7 +53,6 @@ impl WidgetHost {
         self.stopped.get()
     }
 
-    /// Moves the view into `slot`. The page and its driver keep running.
     pub(crate) fn show_in(&self, slot: &adw::Bin) {
         if self.view.parent().as_ref() == Some(slot.upcast_ref()) {
             return;
@@ -71,8 +67,6 @@ impl WidgetHost {
         }
     }
 
-    /// True when the view has a question open for the user. Ending the view would abort it and
-    /// close its dialog.
     pub(crate) fn asks(&self) -> bool {
         self.bridge
             .as_ref()
@@ -137,8 +131,6 @@ pub(crate) fn live_host(room: &matrix_sdk::Room, widget: &RoomWidget) -> Option<
     HOSTS.with(|hosts| hosts.borrow_mut().find(&key))
 }
 
-/// The live view of `widget`, or a new one at `url` (placeholders filled). `None` for a URL
-/// with no web origin, after a toast near `parent`.
 pub(crate) fn widget_host(
     parent: &impl IsA<gtk::Widget>,
     room: &matrix_sdk::Room,
@@ -148,8 +140,6 @@ pub(crate) fn widget_host(
     host_of(parent, room, widget, url, false)
 }
 
-/// The same for an account widget (`m.widgets`), such as the sticker picker. It gets its own view,
-/// which keeps a room widget with the same ID from taking over the view and its sticker sink.
 pub(crate) fn account_widget_host(
     parent: &impl IsA<gtk::Widget>,
     room: &matrix_sdk::Room,
@@ -182,10 +172,7 @@ fn host_of(
     };
     let bridge = Bridge::new(room.clone(), &widget.state_key, url, wait, who);
     let (Some(bridge), Some(pattern)) = (bridge, super::protocol::origin_pattern(url)) else {
-        crate::support::widgets::toast_near(
-            parent,
-            &gettextrs::gettext("This widget's address isn't valid."),
-        );
+        crate::support::widgets::toast_near(parent, &gettext("This widget's address isn't valid."));
         return None;
     };
     let bridge = Rc::new(RefCell::new(bridge));
@@ -209,14 +196,11 @@ fn host_of(
     Some(host)
 }
 
-/// A page with no widget API, such as the integration manager. It has no bridge and the same
-/// navigation guards. `name` keys it among the views of `account`.
 pub(crate) fn page_host(account: &str, name: &str, url: &Url, title: &str) -> Rc<WidgetHost> {
     let key = HostKey::new(account, "", name);
     if let Some(live) = HOSTS.with(|hosts| hosts.borrow_mut().find(&key)) {
         end(&live);
     }
-    // The URL contains the manager token and no disk cache of the account may keep it.
     let session = match super::session::store_for(true) {
         super::session::Store::Nothing => crate::support::net::ephemeral_web_session(),
         super::session::Store::Account => super::window::session_for(account),

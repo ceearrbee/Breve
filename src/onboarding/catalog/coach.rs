@@ -1,4 +1,4 @@
-//! Text for the coach marks: one card per [`CoachStep`].
+use gettextrs::gettext;
 
 use crate::onboarding::eligibility::CoachStep;
 
@@ -22,55 +22,55 @@ fn list_copy() -> Vec<CoachCopy> {
     vec![
         entry(
             CoachStep::BuddyList,
-            gettextrs::gettext("Your conversations"),
-            gettextrs::gettext(
+            gettext("Your conversations"),
+            gettext(
                 "Each row is a direct message or a room. Bold names and badges show unread \
                  messages. Select a row to open it.",
             ),
         ),
         entry(
             CoachStep::NewConversation,
-            gettextrs::gettext("Start a conversation"),
-            gettextrs::gettext("Start a direct message, or create or join a room."),
+            gettext("Start a conversation"),
+            gettext("Start a direct message, or create or join a room."),
         ),
         entry(
             CoachStep::SearchField,
-            gettextrs::gettext("Search Chats"),
-            gettextrs::gettext("Type a name to filter the list."),
+            gettext("Search Chats"),
+            gettext("Type a name to filter the list."),
         ),
         entry(
             CoachStep::IdentityHeader,
-            gettextrs::gettext("Your name and picture"),
-            gettextrs::gettext(
+            gettext("Your name and picture"),
+            gettext(
                 "Other people see your display name and picture. Select your picture to modify \
                  your account.",
             ),
         ),
         entry(
             CoachStep::RecoveryKey,
-            gettextrs::gettext("Keep your encrypted messages"),
-            gettextrs::gettext(
+            gettext("Keep your encrypted messages"),
+            gettext(
                 "A recovery key unlocks your encrypted messages on new devices. Create one here \
                  or enter an existing key.",
             ),
         ),
         entry(
             CoachStep::IconStrip,
-            gettextrs::gettext("The icon strip"),
-            gettextrs::gettext(
+            gettext("The icon strip"),
+            gettext(
                 "Filter by Home, all chats, people, favorites, or unread. Select a space below to \
                  show only its rooms.",
             ),
         ),
         entry(
             CoachStep::SortOrder,
-            gettextrs::gettext("Sort the list"),
-            gettextrs::gettext("Sort by recent activity, name, or change their read state."),
+            gettext("Sort the list"),
+            gettext("Sort by recent activity, name, or change their read state."),
         ),
         entry(
             CoachStep::Presence,
-            gettextrs::gettext("Change your account state."),
-            gettextrs::gettext("Change your availability, view your saved messages."),
+            gettext("Change your account state."),
+            gettext("Change your availability, view your saved messages."),
         ),
     ]
 }
@@ -79,61 +79,59 @@ fn window_copy() -> Vec<CoachCopy> {
     vec![
         entry(
             CoachStep::HomeSpaces,
-            gettextrs::gettext("Your spaces"),
-            gettextrs::gettext(
+            gettext("Your spaces"),
+            gettext(
                 "Spaces group related rooms together. Select a space chip to filter unread \
                  messages to that space.",
             ),
         ),
         entry(
             CoachStep::HomeWaiting,
-            gettextrs::gettext("Unread summary"),
-            gettextrs::gettext(
+            gettext("Unread summary"),
+            gettext(
                 "Shows how many conversations have unread activity. Use Open Next Unread to jump \
                  to the top item, or reorder the list with the menu.",
             ),
         ),
         entry(
             CoachStep::HomePeople,
-            gettextrs::gettext("Your people"),
-            gettextrs::gettext(
+            gettext("Your people"),
+            gettext(
                 "Direct messages with unread activity, showing status and active calls. Rooms \
                  appear below.",
             ),
         ),
         entry(
             CoachStep::RoomSearch,
-            gettextrs::gettext("Search and History"),
-            gettextrs::gettext("Search messages in this conversation."),
+            gettext("Search and History"),
+            gettext("Search messages in this conversation."),
         ),
         entry(
             CoachStep::PanelsButton,
-            gettextrs::gettext("Side Panel"),
-            gettextrs::gettext("View this room's members, threads, and pinned messages."),
+            gettext("Side Panel"),
+            gettext("View this room's members, threads, and pinned messages."),
         ),
         entry(
             CoachStep::RoomMenu,
-            gettextrs::gettext("Room Menu"),
-            gettextrs::gettext(
+            gettext("Room Menu"),
+            gettext(
                 "Access Search and History, Files and Widgets, Invite People, and Room Settings.",
             ),
         ),
         entry(
             CoachStep::Composer,
-            gettextrs::gettext("Write a message"),
-            gettextrs::gettext(
-                "Press Enter to send. Type @ to mention someone or / for slash commands.",
-            ),
+            gettext("Write a message"),
+            gettext("Press Enter to send. Type @ to mention someone or / for slash commands."),
         ),
         entry(
             CoachStep::ExpressionButton,
-            gettextrs::gettext("Emoji, GIFs, and stickers"),
-            gettextrs::gettext("Insert emoji, GIFs, stickers, or web search results."),
+            gettext("Emoji, GIFs, and stickers"),
+            gettext("Insert emoji, GIFs, stickers, or web search results."),
         ),
         entry(
             CoachStep::MainMenu,
-            gettextrs::gettext("Settings and help"),
-            gettextrs::gettext(
+            gettext("Settings and help"),
+            gettext(
                 "Open Profiles, Settings, or Help, or sign out. Help includes the full manual and \
                  lets you replay any tour.",
             ),

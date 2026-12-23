@@ -1,5 +1,4 @@
-//! Widget-free logic for the confirm dialog's batch: sources, labels, clipboard format choice.
-
+use gettextrs::gettext;
 use std::path::PathBuf;
 
 use matrix_sdk::ruma::events::room::ImageInfo;
@@ -7,14 +6,13 @@ use matrix_sdk::ruma::OwnedMxcUri;
 
 use crate::matrix::TimelineEventItemId;
 
-/// Stickers are already on the homeserver and have no local file.
 #[derive(Clone, Debug)]
 pub(crate) enum Source {
     File(PathBuf),
     Remote(OwnedMxcUri, Box<ImageInfo>),
 }
 
-// Equality ignores a remote source's info, which describes the media but doesn't identify it.
+// Equality ignores a remote source's info, which doesn't identify the media.
 impl PartialEq for Source {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
@@ -55,7 +53,7 @@ impl Staged {
         }
     }
 
-    /// Formatted like `2.3\u{a0}MiB`. Returns `None` when a sticker's pack states no size.
+    /// `None` when a sticker's pack states no size.
     pub(crate) fn size_label(&self) -> Option<String> {
         (self.size > 0).then(|| crate::matrix::format_size(self.size))
     }
@@ -72,7 +70,6 @@ impl Staged {
     }
 }
 
-/// Drops unreadable paths, as the dialog can show no preview or size for them.
 pub(crate) fn stage(paths: Vec<PathBuf>) -> Vec<Staged> {
     paths.into_iter().filter_map(stage_one).collect()
 }
@@ -98,27 +95,26 @@ fn stage_one(path: PathBuf) -> Option<Staged> {
 
 pub(crate) fn dialog_heading(target: &ConfirmTarget, count: usize) -> String {
     match target {
-        ConfirmTarget::Sticker => gettextrs::gettext("Send Sticker"),
-        ConfirmTarget::React(_) => gettextrs::gettext("React with Picture"),
-        ConfirmTarget::Message if count <= 1 => gettextrs::gettext("Send File"),
-        ConfirmTarget::Message => gettextrs::gettext("Send Files"),
+        ConfirmTarget::Sticker => gettext("Send Sticker"),
+        ConfirmTarget::React(_) => gettext("React with Picture"),
+        ConfirmTarget::Message if count <= 1 => gettext("Send File"),
+        ConfirmTarget::Message => gettext("Send Files"),
     }
 }
 
-/// Tracks the batch size as files are removed, but a reaction always reads "React".
 pub(crate) fn send_label(target: &ConfirmTarget, count: usize) -> String {
     if matches!(target, ConfirmTarget::React(_)) {
-        return gettextrs::gettext("React");
+        return gettext("React");
     }
     if count <= 1 {
-        gettextrs::gettext("Send")
+        gettext("Send")
     } else {
         crate::support::i18n::ngettext("Send {n} file", "Send {n} files", count)
     }
 }
 
-// Best first. Animated formats lead (the texture path drops animation). PNG precedes
-// WebP and JPEG, which a GTK source only offers as lossy re-encodes from gdk-pixbuf.
+// Best first. The texture path drops animation, and GTK sources offer WebP and JPEG only as lossy
+// re-encodes.
 const CLIPBOARD_IMAGE_MIMES: [&str; 5] = [
     "image/gif",
     "image/apng",

@@ -39,19 +39,16 @@ use crate::matrix::media_limiter::{
 
 const SIZE: u32 = 64;
 
-// Extra attempts after the first for a transient media download failure.
 const MEDIA_RETRIES: u8 = 2;
-// The timeout applies per attempt. A stalled request would otherwise hold one of the eight
-// shared permits. A timeout counts as transient, and a slow host still gets retried.
+// The timeout applies per attempt. A stalled request would otherwise hold one of the eight shared
+// permits.
 const MEDIA_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-// Rate-limited rounds of one fetch before it stops. Each waits for the full cooldown.
 const MEDIA_RATE_LIMIT_ROUNDS: u8 = 2;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Deferral {
     pub(crate) retry_after: Duration,
-    /// False when the deferral came from a remembered failure. It sent no request and must not
-    /// use up the row's retries.
+    /// False when the deferral sent no request and must not use up the row's retries.
     pub(crate) asked: bool,
 }
 
@@ -81,13 +78,10 @@ impl Deferral {
 #[derive(Debug)]
 pub(crate) enum ImageFetch {
     Loaded(Vec<u8>),
-    /// A remote server rate-limited the federation fetch. Retry later. No attempt is used.
     Deferred(Deferral),
-    /// Definitive answer for this URI (404, 500 or malformed), remembered so no request repeats.
     Failed,
 }
 
-/// `None` on failure; [`fetch_image_outcome`] says why.
 pub(crate) async fn fetch_image(
     client: &Client,
     request: &MediaRequestParameters,
@@ -98,8 +92,6 @@ pub(crate) async fn fetch_image(
     }
 }
 
-/// Skips a URI that failed or was deferred. A failed thumbnail falls back to the original
-/// file, which some federated servers serve. If both fail, the failure is remembered.
 pub(crate) async fn fetch_image_outcome(
     client: &Client,
     request: &MediaRequestParameters,
@@ -109,20 +101,18 @@ pub(crate) async fn fetch_image_outcome(
     // cache or the remembered result.
     let gate = uri_gate(url);
     let _held = gate.lock().await;
-    // Cache first, ahead of remembered failures. A file can arrive by another path, and a
-    // remembered failure must not hide cached bytes.
+    // Cache first: a file can arrive by another path, and a remembered failure must not hide cached
+    // bytes.
     if let Some(bytes) = cached_media(client, request).await {
         note_image_loaded(url);
         return ImageFetch::Loaded(bytes);
     }
-    // After too many refusals, send no request until the verdict expires or the user asks.
     if giveup::given_up(url) || mxc_failed_recently(url) {
         return ImageFetch::Failed;
     }
     if let Some(left) = deferred_for(url) {
         return ImageFetch::Deferred(Deferral::waiting(reserve_drain_slot(url, left)));
     }
-    // One request at a time per origin server, per attempt. See `HostTurn`.
     let turn = HostTurn::for_uri(url);
     let first = match fetch_media_content(client, request, &turn).await {
         Ok(bytes) => {
@@ -131,8 +121,6 @@ pub(crate) async fn fetch_image_outcome(
         }
         Err(error) => error,
     };
-    // Skip the fallback for a URI the SDK can't parse or a host that refused. It would fail the
-    // same way.
     let usable_fallback = !malformed_media_uri(&first) && !remote_rate_limit(&first);
     let Some(full) = full_file_fallback(request).filter(|_| usable_fallback) else {
         return note_failure(client, url, &first);
@@ -151,7 +139,6 @@ fn note_image_loaded(url: &MxcUri) {
     note_server_ok(url);
 }
 
-// Enough faults stop requests to that origin server for a while, except the user's homeserver.
 fn note_host_fault(client: &Client, url: &MxcUri, error: &matrix_sdk::Error) {
     if giveup::host_fault(error) {
         let home = client.user_id().map(|id| id.server_name().to_string());
@@ -159,11 +146,8 @@ fn note_host_fault(client: &Client, url: &MxcUri, error: &matrix_sdk::Error) {
     }
 }
 
-// Remote refusals are transient, server answers about the URI are definitive, and transport
-// failures are not remembered.
 fn note_failure(client: &Client, url: &MxcUri, error: &matrix_sdk::Error) -> ImageFetch {
     if queued_deferral(error) {
-        // The host was deferred while this image queued. It sent nothing. It keeps its attempts.
         let left = deferred_for(url).unwrap_or(SERVER_DEFER_TTL);
         return ImageFetch::Deferred(Deferral::waiting(reserve_drain_slot(url, left)));
     }
@@ -171,8 +155,6 @@ fn note_failure(client: &Client, url: &MxcUri, error: &matrix_sdk::Error) -> Ima
         note_host_fault(client, url, error);
         note_mxc_deferred(url);
         note_server_deferred(url);
-        // This image sent a request and got a refusal. It takes a drain slot. Stored deferrals
-        // set the wait. A host that refuses again waits longer.
         let left = deferred_for(url).unwrap_or(MXC_DEFER_TTL.max(SERVER_DEFER_TTL));
         return ImageFetch::Deferred(Deferral::refused(reserve_drain_slot(url, left)));
     }
@@ -187,8 +169,8 @@ fn note_failure(client: &Client, url: &MxcUri, error: &matrix_sdk::Error) -> Ima
     )))
 }
 
-// Cropped avatar thumbnail. Asks for an animated thumbnail (Matrix 1.11), which servers
-// without support ignore. The request is identical either way. One cached file serves both.
+// Asks for an animated thumbnail (Matrix 1.11). Servers without support ignore it, and one cached
+// file serves both.
 fn thumbnail() -> MediaFormat {
     let mut settings =
         MediaThumbnailSettings::with_method(Method::Crop, UInt::from(SIZE), UInt::from(SIZE));
@@ -211,13 +193,10 @@ async fn avatar_thumbnail_outcome(client: &Client, url: &MxcUri) -> ImageFetch {
     fetch_image_outcome(client, &request).await
 }
 
-/// False for a deferral that sent no request. One refusal defers every avatar of the host.
-/// See [`Deferral::asked`].
 pub(crate) fn outcome_spends_attempt(outcome: &ImageFetch) -> bool {
     !matches!(outcome, ImageFetch::Deferred(deferral) if !deferral.asked)
 }
 
-/// For a retry timer. A settled list doesn't rebind on its own.
 pub(crate) fn outcome_deferral(outcome: &ImageFetch) -> Option<Deferral> {
     match outcome {
         ImageFetch::Deferred(deferral) => Some(*deferral),
@@ -225,7 +204,21 @@ pub(crate) fn outcome_deferral(outcome: &ImageFetch) -> Option<Deferral> {
     }
 }
 
-/// `None` on error or no avatar. A DM without `m.room.avatar` uses the other user's avatar.
+/// Only this timer retries: a quiet row gets no `Set`, and a settled list doesn't rebind.
+pub(crate) fn retry_deferred(
+    rounds: &Cell<u8>,
+    deferral: Deferral,
+    retry: impl FnOnce() + 'static,
+) {
+    const MAX_AVATAR_DEFER_ROUNDS: u8 = 8;
+
+    let done = rounds.get().saturating_add(1);
+    rounds.set(done);
+    if done < MAX_AVATAR_DEFER_ROUNDS {
+        glib::timeout_add_local_once(deferral.retry_after, retry);
+    }
+}
+
 pub(crate) async fn room_avatar(room: &Room) -> Option<Vec<u8>> {
     match room_avatar_outcome(room).await {
         ImageFetch::Loaded(bytes) => Some(bytes),
@@ -233,12 +226,10 @@ pub(crate) async fn room_avatar(room: &Room) -> Option<Vec<u8>> {
     }
 }
 
-/// A room with no avatar is `Failed`.
 pub(crate) async fn room_avatar_outcome(room: &Room) -> ImageFetch {
     if let Some(url) = room.avatar_url() {
         match room_avatar_url_outcome(room, &url).await {
             ImageFetch::Loaded(bytes) => return ImageFetch::Loaded(bytes),
-            // A busy origin server isn't a missing avatar. Don't fall back to the other user's.
             deferred @ ImageFetch::Deferred(_) => return deferred,
             ImageFetch::Failed => {}
         }
@@ -249,14 +240,13 @@ pub(crate) async fn room_avatar_outcome(room: &Room) -> ImageFetch {
             return avatar_thumbnail_outcome(&room.client(), &url).await;
         }
         if let Some(partner) = crate::matrix::dm_partner(room) {
-            // On a cold start the profile is often not cached. Use the synced lookup.
+            // On a cold start the profile is often not cached, so use the synced lookup.
             return member_avatar_synced_outcome(room, &partner).await;
         }
     }
     ImageFetch::Failed
 }
 
-/// Avatar URL of the DM partner, from the heroes in the synced room summary.
 pub(crate) fn partner_avatar_url(room: &Room) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
     let partner = crate::matrix::dm_partner(room)?;
     room.clone_info()
@@ -266,8 +256,7 @@ pub(crate) fn partner_avatar_url(room: &Room) -> Option<matrix_sdk::ruma::OwnedM
         .and_then(|hero| hero.avatar_url.clone())
 }
 
-// Fetches a GIF or WebP with a small declared size as the whole file. A server thumbnail of it
-// can come back as a still image.
+// A server thumbnail of a GIF or WebP can come back still, so a small one is fetched whole.
 async fn room_avatar_url_outcome(room: &Room, url: &MxcUri) -> ImageFetch {
     let whole = room.avatar_info().is_some_and(|info| {
         crate::domain::avatar_motion::wants_whole_file(
@@ -285,8 +274,6 @@ async fn room_avatar_url_outcome(room: &Room, url: &MxcUri) -> ImageFetch {
     fetch_image_outcome(&room.client(), &request).await
 }
 
-/// Profile image at `url` of `edge` px, cropped square for the header or scaled for the viewer.
-/// Goes through the media cooldown like every avatar.
 pub(crate) async fn profile_avatar_bytes(
     client: &Client,
     url: &MxcUri,
@@ -307,15 +294,13 @@ pub(crate) async fn profile_avatar_bytes(
     }
 }
 
-/// Reads the member store without a member sync. `None` on error, unknown member or no avatar.
 pub(crate) async fn member_avatar(room: &Room, user_id: &UserId) -> Option<Vec<u8>> {
     let member = room.get_member_no_sync(user_id).await.ok().flatten()?;
     avatar_thumbnail(&room.client(), member.avatar_url()?).await
 }
 
-/// Like [`member_avatar`], but an uncached member's avatar comes from their public profile (one
-/// small request, not a member list sync). A profile the homeserver didn't return is
-/// [`ImageFetch::Deferred`], and a member without an avatar is [`ImageFetch::Failed`].
+/// A profile the homeserver didn't return is [`ImageFetch::Deferred`], and a member without an
+/// avatar is [`ImageFetch::Failed`].
 pub(crate) async fn member_avatar_synced_outcome(room: &Room, user_id: &UserId) -> ImageFetch {
     let client = room.client();
     let url = match room.get_member_no_sync(user_id).await.ok().flatten() {
@@ -334,10 +319,8 @@ pub(crate) async fn member_avatar_synced_outcome(room: &Room, user_id: &UserId) 
     }
 }
 
-// Wait before asking again for the profile of a member this device doesn't have.
 const MEMBER_SYNC_RETRY: Duration = Duration::from_secs(2);
 
-/// For a bare `mxc://` URL, such as a space child in the hierarchy summary. `None` on error.
 pub(crate) async fn mxc_thumbnail(
     client: &Client,
     mxc: &matrix_sdk::ruma::MxcUri,
@@ -363,8 +346,8 @@ pub(crate) async fn mxc_thumbnail(
     }
 }
 
-/// Longest edge in px of an inline media texture, about twice the widest media box. Encrypted
-/// rooms have no server thumbnail. The decode does the capping.
+/// Longest edge in px of an inline media texture. Encrypted rooms have no server thumbnail, so the
+/// decode does the capping.
 pub(crate) const MEDIA_EDGE: i32 = 1280;
 const LOW_MEDIA_EDGE: i32 = 800;
 
@@ -375,12 +358,9 @@ fn media_edge() -> i32 {
         MEDIA_EDGE
     }
 }
-/// Longest edge of a link preview thumbnail. The card draws it at 72 px.
 pub(crate) const PREVIEW_EDGE: i32 = 256;
-// Longest edge of an avatar. `adw::Avatar` draws far smaller.
 const AVATAR_EDGE: i32 = 512;
 
-// Caps the long edge at `max_edge`, keeping the aspect ratio. `None` keeps the image's size.
 fn capped_size(width: i32, height: i32, max_edge: i32) -> Option<(i32, i32)> {
     if width <= 0 || height <= 0 || width.max(height) <= max_edge {
         return None;
@@ -391,8 +371,7 @@ fn capped_size(width: i32, height: i32, max_edge: i32) -> Option<(i32, i32)> {
     Some((capped(width), capped(height)))
 }
 
-// Pixel limit for a full-size GDK decode with no scaling to `max_edge`. 16 MP is a 64 MB
-// texture.
+// Pixel limit for a full-size GDK decode with no scaling. 16 MP is a 64 MB texture.
 const MAX_UNSCALED_PIXELS: i64 = 16_000_000;
 
 fn too_many_unscaled(width: i32, height: i32) -> bool {
@@ -401,7 +380,6 @@ fn too_many_unscaled(width: i32, height: i32) -> bool {
 
 enum Decoded {
     Bitmap(gdk_pixbuf::Pixbuf),
-    // The header declares more than `MAX_PIXELS` of `support::image_size`.
     TooLarge,
     Unreadable,
 }
@@ -428,8 +406,7 @@ fn decode_capped(bytes: &[u8], max_edge: i32) -> Decoded {
     }
 }
 
-/// Caps the long edge at `max_edge`. An image over [`crate::support::image_size::MAX_PIXELS`]
-/// is refused before its pixels decode.
+/// An image over [`crate::support::image_size::MAX_PIXELS`] is refused before its pixels decode.
 pub(crate) fn pixbuf_capped(bytes: &[u8], max_edge: i32) -> Option<gdk_pixbuf::Pixbuf> {
     match decode_capped(bytes, max_edge) {
         Decoded::Bitmap(pixbuf) => Some(pixbuf),
@@ -437,8 +414,6 @@ pub(crate) fn pixbuf_capped(bytes: &[u8], max_edge: i32) -> Option<gdk_pixbuf::P
     }
 }
 
-// A PNG or JPEG the pixbuf loader can't read goes to the GDK decoder at full size if its
-// header size is under `MAX_UNSCALED_PIXELS`.
 fn texture_capped(bytes: &[u8], max_edge: i32) -> Option<gdk::Texture> {
     let texture = match decode_capped(bytes, max_edge) {
         Decoded::Bitmap(pixbuf) => gdk::Texture::for_pixbuf(&pixbuf),
@@ -455,8 +430,6 @@ fn texture_capped(bytes: &[u8], max_edge: i32) -> Option<gdk::Texture> {
     Some(texture)
 }
 
-/// Decodes off the GTK thread, capped at [`media_edge`]. Only the finished texture comes back.
-/// `gdk::Texture` is immutable and `Send`.
 pub(crate) async fn decode_paintable(bytes: Vec<u8>) -> Option<gdk::Paintable> {
     decode_paintable_capped(bytes, media_edge()).await
 }
@@ -467,7 +440,6 @@ pub(crate) async fn texture_capped_async(bytes: Vec<u8>, max_edge: i32) -> Optio
         .unwrap_or_default()
 }
 
-/// [`decode_paintable`] with a smaller cap, for surfaces such as the link preview card.
 pub(crate) async fn decode_paintable_capped(
     bytes: Vec<u8>,
     max_edge: i32,
@@ -480,10 +452,8 @@ pub(crate) async fn decode_paintable_capped(
 
 const AVATAR_CACHE_LIMIT: usize = 256;
 
-// Encoded bytes the cache keeps for animated avatars. Released frames can be rebuilt from them.
 const AVATAR_CACHE_KEPT_BYTES: usize = 32 * 1024 * 1024;
 
-// Length plus a hash of the bytes. The key holds no copy of the image.
 type AvatarKey = (usize, u64);
 
 fn avatar_key(bytes: &[u8]) -> AvatarKey {
@@ -493,7 +463,6 @@ fn avatar_key(bytes: &[u8]) -> AvatarKey {
     (bytes.len(), hasher.finish())
 }
 
-// Shared paintables with the encoded bytes each keeps. Keys are in insertion order, oldest first.
 #[derive(Default)]
 struct AvatarCache {
     paintables: std::collections::HashMap<AvatarKey, (gdk::Paintable, usize)>,
@@ -508,8 +477,6 @@ impl AvatarCache {
             .map(|(paintable, _)| paintable.clone())
     }
 
-    // Past the entry limit the oldest entry goes. Past the byte limit the oldest animation goes.
-    // Either decodes again from the local media store when needed.
     fn insert(&mut self, key: AvatarKey, paintable: gdk::Paintable, kept: usize) {
         if let Some((_, old)) = self.paintables.insert(key, (paintable, kept)) {
             self.kept = self.kept - old + kept;
@@ -544,14 +511,10 @@ impl AvatarCache {
 }
 
 thread_local! {
-    // One paintable per avatar image, shared by every row that shows it. An animation then has
-    // one frame timer.
+    // One paintable per avatar image, so an animation has one frame timer.
     static AVATAR_CACHE: std::cell::RefCell<AvatarCache> = std::cell::RefCell::default();
 }
 
-/// Call on the main context. An animation within the limits of [`animation_fits`] stays animated.
-///
-/// [`animation_fits`]: crate::domain::avatar_motion::animation_fits
 pub(crate) async fn decode_avatar(bytes: Vec<u8>) -> Option<gdk::Paintable> {
     let key = avatar_key(&bytes);
     if let Some(hit) = AVATAR_CACHE.with(|cache| cache.borrow().get(&key)) {
@@ -570,8 +533,7 @@ pub(crate) fn should_fetch_media(has_media: bool, attempts: u8, max_attempts: u8
     !has_media && attempts < max_attempts
 }
 
-/// Returns whether the attempt counted. A fetch during a rate-limit cooldown fails and counts
-/// none. A later give-back must not refund one.
+/// False means a rate-limit cooldown, so the attempt did not count and must not be refunded.
 pub(crate) fn spend_attempt(attempts: &Cell<u8>) -> bool {
     if media_in_cooldown() {
         return false;

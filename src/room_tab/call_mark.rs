@@ -1,5 +1,4 @@
-//! Call mark in the room header ("In a call · 3"). Its popover lists the users in the call with
-//! avatars, and Open Call where the room has a call widget. Breve never places or joins calls.
+use gettextrs::gettext;
 
 use super::*;
 use crate::domain::call_notice::{mark_description, mark_label};
@@ -26,7 +25,7 @@ struct CallUsers {
 struct CallWidgets {
     room_id: String,
     widgets: Vec<crate::matrix::RoomWidget>,
-    // Encrypted or maybe encrypted, for the consent text, and `None` without a call widget.
+    // Whether the room may be encrypted, for the consent text. `None` without a call widget.
     encrypted: Option<bool>,
 }
 
@@ -62,7 +61,6 @@ impl RoomTab {
             .update_property(&[gtk::accessible::Property::Label(&description)]);
     }
 
-    // Names are local and avatars are thumbnails, so the widget read doesn't wait on them.
     fn load_call_users(&self) {
         let Some(sdk_room) = self.imp().room.borrow().as_ref().and_then(RoomObject::room) else {
             return;
@@ -95,11 +93,11 @@ impl RoomTab {
         );
     }
 
-    // Reads the widgets when the popover opens, as sliding sync doesn't provide them. The old
-    // button goes at once, as its URL and settings can be stale. Only one read runs at a time.
+    // Sliding sync doesn't provide widgets. The old button goes at once, as its URL and settings
+    // can be stale.
     fn load_call_widgets(&self) {
         let imp = self.imp();
-        clear(&self.call_section());
+        crate::support::widgets::empty_box(&self.call_section());
         if read_runs(imp.call_widgets_loading.get(), std::time::Instant::now()) {
             return;
         }
@@ -117,7 +115,6 @@ impl RoomTab {
                         tracing::debug!(%error, "no widgets for call mark");
                         Vec::new()
                     });
-                // Only a call widget needs the encryption state, for the consent text.
                 let has_call = widgets.iter().any(crate::matrix::RoomWidget::is_call);
                 let encrypted = if has_call {
                     Some(crate::matrix::encryption_of(&sdk_room).await != Some(false))
@@ -134,7 +131,6 @@ impl RoomTab {
         );
     }
 
-    // Stays the last child while the user list changes.
     fn call_section(&self) -> gtk::Box {
         self.imp()
             .call_section
@@ -148,7 +144,7 @@ impl RoomTab {
             others,
         } = view;
         let list = &*self.imp().call_users;
-        clear(list);
+        crate::support::widgets::empty_box(list);
         let size = crate::appearance::metrics().avatar_member;
         for participant in shown_users {
             let name = crate::contacts::display_name(&participant.user_id, &participant.name);
@@ -190,7 +186,7 @@ impl RoomTab {
             encrypted,
         } = view;
         let section = self.call_section();
-        clear(&section);
+        crate::support::widgets::empty_box(&section);
         let button = encrypted.and_then(|encrypted| {
             crate::room_widgets::open_call_button(&widgets, &room_id, encrypted)
         });
@@ -203,19 +199,13 @@ impl RoomTab {
     }
 }
 
-// Text above Open Call. `open_call` is the button's sensitivity, or `None` without a call widget.
+// `open_call` is the button's sensitivity, or `None` without a call widget.
 fn call_caption(open_call: Option<bool>) -> String {
     if open_call == Some(true) {
-        gettextrs::gettext(
-            "Calls aren't built in yet. Open Call launches this room's call in your browser.",
-        )
+        gettext("Calls aren't built in yet. Open Call launches this room's call in your browser.")
     } else {
-        gettextrs::gettext("Calls aren't built in yet.")
+        gettext("Calls aren't built in yet.")
     }
-}
-
-fn clear(list: &gtk::Box) {
-    crate::support::widgets::empty_box(list);
 }
 
 fn caption(text: &str) -> gtk::Label {

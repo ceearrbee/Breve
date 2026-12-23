@@ -1,6 +1,4 @@
-//! Widget strip above the timeline: pinned widgets (`io.element.widgets.layout`, at most three) and
-//! any the user added. A widget loads after the host question, or at once if its host was allowed.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -14,7 +12,7 @@ pub(super) const MAX_STRIP: usize = 3;
 
 type OnChange = Box<dyn Fn(bool)>;
 
-// Identity of a shown widget, its state key and URL. A changed URL counts as another widget.
+// State key and URL of a shown widget. A changed URL counts as another widget.
 type ShownKey = (String, String);
 
 fn shown_key(widget: &RoomWidget) -> ShownKey {
@@ -29,7 +27,6 @@ struct Entry {
     widget: RoomWidget,
     stack: gtk::Stack,
     dock: Rc<Dock>,
-    // The user added it, so it is not pinned in the room.
     local: bool,
 }
 
@@ -45,7 +42,6 @@ pub(super) struct Strip {
     local: RefCell<Vec<RoomWidget>>,
     pinned: RefCell<Vec<RoomWidget>>,
     room: RefCell<Room>,
-    // Widgets the user showed in this run. They load again without a question when the tab shows.
     shown: RefCell<HashSet<ShownKey>>,
     on_change: RefCell<Option<OnChange>>,
     // Set by `Self::end` until new widgets arrive. An answer or a rebuild does nothing meanwhile.
@@ -70,7 +66,6 @@ impl Strip {
         strip
     }
 
-    /// `run(true)` when the strip has a widget, `run(false)` when it has none.
     pub(super) fn on_change(&self, run: impl Fn(bool) + 'static) {
         self.on_change.replace(Some(Box::new(run)));
     }
@@ -114,7 +109,6 @@ impl Strip {
         }
     }
 
-    // The widgets in display order: pinned first, then the user's own, at most `MAX_STRIP`.
     fn wanted(&self) -> Vec<(RoomWidget, bool)> {
         let pinned = self.pinned.borrow();
         let local = self.local.borrow();
@@ -185,12 +179,12 @@ impl Strip {
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
         label.add_css_class("dim-label");
-        let show = gtk::Button::with_label(&gettextrs::gettext("Show"));
+        let show = gtk::Button::with_label(&gettext("Show"));
         show.set_halign(gtk::Align::Center);
         show.add_css_class("pill");
         show.update_property(&[gtk::accessible::Property::Label(&format!(
             "{} {}",
-            gettextrs::gettext("Show"),
+            gettext("Show"),
             name
         ))]);
         let wait = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -251,9 +245,11 @@ impl Strip {
         }
     }
 
-    // Loads each widget the user showed in this run, and each whose host the user allowed.
     fn load_shown(self: &Rc<Self>) {
-        if !crate::settings::WIDGET_OPEN_EXTERNAL.get() {
+        // Nobody asked for these, so a blocked one shows no parent prompt.
+        let blocked = crate::support::parent_lock::blocks(crate::domain::parental::Limit::Widgets)
+            && !crate::support::parent_lock::is_unlocked();
+        if blocked || !crate::settings::WIDGET_OPEN_EXTERNAL.get() {
             return;
         }
         let keys: Vec<String> = self
@@ -268,8 +264,6 @@ impl Strip {
         }
     }
 
-    // Sets the URL and loads the widget at `key`. With `asked` the user chose Show and the host
-    // question can appear. Otherwise only a widget shown earlier or from an allowed host loads.
     fn load(self: &Rc<Self>, key: &str, asked: bool) {
         let Some(room) = self.room.borrow().room.clone() else {
             return;

@@ -1,6 +1,3 @@
-//! Buddy list side of onboarding. It holds the first-steps card for layouts with no Home, the facts
-//! that complete a step, and the tips.
-
 use super::*;
 use crate::onboarding::checklist::{has_more_than_one, Item};
 use crate::onboarding::checklist_card::{self, Place};
@@ -8,8 +5,7 @@ use crate::onboarding::checklist_card::{self, Place};
 const CHECKLIST_MAX_HEIGHT: i32 = 220;
 
 impl RosterView {
-    /// Puts the first-steps card under the notice. A scroller caps its height. A short screen
-    /// keeps the list in view and the card sets no minimum window height.
+    /// The scroller caps the card's height, so it sets no minimum window height.
     pub(super) fn mount_checklist(&self) {
         let note = self.imp().recovery_note.get();
         if let Some(parent) = note.parent().and_downcast::<gtk::Box>() {
@@ -27,8 +23,7 @@ impl RosterView {
         }
     }
 
-    /// Completes steps that happen away from the card: recovery, device verification, a second
-    /// conversation. The session aborts the returned task when it ends.
+    /// The session aborts the returned task when it ends.
     pub(crate) fn watch_first_steps(&self, client: &Client) -> glib::JoinHandle<()> {
         let mut setup = crate::matrix::watch_setup_done(client);
         let watch = glib::spawn_future_local(async move {

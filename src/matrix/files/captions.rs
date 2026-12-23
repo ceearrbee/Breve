@@ -1,5 +1,5 @@
-//! Captions that edits give files. A scan reads newest first, so an edit comes before the file it
-//! edits and can come in an earlier scan.
+//! A scan reads newest first, so an edit comes before the file it edits and can come in an earlier
+//! scan.
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,13 +10,11 @@ use super::RoomFile;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CaptionEdits {
-    // File event ID to its edits, newest first: edit sender and new caption.
+    // File event ID to its edits, newest first, as (edit sender, new caption).
     pending: HashMap<String, Vec<(String, Option<String>)>>,
 }
 
 impl CaptionEdits {
-    /// Keeps `message`'s caption if it's an edit of a file, and an older edit stays behind
-    /// newer ones.
     pub(crate) fn note(&mut self, message: &AnySyncMessageLikeEvent) {
         let AnySyncMessageLikeEvent::RoomMessage(SyncMessageLikeEvent::Original(original)) =
             message
@@ -35,7 +33,7 @@ impl CaptionEdits {
             .push((original.sender.to_string(), fields.4));
     }
 
-    /// Uses the newest edit by the file's own sender. Another user's edit changes nothing.
+    /// Only an edit by the file's own sender counts.
     pub(crate) fn apply(&mut self, file: &mut RoomFile) {
         let Some(id) = file.event_id.as_deref() else {
             return;
@@ -48,7 +46,7 @@ impl CaptionEdits {
         }
     }
 
-    /// Takes the edits of an older scan. The edits held now are newer.
+    /// `older` holds the edits of an older scan, so the edits held now are newer.
     pub(crate) fn absorb(&mut self, older: Self) {
         for (id, edits) in older.pending {
             self.pending.entry(id).or_default().extend(edits);
@@ -56,15 +54,14 @@ impl CaptionEdits {
     }
 }
 
-/// A cycle of tokens ends the scan. The token stays for Load Older, and a cycle says nothing about
-/// the start of the room. A short or empty page doesn't end it: a homeserver that filters after
-/// paging sends those.
+/// A repeated token ends the scan. A short or empty page doesn't, as a homeserver that filters
+/// after paging sends those.
 pub(crate) fn repeats(next: Option<&str>, seen: &mut HashSet<String>) -> bool {
     next.is_some_and(|token| !seen.insert(token.to_owned()))
 }
 
-/// The relation of an encrypted event is in the clear, and a reaction or an edit holds no file.
-/// Anything that doesn't parse counts.
+/// The relation of an encrypted event is in the clear, and a reaction or edit holds no file.
+/// Unparsed events count.
 pub(crate) fn may_hold_a_file(event_json: &str) -> bool {
     #[derive(serde::Deserialize)]
     struct Event {

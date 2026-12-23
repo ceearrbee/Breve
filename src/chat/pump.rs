@@ -1,6 +1,3 @@
-//! Applies timeline diff batches to an open chat, keeps the scroll in place and tracks
-//! back-pagination. A view reset bumps `timeline_generation`, which stops the old pump.
-
 use super::*;
 use matrix_sdk_ui::eyeball_im::VectorDiff;
 
@@ -13,8 +10,8 @@ pub(super) type TimelineOpened = Result<
     crate::matrix::TimelineError,
 >;
 
-// The view while it exists and shows the timeline of `generation`. `reset_view` bumps the
-// generation. A pump for an older timeline then stops and writes nothing into the new store.
+// `reset_view` bumps the generation. An older pump must then stop and write nothing into the new
+// store.
 fn live(weak: &glib::WeakRef<ChatView>, generation: u64) -> Option<ChatView> {
     let view = weak.upgrade()?;
     if !view.imp().timeline_generation.is_current(generation) {
@@ -29,8 +26,8 @@ impl ChatView {
     where
         F: std::future::Future<Output = TimelineOpened> + Send + 'static,
     {
-        // Weak, upgraded per batch: the view owns the command sender, so a strong ref would keep
-        // this channel open and the loop running.
+        // Weak: the view owns the command sender, so a strong ref would keep this channel open and
+        // the loop running.
         let weak_view = self.downgrade();
         let generation = self.imp().timeline_generation.current();
         glib::spawn_future_local(async move {
@@ -51,7 +48,6 @@ impl ChatView {
         });
     }
 
-    /// `land` names a message to scroll to after the first batch.
     pub(super) fn pump_opened(
         &self,
         mut receiver: crate::matrix::TimelineDiffReceiver,
@@ -85,12 +81,12 @@ impl ChatView {
     ) {
         let imp = self.imp();
         imp.command.replace(Some(command));
-        // Asked before the receipt below, which moves the marker.
+        // Must be asked before the receipt below, which moves the marker.
         if imp.read.take_marker_request() {
             self.read_fully_read_marker();
         }
-        // A restore doesn't move the fully-read marker on open: that removes the "New messages"
-        // divider. The move waits for the bottom.
+        // A restore must not move the fully-read marker on open, as that removes the "New messages"
+        // divider.
         if !imp.read.pending_restore.get() {
             self.request_receipt(true);
         }
@@ -105,7 +101,6 @@ impl ChatView {
         self.update_page();
     }
 
-    // Records the first frame of a timeline with rows, and a hidden view records on a later batch.
     fn mark_first_timeline_paint(&self, rows: u32) {
         use crate::support::metrics::{reached, Mark};
         if rows == 0 || !reached(Mark::RoomOpened) || reached(Mark::TimelinePainted) {
@@ -130,13 +125,11 @@ impl ChatView {
         if drops_history(cleared, start_before, log.reached_start()) {
             self.drop_history_if_cleared();
         }
-        // A pure tail append and an annotation-only `Set` batch skip the full O(n) filter.
         self.after_log_updated(shape);
         let appended = self.pushed_content(log, pushed);
         self.maybe_show_earlier_room();
         self.fetch_poll_relations();
         self.capture_first_unread();
-        // Saved place and restore scroll to their own message, no bottom pin.
         if self.imp().read.pending_place.borrow().is_some() {
             self.try_restore_place();
             return;
@@ -145,15 +138,13 @@ impl ChatView {
             self.try_restore_read_position();
             return;
         }
-        // Focused on a message: not the live timeline, so no pin and no read receipt.
         if self.is_focused() {
             self.request_newer_if_needed();
             return;
         }
         let follow = crate::settings::FOLLOW_NEW_MESSAGES.get();
-        // `stick_bottom` covers layout changes and growing images that briefly leave the view off
-        // bottom. With the setting off, a stale `at_bottom` from an earlier batch in this frame
-        // must not pin again.
+        // With follow off, a stale `at_bottom` from an earlier batch in this frame must not pin
+        // again.
         let pinned = self.imp().scroll.stick_bottom.get() || (at_bottom && follow);
         let others = appended && self.pushed_from_others(log, pushed);
         let follows = super::follow::follows_batch(pinned, follow, others);
@@ -162,7 +153,7 @@ impl ChatView {
             if appended {
                 self.announce_arrival();
             }
-            // Receipt only. The divider stays, and a background tab must not mark a message read.
+            // A background tab must not mark a message read.
             self.request_receipt(false);
         } else if pinned {
             self.set_sticky(false);
@@ -174,8 +165,8 @@ impl ChatView {
         }
     }
 
-    // A cache reset (Decline and Block, cache repair) empties the open timeline, so the next page
-    // asks for history again. The earlier room drops too, or its rows would lack the divider.
+    // A cache reset empties the open timeline. The earlier room must drop too, or its rows would
+    // lack the divider.
     fn drop_history_if_cleared(&self) {
         self.imp().scroll.refill_autofill();
         if !matches!(
@@ -186,7 +177,6 @@ impl ChatView {
         }
     }
 
-    // Drains the back-pagination status channel into the loading banner and failure page.
     fn drive_status(&self, mut status_rx: crate::matrix::TimelineStatusReceiver) {
         let weak_view = self.downgrade();
         let generation = self.imp().timeline_generation.current();
@@ -230,8 +220,7 @@ impl ChatView {
         self.imp()
             .timeline_list
             .update_state(&[gtk::accessible::State::Busy(progress.loading)]);
-        // An empty load sends no diffs, so the end of a load selects the page again. An empty
-        // page asks once more.
+        // An empty load sends no diffs, so the end of a load selects the page again.
         if self.imp().load_failed.replace(progress.failed) != progress.failed || progress.idle {
             self.update_page();
         }
@@ -280,8 +269,7 @@ pub(super) fn clears_log<T>(diffs: &[VectorDiff<T>]) -> bool {
         .any(|d| matches!(d, VectorDiff::Clear | VectorDiff::Reset { .. }))
 }
 
-/// A batch drops history if it replaced the timeline or removed the start marker. With local echoes
-/// the SDK clears with removes instead of a `Clear`.
+/// With local echoes the SDK clears with removes instead of a `Clear`.
 pub(super) fn drops_history(cleared: bool, start_before: bool, start_after: bool) -> bool {
     cleared || (start_before && !start_after)
 }

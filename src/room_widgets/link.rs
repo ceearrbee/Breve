@@ -1,5 +1,5 @@
-//! URL a widget opens at, from the placeholders of the state's template. The system browser has
-//! no widget channel, so personal placeholders stay empty rather than reveal the user to the host.
+//! The system browser has no widget channel, so personal placeholders stay empty rather than reveal
+//! the user to the host.
 use url::Url;
 
 use crate::matrix::{normalize_url, template_url, RoomWidget, TemplateFields, UrlProblem};

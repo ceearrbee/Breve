@@ -1,5 +1,5 @@
-//! Tells whether the user can see a conversation.
-//! The all-tabs grid maps each tab with a stale snapshot for one frame, so mapping isn't enough.
+//! The all-tabs grid maps each tab with a stale snapshot for one frame, so mapping doesn't mean the
+//! user sees it.
 
 use std::time::Duration;
 
@@ -8,7 +8,7 @@ use adw::subclass::prelude::*;
 
 use super::ChatView;
 
-// All-tabs grid close animation (libadwaita `TRANSITION_DURATION`), and deferred work waits for it.
+// Matches libadwaita `TRANSITION_DURATION` of the all-tabs grid close.
 const GRID_CLOSES: Duration = Duration::from_millis(400);
 
 pub(crate) fn on_screen(selected: bool, grid_open: bool) -> bool {
@@ -29,7 +29,6 @@ impl ChatView {
             .and_downcast()
     }
 
-    // A view in no tabs counts as selected.
     fn is_selected_tab(&self) -> bool {
         let Some(tabs) = self
             .ancestor(adw::TabView::static_type())
@@ -41,7 +40,6 @@ impl ChatView {
             .is_some_and(|page| self.is_ancestor(&page.child()) || page.child() == *self)
     }
 
-    /// Runs deferred work now, or after the grid closes.
     pub(super) fn on_map(&self) {
         self.cancel_trim();
         self.follow_tab_grid();
@@ -52,8 +50,8 @@ impl ChatView {
     }
 
     pub(super) fn on_unmap(&self) {
-        // The left-off mark holds back receipts while the user stays. After the user leaves,
-        // the next read clears it.
+        // The left-off mark holds receipts while the user stays. The next read after leaving clears
+        // it.
         self.mark_left_off();
         self.imp().scroll.follow.viewed.set(false);
         self.imp().read.hold_receipts.set(false);
@@ -62,14 +60,12 @@ impl ChatView {
         self.hold_recording();
         self.unfollow_tab_grid();
         self.unwatch_window_active();
-        // The list is a popover of the composer. It stays open over a view that's out of
-        // sight, and shows again after the view maps.
+        // The completion popover stays open over a view out of sight and shows again after map, so
+        // hide it.
         self.hide_mention_popover();
         self.arm_trim();
     }
 
-    /// The completion list takes no focus and doesn't hide itself, so a window that stays
-    /// inactive closes it.
     pub(super) fn window_activity_changed(&self, window: &gtk::Window) {
         let weak = window.downgrade();
         self.focus_changed(window.is_active(), move || {
@@ -77,7 +73,6 @@ impl ChatView {
         });
     }
 
-    /// After the wait, `still_inactive` says whether the focus is still away.
     pub(super) fn focus_changed(&self, active: bool, still_inactive: impl Fn() -> bool + 'static) {
         self.flush_pending_receipt();
         if active {
@@ -100,7 +95,6 @@ impl ChatView {
         }
     }
 
-    // Queued receipts, settings changes, composer loads and a parked timeline.
     fn run_shown_work(&self) {
         let active = self
             .root()

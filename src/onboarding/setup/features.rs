@@ -1,5 +1,4 @@
-//! The Features step of Welcome Setup: master-detail area list with uncropped figures.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -170,7 +169,7 @@ pub(super) fn features_page() -> gtk::Widget {
     page.append(&split);
     page.append(
         &gtk::Label::builder()
-            .label(gettextrs::gettext("About, Features lists every feature."))
+            .label(gettext("About, Features lists every feature."))
             .wrap(true)
             .justify(gtk::Justification::Center)
             .css_classes(["caption", "dim-label"])

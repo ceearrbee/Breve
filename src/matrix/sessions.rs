@@ -1,6 +1,3 @@
-//! Lists, renames and signs out devices. Sign-out needs UIAA (password or the SSO fallback page),
-//! while OAuth (MAS) sessions are managed on the authorization server's account page.
-
 use matrix_sdk::authentication::AuthApi;
 use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata::v1::{
     AccountManagementActionData, DeviceDeleteData,
@@ -59,12 +56,17 @@ pub(crate) async fn devices(client: &Client) -> Result<Vec<DeviceInfo>, AccountE
     Ok(devices)
 }
 
+pub(crate) async fn may_have_other_device(client: &Client) -> bool {
+    client
+        .devices()
+        .await
+        .map_or(true, |response| response.devices.len() > 1)
+}
+
 // The Devices page text says "90 days", so change both together.
 const STALE_AFTER_DAYS: u64 = 90;
 const DAY_MS: u64 = 86_400_000;
 
-// Current device first, then most recently seen. A device with no last-seen time sorts last, and
-// ties fall back to the ID so the order is stable between reads.
 fn sort_devices(devices: &mut [DeviceInfo]) {
     devices.sort_by(|a, b| {
         b.is_current
@@ -74,7 +76,6 @@ fn sort_devices(devices: &mut [DeviceInfo]) {
     });
 }
 
-// A device with no last-seen time isn't stale: the homeserver doesn't say.
 fn is_stale(is_current: bool, last_seen_ms: Option<u64>, now_ms: u64) -> bool {
     !is_current
         && last_seen_ms.is_some_and(|seen| now_ms.saturating_sub(seen) >= STALE_AFTER_DAYS * DAY_MS)
@@ -143,17 +144,9 @@ fn choose_stage(flows: &[Vec<AuthType>]) -> Stage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Confirm {
     Done,
-    Password {
-        session: Option<String>,
-    },
-    Browser {
-        session: String,
-        url: String,
-    },
-    /// Approve on the authorization server's page. The app waits and needs no input.
-    Approve {
-        url: String,
-    },
+    Password { session: Option<String> },
+    Browser { session: String, url: String },
+    Approve { url: String },
     Unsupported,
 }
 
@@ -197,8 +190,6 @@ pub(crate) async fn finish_delete(
     Ok(())
 }
 
-/// Returns the stage the homeserver needs first. `erase` asks it to forget what the account
-/// sent, where it can.
 pub(crate) async fn begin_deactivate(
     client: &Client,
     erase: bool,
@@ -254,7 +245,7 @@ pub(super) fn confirm_for(client: &Client, info: &uiaa::UiaaInfo) -> Confirm {
     }
 }
 
-// Fallback page for an SSO stage (client-server spec, "Fallback" under user-interactive auth).
+// The spec's user-interactive auth "Fallback" page, for SSO.
 fn fallback_url(client: &Client, session: &str) -> Option<String> {
     let mut url = client
         .homeserver()
@@ -279,6 +270,31 @@ mod tests {
             last_seen_ms: seen,
             stale: false,
         }
+    }
+
+    #[test]
+    fn lone_device_hides_other_device() {
+        use wiremock::matchers::{method, path_regex};
+        use wiremock::{Mock, ResponseTemplate};
+        glib::MainContext::new().block_on(crate::test_support::on_runtime(async {
+            let (server, client) = crate::test_support::mock_client().await;
+            assert!(super::may_have_other_device(&client).await, "no answer");
+            for (ids, expected) in [(vec!["A"], false), (vec!["A", "B"], true)] {
+                let devices: Vec<_> = ids
+                    .iter()
+                    .map(|id| serde_json::json!({ "device_id": id }))
+                    .collect();
+                let _mock = Mock::given(method("GET"))
+                    .and(path_regex(r"/devices$"))
+                    .respond_with(
+                        ResponseTemplate::new(200)
+                            .set_body_json(serde_json::json!({ "devices": devices })),
+                    )
+                    .mount_as_scoped(server.server())
+                    .await;
+                assert_eq!(super::may_have_other_device(&client).await, expected);
+            }
+        }));
     }
 
     #[test]
@@ -351,8 +367,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_device_delete_asks_for_password() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         answers(&server, DELETE, 401, password_flow()).await;
 
         assert_eq!(
@@ -365,8 +380,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_refused_delete_is_error() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         answers(
             &server,
             DELETE,
@@ -380,8 +394,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_wrong_password_is_error() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let mut wrong = password_flow();
         wrong["errcode"] = json!("M_FORBIDDEN");
         wrong["error"] = json!("Invalid password");
@@ -397,8 +410,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_deactivation_asks_before_it_runs() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         answers(&server, DEACTIVATE, 401, password_flow()).await;
 
         assert_eq!(
@@ -411,8 +423,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_two_stage_flow_unsupported() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         answers(
             &server,
             DELETE,

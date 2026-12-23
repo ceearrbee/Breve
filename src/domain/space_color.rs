@@ -1,23 +1,19 @@
-//! Stable colors for spaces and users. A space gets a chip in the buddy list and a dot in the
-//! conversation header. Its hues differ from the sender palette (`style/log.css`).
+//! The hues of a space differ from the sender palette (`style/log.css`).
 
 pub(crate) const SPACE_COLORS: usize = 8;
 
-/// CSS classes per space color bucket. The rules are `.space-c*` in `style/log.css`.
+/// The rules are `.space-c*` in `style/log.css`, `style/roster.css` and `skins/aero.css`.
 pub(crate) const SPACE_COLOR_CLASSES: [&str; SPACE_COLORS] = [
     "space-c0", "space-c1", "space-c2", "space-c3", "space-c4", "space-c5", "space-c6", "space-c7",
 ];
 
-/// Number of user color buckets. Users get the warmer, more saturated set.
 pub(crate) const SENDER_COLORS: usize = 8;
 
-/// Name color of each bucket on a light surface. The `@sender_c*` CSS tokens, the composer
-/// swatches and the HTML export all read it.
+/// The `@sender_c*` CSS tokens, the composer swatches and the HTML export all read it.
 pub(crate) const SENDER_LIGHT: [&str; SENDER_COLORS] = [
     "#c0392b", "#c0660a", "#92840a", "#1e8449", "#178a8a", "#2a6fb0", "#7d5ba6", "#b03060",
 ];
 
-/// The same hues, lighter and more saturated, for a dark surface.
 pub(crate) const SENDER_DARK: [&str; SENDER_COLORS] = [
     "#ef7a70", "#e29142", "#c9ba3e", "#54c085", "#48c4c4", "#74acea", "#b89ada", "#e4789e",
 ];
@@ -33,7 +29,7 @@ pub(crate) fn sender_tokens_css(colors: &[&str; SENDER_COLORS]) -> String {
         })
 }
 
-/// A swatch shows the sent color. It uses the light hue on every color scheme.
+/// The sent color is the light hue on every color scheme.
 pub(crate) fn swatch_css() -> String {
     use std::fmt::Write as _;
     SENDER_LIGHT
@@ -48,7 +44,7 @@ pub(crate) fn swatch_css() -> String {
         })
 }
 
-/// CSS classes for a user's name color. The rules are `.sender-c*` in `style/log.css`.
+/// The rules are `.sender-c*` in `style/log.css`.
 pub(crate) const SENDER_COLOR_CLASSES: [&str; SENDER_COLORS] = [
     "sender-c0",
     "sender-c1",
@@ -60,7 +56,7 @@ pub(crate) const SENDER_COLOR_CLASSES: [&str; SENDER_COLORS] = [
     "sender-c7",
 ];
 
-/// Matching avatar rings. The rules are `.sender-ring-*` in `style/log.css`.
+/// The rules are `.sender-ring-*` in `style/log.css`.
 pub(crate) const SENDER_RING_CLASSES: [&str; SENDER_COLORS] = [
     "sender-ring-0",
     "sender-ring-1",
@@ -72,7 +68,6 @@ pub(crate) const SENDER_RING_CLASSES: [&str; SENDER_COLORS] = [
     "sender-ring-7",
 ];
 
-/// The timeline, buddy list and export all read this and agree on a user's color.
 pub(crate) fn sender_color_index(user_id: &str) -> usize {
     color_bucket(user_id, SENDER_COLORS)
 }

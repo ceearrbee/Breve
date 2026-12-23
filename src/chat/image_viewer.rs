@@ -1,12 +1,9 @@
-//! Full-size image viewer with zoom, pan and open in another app. The image has an explicit size
-//! in a `ScrolledWindow` and zooming changes it, and the arithmetic lives in free functions.
-
+use gettextrs::gettext;
 use std::cell::Cell;
 use std::rc::Rc;
 
 use super::*;
 
-// Zoom bounds. `1.0` is one image pixel per logical pixel.
 const MIN_ZOOM: f64 = 0.1;
 const MAX_ZOOM: f64 = 8.0;
 const ZOOM_FACTOR: f64 = 1.25;
@@ -29,7 +26,6 @@ fn stepped(scale: f64, direction: f64) -> f64 {
     }
 }
 
-// Capped at `1.0` so a small image keeps its size, and `1.0` if a measurement is missing.
 fn fit_scale(natural: (f64, f64), viewport: (f64, f64)) -> f64 {
     if natural.0 <= 0.0 || natural.1 <= 0.0 || viewport.0 <= 0.0 || viewport.1 <= 0.0 {
         return 1.0;
@@ -46,8 +42,6 @@ fn scaled_size(natural: (f64, f64), scale: f64) -> (i32, i32) {
     (width as i32, height as i32)
 }
 
-// Keeps the image point under `pointer` (a position inside the viewport) in place
-// while the scale goes from `old` to `new`.
 fn anchor_value(value: f64, pointer: f64, old: f64, new: f64) -> f64 {
     if old <= 0.0 {
         return value;
@@ -58,7 +52,7 @@ fn anchor_value(value: f64, pointer: f64, old: f64, new: f64) -> f64 {
 #[expect(clippy::cast_possible_truncation)]
 fn zoom_label(fit: bool, scale: f64) -> String {
     if fit {
-        gettextrs::gettext("Fit")
+        gettext("Fit")
     } else {
         format!("{}%", (scale * 100.0).round() as i64)
     }
@@ -118,8 +112,7 @@ impl Zoom {
         self.action_out.set_enabled(scale > MIN_ZOOM);
     }
 
-    // Keeps the point under `anchor` in place. Adjustments get their new range only after layout,
-    // so the offsets wait for idle.
+    // Adjustments get their new range only after layout, so the offsets wait for idle.
     fn zoom_to(&self, scale: f64, anchor: Option<(f64, f64)>) {
         let old = self.effective();
         let new = clamp_zoom(scale);
@@ -163,8 +156,6 @@ impl Zoom {
     }
 }
 
-/// Starts fitted and zooms with the wheel, a pinch, buttons, keys or a double-click. `actions`
-/// adds what needs the original media. Returns the window for the caller to follow the paintable.
 pub(crate) fn present_image_viewer(
     parent: &impl IsA<gtk::Widget>,
     paintable: &gdk::Paintable,
@@ -181,7 +172,6 @@ pub(super) struct Viewer {
     pub(super) zoom: Rc<Zoom>,
     pub(super) header: gtk::HeaderBar,
     pub(super) scrolled: gtk::ScrolledWindow,
-    /// Viewer actions toast here, as the viewer has focus and the window under it is out of sight.
     pub(super) toasts: adw::ToastOverlay,
 }
 
@@ -193,7 +183,7 @@ pub(super) fn build_viewer(
 ) -> Viewer {
     let window = gtk::Window::builder()
         .title(if title.is_empty() {
-            gettextrs::gettext("Image")
+            gettext("Image")
         } else {
             crate::support::chars::visible(title)
         })
@@ -202,8 +192,8 @@ pub(super) fn build_viewer(
         .build();
     crate::support::widgets::close_on_ctrl_w(&window);
     let root = parent.root().and_downcast::<gtk::Window>();
-    // No transient parent: a window manager treats a child window as a dialog, which it won't tile
-    // or maximize. The viewer closes on the parent's unrealize, as a hidden window stays realized.
+    // No transient parent: a window manager won't tile or maximize a dialog. Closes on the parent's
+    // unrealize, as a hidden window stays realized.
     if let Some(root) = &root {
         let viewer = window.downgrade();
         let handler = root.connect_unrealize(move |_| {
@@ -220,13 +210,14 @@ pub(super) fn build_viewer(
     }
     // Joining the application runs the `window_added` hook, which fits the window to the screen.
     crate::support::platform::join_application(&window, root.as_ref());
-    // The row shares the paintable, so closing the viewer restores the previous playing state.
+    // The docked window outlives a sign-out, and the picture must not.
+    crate::support::one_window::remember(&format!("viewer:{:p}", window.as_ptr()), &window);
     let animation = paintable.downcast_ref::<crate::models::AnimatedPaintable>();
     if let Some(animation) = animation {
         let restore_to = animation.is_playing();
         animation.set_playing(true);
-        // `unrealize` fires once for `close()` and for a destroy. `destroy` waits for the
-        // last reference to the window.
+        // `unrealize` fires once for `close()` and for a destroy. `destroy` waits for the last
+        // reference.
         window.connect_unrealize(weak!(animation, move |_| animation.set_playing(restore_to)));
     }
     let picture = gtk::Picture::for_paintable(paintable);
@@ -249,8 +240,8 @@ pub(super) fn build_viewer(
         action_in: gio::SimpleAction::new("zoom-in", None),
         action_out: gio::SimpleAction::new("zoom-out", None),
     });
-    // Closures hold the zoom weakly and the window owns it. A strong reference from the zoom's own
-    // action or widget would form a cycle that keeps the image alive after the window closes.
+    // Closures hold the zoom weakly and the window owns it. A strong ref from its own action or
+    // widget would be a cycle.
     let owned = zoom.clone();
     window.connect_destroy(move |_| {
         let _ = Rc::strong_count(&owned);
@@ -296,14 +287,12 @@ fn install_actions(
     let actual = gio::SimpleAction::new("actual", None);
     actual.connect_activate(weak!(zoom, move |_, _| zoom.zoom_to(1.0, None)));
     group.add_action(&actual);
-    // Same start/stop as the row badge. A user can freeze a frame without closing the window.
     if let Some(animation) = paintable.downcast_ref::<crate::models::AnimatedPaintable>() {
         let toggle = gio::SimpleAction::new("animation", None);
         toggle.connect_activate(weak!(animation, move |_, _| animation
             .set_playing(!animation.is_playing())));
         group.add_action(&toggle);
     }
-    // Only a static image offers Copy, as an animation can't be copied as a single frame.
     if paintable.is::<gdk::Texture>() {
         let copy = gio::SimpleAction::new("copy", None);
         copy.connect_activate(glib::clone!(
@@ -386,19 +375,19 @@ fn build_header(
         (
             "document-open-symbolic",
             "viewer.open",
-            gettextrs::gettext("Open in another app"),
+            gettext("Open in another app"),
             available.open,
         ),
         (
             "document-save-symbolic",
             "viewer.save",
-            gettextrs::gettext("Save image"),
+            gettext("Save image"),
             available.save,
         ),
         (
             "edit-copy-symbolic",
             "viewer.copy",
-            gettextrs::gettext("Copy image"),
+            gettext("Copy image"),
             available.copy,
         ),
     ] {
@@ -417,7 +406,7 @@ fn pack_zoom_controls(
     header.pack_start(&button(
         "zoom-out-symbolic",
         "viewer.zoom-out",
-        gettextrs::gettext("Zoom out"),
+        gettext("Zoom out"),
     ));
     zoom.label.set_width_chars(5);
     zoom.label.add_css_class("dimmed");
@@ -425,12 +414,12 @@ fn pack_zoom_controls(
     header.pack_start(&button(
         "zoom-in-symbolic",
         "viewer.zoom-in",
-        gettextrs::gettext("Zoom in"),
+        gettext("Zoom in"),
     ));
     header.pack_start(&button(
         "zoom-fit-best-symbolic",
         "viewer.fit",
-        gettextrs::gettext("Fit to window"),
+        gettext("Fit to window"),
     ));
 }
 
@@ -443,7 +432,6 @@ fn install_controls(window: &gtk::Window, zoom: &Rc<Zoom>) {
     install_menu(window, zoom);
 }
 
-// Ctrl+W comes from `crate::support::widgets::close_on_ctrl_w`.
 fn install_keys(window: &gtk::Window, zoom: &Rc<Zoom>) {
     let keys = gtk::EventControllerKey::new();
     keys.connect_key_pressed(glib::clone!(
@@ -480,7 +468,6 @@ fn on_screen_texture(picture: &gtk::Picture) -> Option<gdk::Texture> {
     picture.paintable().and_downcast::<gdk::Texture>()
 }
 
-// Caps Lock gives the capital letter.
 fn clipboard_action(keyval: gdk::Key, ctrl: bool) -> Option<&'static str> {
     match keyval.to_lower() {
         gdk::Key::c if ctrl => Some("viewer.copy"),
@@ -507,8 +494,6 @@ fn install_scroll(zoom: &Rc<Zoom>) {
         #[upgrade_or]
         glib::Propagation::Proceed,
         move |controller, _dx, dy| {
-            // The text-zoom accumulator turns a touchpad flick into steps. Only the sign of a
-            // step matters here.
             crate::appearance::accumulate_zoom_scroll(&accum, dy, controller.unit(), |delta| {
                 zoom.step(delta, Some(pointer.get()));
             });
@@ -580,43 +565,23 @@ fn viewer_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     let zooming = gio::Menu::new();
     for (label, action, accel) in [
+        (gettext("_Zoom In"), "viewer.zoom-in", Some("<Control>plus")),
         (
-            gettextrs::gettext("_Zoom In"),
-            "viewer.zoom-in",
-            Some("<Control>plus"),
-        ),
-        (
-            gettextrs::gettext("Z_oom Out"),
+            gettext("Z_oom Out"),
             "viewer.zoom-out",
             Some("<Control>minus"),
         ),
-        (
-            gettextrs::gettext("_Actual Size"),
-            "viewer.actual",
-            Some("<Control>0"),
-        ),
-        (gettextrs::gettext("_Fit to Window"), "viewer.fit", None),
+        (gettext("_Actual Size"), "viewer.actual", Some("<Control>0")),
+        (gettext("_Fit to Window"), "viewer.fit", None),
     ] {
         zooming.append_item(&item(label, action, accel));
     }
     menu.append_section(None, &zooming);
     let file = gio::Menu::new();
     for (label, action, accel) in [
-        (
-            gettextrs::gettext("_Copy Image"),
-            "viewer.copy",
-            Some("<Control>c"),
-        ),
-        (
-            gettextrs::gettext("Save A_s…"),
-            "viewer.save",
-            Some("<Control>s"),
-        ),
-        (
-            gettextrs::gettext("O_pen in Another App"),
-            "viewer.open",
-            None,
-        ),
+        (gettext("_Copy Image"), "viewer.copy", Some("<Control>c")),
+        (gettext("Save A_s…"), "viewer.save", Some("<Control>s")),
+        (gettext("O_pen in Another App"), "viewer.open", None),
     ] {
         file.append_item(&item(label, action, accel));
     }
@@ -703,6 +668,24 @@ mod tests {
         let copied = copied(&viewer.window);
         assert_eq!(copied, Some(second));
         viewer.window.destroy();
+        parent.destroy();
+    }
+
+    #[test]
+    fn viewer_closes_with_session() {
+        skip_without_gtk!();
+        let parent = gtk::Window::new();
+        let show = |byte| {
+            present_image_viewer(
+                &parent,
+                pixel(byte).upcast_ref(),
+                "a.png",
+                ViewerActions::default(),
+            )
+        };
+        let viewers = [show(1), show(2)];
+        crate::support::one_window::close_of_session();
+        assert!(viewers.iter().all(|viewer| !viewer.is_visible()));
         parent.destroy();
     }
 

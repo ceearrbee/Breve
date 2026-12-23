@@ -1,19 +1,22 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 use matrix_sdk::ruma::OwnedServerName;
 
 use super::RoomDirectoryDialog;
+use crate::domain::directory::filter::Filters;
 use crate::domain::directory::sort::Sort;
 use crate::domain::directory::tags::row_tags;
 use crate::domain::directory::Kind;
 use crate::models::directory_room::{DirectoryRoom, Item};
 use crate::support::widgets::{keep_parts, kept_parts, list_item};
 
-// Avatar edge of a row, in pixels.
 const ROW_AVATAR: i32 = 32;
 const BINDING: &str = "breve-directory-row-binding";
 const GROUP: &str = "directory";
+
+type Toggle = fn(&mut Filters, bool);
 
 impl RoomDirectoryDialog {
     pub(super) fn setup_controls(&self) {
@@ -62,8 +65,6 @@ impl RoomDirectoryDialog {
         );
     }
 
-    // Offers the menu again after a listing switch changed. A selected listing that is now off
-    // reverts to the user's homeserver.
     fn listings_changed(&self) {
         let chosen = self
             .imp()
@@ -82,7 +83,6 @@ impl RoomDirectoryDialog {
         }
     }
 
-    // Enter in the field runs the typed alias or ID action, else goes to the first room.
     fn field_activated(&self) {
         let text = self.imp().field.text().to_string();
         let what = super::list::enter(&text, &self.imp().state.borrow());
@@ -119,14 +119,12 @@ impl RoomDirectoryDialog {
 
     fn install_menus(&self) {
         let group = gio::SimpleActionGroup::new();
-        for (name, apply) in [
-            (
-                "readable",
-                set_readable as fn(&mut crate::domain::directory::filter::Filters, bool),
-            ),
-            ("guests", set_guests),
-            ("hide-replaced", set_hide_replaced),
-        ] {
+        let toggles: [(&str, Toggle); 3] = [
+            ("readable", |filters, on| filters.readable = on),
+            ("guests", |filters, on| filters.guests = on),
+            ("hide-replaced", |filters, on| filters.hide_replaced = on),
+        ];
+        for (name, apply) in toggles {
             let action = gio::SimpleAction::new_stateful(name, None, &false.to_variant());
             action.connect_change_state(weak!(self as dialog, move |action, value| {
                 let on = value.and_then(glib::Variant::get::<bool>).unwrap_or(false);
@@ -176,18 +174,23 @@ impl RoomDirectoryDialog {
 
         let filters = gio::Menu::new();
         filters.append(
-            Some(&gettextrs::gettext("Readable Before Joining")),
+            Some(&gettext("Readable Before Joining")),
             Some("directory.readable"),
         );
+        filters.append(Some(&gettext("Guests Can Join")), Some("directory.guests"));
         filters.append(
-            Some(&gettextrs::gettext("Guests Can Join")),
-            Some("directory.guests"),
-        );
-        filters.append(
-            Some(&gettextrs::gettext("Hide Replaced Rooms")),
+            Some(&gettext("Hide Replaced Rooms")),
             Some("directory.hide-replaced"),
         );
         self.imp().filters_button.set_menu_model(Some(&filters));
+        // A filter that is on keeps its menu, or nothing would show why the list is short.
+        let dialog = self.downgrade();
+        crate::support::advanced::track(&*self.imp().filters_button, move || {
+            crate::support::advanced::shown()
+                || dialog
+                    .upgrade()
+                    .is_some_and(|dialog| dialog.imp().state.borrow().filters.any())
+        });
         let sorts = gio::Menu::new();
         for choice in Sort::ALL {
             let item = gio::MenuItem::new(Some(&choice.label()), None);
@@ -200,7 +203,6 @@ impl RoomDirectoryDialog {
         self.imp().sort_button.set_menu_model(Some(&sorts));
     }
 
-    /// The user's homeserver leads.
     pub(super) fn fill_servers(&self, selected: usize) {
         let Some(client) = self.client() else {
             return;
@@ -214,7 +216,7 @@ impl RoomDirectoryDialog {
             .iter()
             .filter_map(|room| room.room_id().server_name().map(ToString::to_string))
             .collect();
-        let off = crate::settings::directory_listings_off();
+        let off = crate::settings::DIRECTORY_LISTINGS_OFF.get();
         let fixed = crate::domain::directory_servers::offered(
             crate::domain::directory_servers::choices(
                 &own,
@@ -230,7 +232,7 @@ impl RoomDirectoryDialog {
                 &own,
                 &crate::domain::directory_servers::featured_on(&off),
                 &room_servers,
-                &crate::settings::directory_servers(),
+                &crate::settings::DIRECTORY_SERVERS.get(),
             ),
             &off,
         );
@@ -238,7 +240,7 @@ impl RoomDirectoryDialog {
         let choices = gio::Menu::new();
         for (at, name) in servers.iter().enumerate() {
             let label = if at == 0 {
-                gettextrs::gettext("{server} (Your Server)").replace("{server}", name)
+                gettext("{server} (Your Server)").replace("{server}", name)
             } else {
                 name.clone()
             };
@@ -248,21 +250,21 @@ impl RoomDirectoryDialog {
         }
         menu.append_section(None, &choices);
         if let Some(networks) = self.network_section() {
-            let title = gettextrs::gettext("{server} Networks")
+            let title = gettext("{server} Networks")
                 .replace("{server}", servers.first().map_or("", String::as_str));
             menu.append_section(Some(&title), &networks);
         }
         let add = gio::Menu::new();
         add.append(
-            Some(&gettextrs::gettext("Add a Server…")),
+            Some(&gettext("Add a Server…")),
             Some("directory.add-server"),
         );
         add.append(
-            Some(&gettextrs::gettext("Remove Server")),
+            Some(&gettext("Remove Server")),
             Some("directory.forget-server"),
         );
         add.append(
-            Some(&gettextrs::gettext("Manage Your Rooms…")),
+            Some(&gettext("Manage Your Rooms…")),
             Some("app.manage-rooms"),
         );
         menu.append_section(None, &add);
@@ -283,12 +285,11 @@ impl RoomDirectoryDialog {
         self.server_shown(name);
     }
 
-    // Only a server that the user added, and that no other source offers, can be forgotten. The
-    // button also names the server for a screen reader.
+    // Only a server that the user added, and that no other source offers, can be forgotten.
     fn server_shown(&self, name: &str) {
         let added = crate::domain::directory_servers::forgettable(
             name,
-            &crate::settings::directory_servers(),
+            &crate::settings::DIRECTORY_SERVERS.get(),
             &self.imp().state.borrow().fixed_servers,
         );
         if let Some(forget) = self
@@ -299,19 +300,17 @@ impl RoomDirectoryDialog {
         {
             forget.set_enabled(added);
         }
-        // The button shows a network name while a network is selected.
         let shown = self
             .imp()
             .server_button
             .label()
             .map_or_else(|| name.to_owned(), |label| label.to_string());
-        let label = gettextrs::gettext("Public rooms on {server}").replace("{server}", &shown);
+        let label = gettext("Public rooms on {server}").replace("{server}", &shown);
         self.imp()
             .server_button
             .update_property(&[gtk::accessible::Property::Label(&label)]);
     }
 
-    // Removes the selected server from the recent list and goes back to the user's homeserver.
     fn forget_server(&self) {
         let Some(chosen) = self
             .server_action()
@@ -320,8 +319,8 @@ impl RoomDirectoryDialog {
         else {
             return;
         };
-        crate::settings::set_directory_servers(&crate::domain::directory_servers::forget(
-            &crate::settings::directory_servers(),
+        crate::settings::DIRECTORY_SERVERS.set(&crate::domain::directory_servers::forget(
+            &crate::settings::DIRECTORY_SERVERS.get(),
             &chosen,
         ));
         self.fill_servers(0);
@@ -335,7 +334,6 @@ impl RoomDirectoryDialog {
         crate::support::actions::simple_action(self.imp().menu_actions.get()?, "server")
     }
 
-    // The first server is the user's homeserver.
     fn server_chosen(&self, name: &str) {
         let own = self.imp().state.borrow().servers.first().cloned();
         let server = (own.as_deref() != Some(name))
@@ -354,25 +352,20 @@ impl RoomDirectoryDialog {
 
     fn ask_for_server(&self) {
         let entry = adw::EntryRow::builder()
-            .title(gettextrs::gettext("Server name"))
+            .title(gettext("Server name"))
             .input_hints(crate::support::widgets::IDENTIFIER)
             .activates_default(true)
             .build();
         let dialog = adw::AlertDialog::builder()
-            .heading(gettextrs::gettext("Add a Server"))
-            .body(gettextrs::gettext(
-                "Enter a server domain to list its public rooms.",
-            ))
+            .heading(gettext("Add a Server"))
+            .body(gettext("Enter a server domain to list its public rooms."))
             .extra_child(&crate::support::password_dialog::field_list(&[
                 entry.upcast_ref()
             ]))
             .default_response("add")
             .close_response("cancel")
             .build();
-        dialog.add_responses(&[
-            ("cancel", &gettextrs::gettext("Cancel")),
-            ("add", &gettextrs::gettext("Add")),
-        ]);
+        dialog.add_responses(&[("cancel", &gettext("Cancel")), ("add", &gettext("Add"))]);
         dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
         dialog.set_response_enabled("add", false);
         entry.connect_changed(weak!(dialog, move |entry| dialog
@@ -401,10 +394,10 @@ impl RoomDirectoryDialog {
             return;
         };
         let recent = crate::domain::directory_servers::remember(
-            &crate::settings::directory_servers(),
+            &crate::settings::DIRECTORY_SERVERS.get(),
             server.as_str(),
         );
-        crate::settings::set_directory_servers(&recent);
+        crate::settings::DIRECTORY_SERVERS.set(&recent);
         self.fill_servers(0);
         let at = self
             .imp()
@@ -440,34 +433,22 @@ impl RoomDirectoryDialog {
         imp.sort_dot.set_visible(sort);
         let name = |base: String, on: bool| {
             if on {
-                gettextrs::gettext("{menu}, a choice is active").replace("{menu}", &base)
+                gettext("{menu}, a choice is active").replace("{menu}", &base)
             } else {
                 base
             }
         };
         imp.filters_button
             .update_property(&[gtk::accessible::Property::Label(&name(
-                gettextrs::gettext("Filters"),
+                gettext("Filters"),
                 filters,
             ))]);
         imp.sort_button
             .update_property(&[gtk::accessible::Property::Label(&name(
-                gettextrs::gettext("Sort"),
+                gettext("Sort"),
                 sort,
             ))]);
     }
-}
-
-fn set_readable(filters: &mut crate::domain::directory::filter::Filters, on: bool) {
-    filters.readable = on;
-}
-
-fn set_guests(filters: &mut crate::domain::directory::filter::Filters, on: bool) {
-    filters.guests = on;
-}
-
-fn set_hide_replaced(filters: &mut crate::domain::directory::filter::Filters, on: bool) {
-    filters.hide_replaced = on;
 }
 
 pub(crate) fn row_label(row: &DirectoryRoom) -> String {
@@ -492,7 +473,6 @@ pub(crate) fn row_label(row: &DirectoryRoom) -> String {
     parts.join(", ")
 }
 
-/// A section heading, or a room row with avatar, name, tags, and a dim line of count and topic.
 pub(super) fn row_factory(dialog: &RoomDirectoryDialog) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
@@ -526,7 +506,6 @@ pub(super) fn row_factory(dialog: &RoomDirectoryDialog) -> gtk::SignalListItemFa
                     .bind_property("avatar", &parts.avatar, "custom-image")
                     .sync_create()
                     .build();
-                // A new ban tag, a join or a summary changes the row in place.
                 let handler = row.connect_version_notify(glib::clone!(
                     #[weak]
                     item,
@@ -660,7 +639,6 @@ impl RowParts {
             row.is_lookup_result() && room.members == 0,
             topic.is_empty(),
         ) {
-            // A room that no summary described shows its ID.
             (true, _) => room.room_id.to_string(),
             (false, true) => count,
             (false, false) => format!("{count} · {topic}"),

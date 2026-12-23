@@ -1,12 +1,9 @@
-//! Each room has one window, and opening its settings again raises the window already open.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
 use super::RoomSettingsWindow;
 
-/// `open` pairs each open window with its room ID. Returns the first match, and an empty
-/// `room_id` matches nothing.
+/// An empty `room_id` matches nothing.
 pub(super) fn window_for<T: Clone>(open: &[(String, T)], room_id: &str) -> Option<T> {
     if room_id.is_empty() {
         return None;
@@ -14,6 +11,14 @@ pub(super) fn window_for<T: Clone>(open: &[(String, T)], room_id: &str) -> Optio
     open.iter()
         .find(|(id, _)| id == room_id)
         .map(|(_, window)| window.clone())
+}
+
+pub(crate) fn close_all() {
+    let open: Vec<RoomSettingsWindow> =
+        crate::support::list_model::items(&gtk::Window::toplevels()).collect();
+    for window in open {
+        crate::support::one_window::close_with_dialogs(&window);
+    }
 }
 
 pub(super) fn open_window(

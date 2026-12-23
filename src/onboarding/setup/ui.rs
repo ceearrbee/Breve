@@ -1,5 +1,3 @@
-//! Shared layout helpers for Welcome Setup pages.
-
 use adw::prelude::*;
 
 pub(super) fn column(spacing: i32) -> gtk::Box {
@@ -33,13 +31,17 @@ pub(super) fn clamp(child: &impl IsA<gtk::Widget>, width: i32) -> gtk::Widget {
         .upcast()
 }
 
-pub(super) fn action_row(title: &str, subtitle: &str, action: &str) -> adw::ActionRow {
+pub(super) fn task_row(
+    title: &str,
+    subtitle: &str,
+    run: impl Fn(&adw::ActionRow) + 'static,
+) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(title)
         .subtitle(subtitle)
         .activatable(true)
-        .action_name(action)
         .build();
+    row.connect_activated(run);
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     row
 }

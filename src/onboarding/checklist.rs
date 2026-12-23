@@ -5,21 +5,21 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Item {
+    Conversation,
     Message,
+    SetAvatar,
     Recovery,
     Verify,
-    Conversation,
     Layout,
-    SetAvatar,
 }
 
 pub(crate) const ALL_ITEMS: [Item; 6] = [
+    Item::Conversation,
     Item::Message,
+    Item::SetAvatar,
     Item::Recovery,
     Item::Verify,
-    Item::Conversation,
     Item::Layout,
-    Item::SetAvatar,
 ];
 
 impl Item {
@@ -36,7 +36,7 @@ impl Item {
         }
     }
 
-    /// The action that performs this step, or `None` if the step has no single starting point.
+    /// `None` if the step has no single starting point.
     pub(crate) const fn action(self) -> Option<&'static str> {
         match self {
             Self::Message => None,
@@ -53,6 +53,7 @@ pub(crate) struct Facts {
     pub(crate) layout_chosen: bool,
     /// Whether the account has an avatar. `None` before the profile loads or if loading failed.
     pub(crate) account_has_avatar: Option<bool>,
+    pub(crate) conversations_blocked: bool,
 }
 
 impl Default for Facts {
@@ -60,17 +61,27 @@ impl Default for Facts {
         Self {
             layout_chosen: false,
             account_has_avatar: Some(false),
+            conversations_blocked: false,
         }
     }
 }
 
-/// The card's steps for `facts`, in order, without steps of unknown state or that don't apply.
-pub(crate) fn steps(facts: Facts) -> Vec<Item> {
+pub(crate) fn steps(done: &BTreeSet<String>, facts: Facts) -> Vec<Item> {
     ALL_ITEMS
         .iter()
         .copied()
-        .filter(|item| !(*item == Item::SetAvatar && facts.account_has_avatar.is_none()))
+        .filter(|item| match item {
+            Item::SetAvatar => facts.account_has_avatar.is_some(),
+            Item::Conversation => !facts.conversations_blocked,
+            Item::Verify => !done.contains(item.as_key()),
+            _ => true,
+        })
         .collect()
+}
+
+pub(crate) fn without_verify(mut done: BTreeSet<String>) -> BTreeSet<String> {
+    done.remove(Item::Verify.as_key());
+    done
 }
 
 pub(crate) fn is_done(item: Item, done: &BTreeSet<String>, facts: Facts) -> bool {
@@ -80,7 +91,7 @@ pub(crate) fn is_done(item: Item, done: &BTreeSet<String>, facts: Facts) -> bool
 }
 
 pub(crate) fn items_left(done: &BTreeSet<String>, facts: Facts) -> Vec<Item> {
-    steps(facts)
+    steps(done, facts)
         .into_iter()
         .filter(|item| !is_done(*item, done, facts))
         .collect()
@@ -119,12 +130,40 @@ mod tests {
         assert_eq!(
             items_left(&done, Facts::default()),
             vec![
-                Item::Recovery,
                 Item::Conversation,
-                Item::Layout,
-                Item::SetAvatar
+                Item::SetAvatar,
+                Item::Recovery,
+                Item::Layout
             ]
         );
+    }
+
+    #[test]
+    fn conversation_comes_first() {
+        assert_eq!(
+            steps(&BTreeSet::new(), Facts::default()),
+            [
+                Item::Conversation,
+                Item::Message,
+                Item::SetAvatar,
+                Item::Recovery,
+                Item::Verify,
+                Item::Layout,
+            ]
+        );
+    }
+
+    #[test]
+    fn sign_out_forgets_only_verify() {
+        let kept = without_verify(set(&["step-verify", "step-message", "step-from-later"]));
+        assert_eq!(kept, set(&["step-message", "step-from-later"]));
+    }
+
+    #[test]
+    fn verified_device_hides_verify() {
+        let shown = steps(&set(&["step-verify", "step-message"]), Facts::default());
+        assert!(!shown.contains(&Item::Verify));
+        assert!(shown.contains(&Item::Message), "other steps stay ticked");
     }
 
     #[test]
@@ -133,9 +172,22 @@ mod tests {
             account_has_avatar: None,
             ..Facts::default()
         };
-        assert!(!steps(unknown).contains(&Item::SetAvatar));
+        assert!(!steps(&BTreeSet::new(), unknown).contains(&Item::SetAvatar));
         assert!(!items_left(&BTreeSet::new(), unknown).contains(&Item::SetAvatar));
-        assert_eq!(steps(Facts::default()), ALL_ITEMS.to_vec());
+        assert_eq!(
+            steps(&BTreeSet::new(), Facts::default()),
+            ALL_ITEMS.to_vec()
+        );
+    }
+
+    #[test]
+    fn blocked_conversation_step_hidden() {
+        let blocked = Facts {
+            conversations_blocked: true,
+            ..Facts::default()
+        };
+        assert!(!steps(&BTreeSet::new(), blocked).contains(&Item::Conversation));
+        assert_eq!(steps(&BTreeSet::new(), blocked).len(), ALL_ITEMS.len() - 1);
     }
 
     #[test]

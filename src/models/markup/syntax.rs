@@ -1,15 +1,12 @@
-//! Pure part of code block syntax coloring, with no GTK.
-//! [`super::highlight`] finds the styled ranges that [`colored_markup`] turns into Pango markup.
-
 use super::plain::push_escaped;
 
 /// Largest block that gets colors. The highlighter runs on the GTK thread.
 pub(super) const MAX_BYTES: usize = 16 * 1024;
 pub(super) const MAX_LINES: usize = 500;
-/// Regex rules run per line. One long line is slow.
+/// The highlighter's regex rules run per line, so one long line is slow.
 pub(super) const MAX_LINE_BYTES: usize = 4 * 1024;
 
-/// A text buffer treats NUL as the end. Code containing one stays plain.
+/// A text buffer treats NUL as the end, so code containing one stays plain.
 pub(super) fn within_cap(code: &str) -> bool {
     code.len() <= MAX_BYTES
         && !code.contains('\0')
@@ -17,7 +14,6 @@ pub(super) fn within_cap(code: &str) -> bool {
         && code.lines().all(|line| line.len() <= MAX_LINE_BYTES)
 }
 
-// Fence names mapped to `GtkSourceView` language ids.
 const ALIASES: [(&str, &str); 24] = [
     ("py", "python3"),
     ("python", "python3"),
@@ -45,8 +41,6 @@ const ALIASES: [(&str, &str); 24] = [
     ("tex", "latex"),
 ];
 
-/// Reads the `language-xxx` entry of the Matrix spec from a `<code>` class. `None` when no entry
-/// names a plain identifier.
 pub(super) fn language_of_class(class: &str) -> Option<String> {
     let name = class
         .split_whitespace()
@@ -67,7 +61,6 @@ pub(super) fn language_of_class(class: &str) -> Option<String> {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Style {
-    /// `#rrggbb`.
     pub(super) color: Option<String>,
     pub(super) bold: bool,
     pub(super) italic: bool,
@@ -80,7 +73,6 @@ pub(super) struct Span {
     pub(super) style: Style,
 }
 
-/// Skips a span that overlaps the previous one, runs past the end or splits a character.
 pub(super) fn colored_markup(
     code: &str,
     spans: &[Span],

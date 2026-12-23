@@ -1,5 +1,6 @@
-//! Count on the Requests button: invites to you and knocks on rooms where you can answer
-//! them. A request you sent waits for someone else and is not counted.
+//! A request you sent waits for someone else and is not counted.
+
+use gettextrs::gettext;
 
 use crate::support::i18n::ngettext;
 
@@ -9,7 +10,7 @@ pub(crate) fn waiting(invites: u32, answerable_knocks: usize) -> u32 {
 
 pub(crate) fn label(waiting: u32) -> String {
     if waiting == 0 {
-        return gettextrs::gettext("Requests");
+        return gettext("Requests");
     }
     ngettext(
         "Requests: {n} request needs an answer",

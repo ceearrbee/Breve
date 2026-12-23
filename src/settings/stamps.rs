@@ -1,6 +1,3 @@
-//! Last-change time of each transferable key on this device, for the Sync Settings merge. Any write
-//! counts (user, reset, import). Times use this device's clock.
-
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -11,33 +8,26 @@ use super::broadcast::watched_key;
 use super::keys::SYNC_TIMES;
 use super::transfer::{held_of, parsed, text_of, Held, TRANSFERABLE};
 
-// Each stamped key with the value it held at the stamp and the time of the stamp, in
-// milliseconds since the epoch. A time of 0 is a value taken from an account that gave no time.
+// `(value at the stamp, time in ms since the epoch)` per key. Time 0 is a value from an account
+// that gave no time.
 type Stamps = BTreeMap<String, (String, u64)>;
 
-/// One key as Sync Settings sees it: the `GVariant` text of the value, and when it last changed
-/// if this device knows. A value with no time loses to any value with one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Entry {
     pub(crate) value: String,
     pub(crate) at: Option<u64>,
 }
 
-/// What this device offers to Sync Settings.
 #[derive(Debug)]
 pub(crate) struct Local {
-    /// Each key the device changed, or holds a user value for, with its time if known. A key
-    /// never touched is not here: it has nothing to offer.
     pub(crate) entries: BTreeMap<String, Entry>,
-    /// The text of every transferable key as it is now, the defaults included.
     pub(crate) current: BTreeMap<String, String>,
-    /// The keys with a user value here.
     pub(crate) set: std::collections::BTreeSet<String>,
 }
 
 thread_local! {
-    // The changes seen and not yet written to the store, each with its time. The write waits for
-    // the next idle, but a merge that runs before it still sees the change.
+    // Changes not yet written to the store, with their times. A merge before the idle write still
+    // sees them.
     static UNSEEN: RefCell<Vec<(&'static str, u64)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -61,14 +51,11 @@ fn save(settings: &Settings, stamps: &Stamps) {
     settings.write(SYNC_TIMES, &stamps.to_variant());
 }
 
-/// Whether `key` has a stamp: a change, a reset or the account's value reached it. A Reset to
-/// Defaults removes the stored value and keeps the stamp.
+/// A Reset to Defaults removes the stored value and keeps the stamp.
 pub(super) fn is_stamped(settings: &Settings, key: &str) -> bool {
     read(settings).contains_key(key)
 }
 
-// Stamps each of `values` (key and current text) at `now` if the text isn't the stamped one.
-// A key with no stamp is stamped only if `fresh`. Returns whether a stamp changed.
 fn settle<'a>(
     stamps: &mut Stamps,
     now: u64,
@@ -87,8 +74,6 @@ fn settle<'a>(
     changed
 }
 
-// The entries of the keys that are stamped or hold a user value. A stamp whose value isn't the
-// current one gives no time.
 fn entries_of(stamps: &Stamps, held: &BTreeMap<String, Held>) -> BTreeMap<String, Entry> {
     held.iter()
         .filter(|(key, held)| held.user_set || stamps.contains_key(*key))
@@ -106,7 +91,6 @@ fn entries_of(stamps: &Stamps, held: &BTreeMap<String, Held>) -> BTreeMap<String
         .collect()
 }
 
-/// Stamps each of `noted` (key and time of the change) whose value isn't the stamped one.
 pub(super) fn record(settings: &Settings, noted: &[(&str, u64)]) {
     let Some(inner) = &settings.inner else {
         return;
@@ -127,7 +111,6 @@ pub(super) fn record(settings: &Settings, noted: &[(&str, u64)]) {
     }
 }
 
-/// Stamps each of `keys` at `at` with its current text, even where that text is stamped already.
 pub(super) fn redate(settings: &Settings, keys: &[String], at: u64) {
     let Some(inner) = settings.inner.as_ref().filter(|_| !keys.is_empty()) else {
         return;
@@ -148,8 +131,6 @@ fn note(key: &'static str) {
     UNSEEN.with(|unseen| unseen.borrow_mut().push((key, now_ms())));
 }
 
-// Returns the closure that stamps a change of a transferable key. The noted changes are written
-// at the next idle, once per burst, and at quit. A change just before the quit keeps its time.
 fn stamper(settings: &Settings) -> impl Fn(&'static str) {
     let stored = Settings {
         inner: settings.inner.clone(),
@@ -188,8 +169,8 @@ pub(super) fn local_at(settings: &Settings, now: u64) -> Local {
     };
     flush(settings);
     let mut stamps = read(settings);
-    // A set key that changed with no signal, such as an edit of the file, changed just now. A
-    // default that changed with a release is no change of the user's.
+    // A set key that changed with no signal (an edit of the file) changed just now. A default
+    // changed by a release is no change of the user's.
     let values = held
         .iter()
         .filter(|(_, held)| held.user_set)
@@ -233,8 +214,7 @@ fn adopt_into(settings: &Settings, winners: &[(String, Entry)]) {
     }
 }
 
-/// Adopts the account's `winners` as stamps. Call it before writing the values. The write then
-/// isn't stamped as a change made here.
+/// Call before writing the values, so the write isn't stamped as a change made here.
 pub(crate) fn adopt(winners: &[(String, Entry)]) {
     super::SETTINGS.with(|settings| adopt_into(settings, winners));
 }

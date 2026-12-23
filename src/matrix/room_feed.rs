@@ -1,6 +1,3 @@
-//! The room list of one client, shared by every window's buddy list. One task reads the SDK
-//! stream. A window that opens later gets the whole list first and needs no second stream.
-
 use matrix_sdk::Room;
 use matrix_sdk_ui::eyeball_im::{Vector, VectorDiff};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
@@ -59,9 +56,8 @@ impl<T: Clone> Sink<T> {
         self.tx = Some(tx);
     }
 
-    /// Applies `diffs` to the copy and sends them on. A closed window doesn't stop the list.
     pub(super) fn push(&mut self, diffs: Vec<VectorDiff<T>>) {
-        // A window gets only the diffs the copy took. Its list stays the copy's.
+        // A window gets only the diffs the copy took, so its list stays the copy's.
         let mut kept = Vec::with_capacity(diffs.len());
         for diff in diffs {
             if !fits(&diff, self.mirror.len()) {

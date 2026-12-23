@@ -1,7 +1,5 @@
-//! Export Settings and Import Settings on Diagnostics, which move the settings to another
-//! computer in a file that `crate::settings::transfer` reads and writes.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
 impl super::imp::Preferences {
@@ -14,17 +12,19 @@ impl super::imp::Preferences {
             return;
         };
         let export = row(
-            &gettextrs::gettext("Export settings"),
-            &gettextrs::gettext("Save customized settings to a file"),
-            &gettextrs::gettext("Export…"),
+            &gettext("Export settings"),
+            &gettext("Save customized settings to a file"),
+            &gettext("Export…"),
         );
         let import = row(
-            &gettextrs::gettext("Import settings"),
-            &gettextrs::gettext("Import settings from a file"),
-            &gettextrs::gettext("Import…"),
+            &gettext("Import settings"),
+            &gettext("Import settings from a file"),
+            &gettext("Import…"),
         );
-        group.add(&export.0);
-        group.add(&import.0);
+        for row in [&export.0, &import.0] {
+            crate::support::advanced::bind(row);
+            group.add(row);
+        }
         export.1.connect_clicked(ask_export);
         import.1.connect_clicked(ask_import);
     }
@@ -52,25 +52,22 @@ const SETTINGS_FILE_BUDGET: u64 = 1024 * 1024;
 
 fn ask_export(button: &gtk::Button) {
     let Some(text) = crate::settings::transfer::export() else {
-        crate::support::widgets::toast_near(
-            button,
-            &gettextrs::gettext("Breve can't read its settings"),
-        );
+        crate::support::widgets::toast_near(button, &gettext("Breve can't read its settings"));
         return;
     };
     let near = button.downgrade();
     crate::support::files::ask_save(
         parent_of(button).as_ref(),
-        &gettextrs::gettext("Export Settings"),
+        &gettext("Export Settings"),
         "breve-settings.json",
         move |chosen| {
             glib::spawn_future_local(async move {
                 let written = chosen.write(text.into_bytes()).await.is_ok();
                 if let Some(near) = near.upgrade() {
                     let words = if written {
-                        gettextrs::gettext("Settings exported to the file")
+                        gettext("Settings exported to the file")
                     } else {
-                        gettextrs::gettext("Breve couldn't write the file")
+                        gettext("Breve couldn't write the file")
                     };
                     crate::support::widgets::toast_near(&near, &words);
                 }
@@ -92,21 +89,25 @@ fn import_words(read: Result<Vec<u8>, crate::support::files::Unreadable>) -> (us
                 )
                 .replace("{n}", &count.to_string()),
             ),
-            Err(_) => (0, gettextrs::gettext("This isn't a Breve settings file")),
+            Err(_) => (0, gettext("This isn't a Breve settings file")),
         },
         Err(Unreadable::TooLarge) => (
             0,
-            gettextrs::gettext("This file is too large to be a Breve settings file"),
+            gettext("This file is too large to be a Breve settings file"),
         ),
-        Err(Unreadable::Failed) => (0, gettextrs::gettext("Breve couldn't read the file")),
+        Err(Unreadable::Failed) => (0, gettext("Breve couldn't read the file")),
     }
 }
 
 fn ask_import(button: &gtk::Button) {
+    let again = button.clone();
+    if crate::support::parent_prompt::guard(button.upcast_ref(), move || ask_import(&again)) {
+        return;
+    }
     let near = button.downgrade();
     crate::support::files::ask_open(
         parent_of(button).as_ref(),
-        &gettextrs::gettext("Import Settings"),
+        &gettext("Import Settings"),
         &crate::support::files::Kinds::any(),
         false,
         move |chosen| {
@@ -129,8 +130,6 @@ fn ask_import(button: &gtk::Button) {
     );
 }
 
-/// Applies the imported appearance now and reopens Settings, as each row of the open window
-/// holds the value it read at its start.
 pub(super) fn apply_imported(near: &gtk::Button, words: &str) {
     crate::appearance::apply_all_live();
     if let Some(window) = parent_of(near) {

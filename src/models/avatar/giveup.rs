@@ -1,6 +1,3 @@
-//! Stops asking for a media file after [`GIVE_UP_AFTER`] refusals. The verdict persists in the
-//! cache directory until [`GIVE_UP_TTL`] or a user retry. Origin-server verdicts stay in memory.
-
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::path::PathBuf;
@@ -9,44 +6,34 @@ use std::time::{Duration, Instant, SystemTime};
 
 use matrix_sdk::ruma::{MxcUri, OwnedMxcUri};
 
-// Refusals of one file before the client stops asking. A busy host still gets retries.
 const GIVE_UP_AFTER: u8 = 4;
 
-// Verdicts expire so a repaired remote recovers by itself.
 const GIVE_UP_TTL: Duration = Duration::from_hours(24);
 
-// At most this many verdicts are kept, and the newest stay.
 const GIVE_UP_CAP: usize = 512;
 
 const GIVE_UP_FILE: &str = "media-giveup.json";
 
-// Distinct files of one origin server that fail with a server fault before the client stops
-// asking it for anything. A bridged room can hold 80 avatars from one host.
 const GIVE_UP_HOST_AFTER: usize = 3;
 
-// Short and memory-only. A server that is down usually recovers soon.
 const GIVE_UP_HOST_TTL: Duration = Duration::from_mins(10);
 
 // Per-host state under one lock. Two locks taken in two orders deadlocked.
 #[derive(Default)]
 struct Hosts {
-    // Distinct failed files per origin server this session. A missing file is not a server fault.
     tally: HashMap<String, HashSet<OwnedMxcUri>>,
     given_up: HashMap<String, Instant>,
 }
 
 static HOSTS: LazyLock<Mutex<Hosts>> = LazyLock::new(|| Mutex::new(Hosts::default()));
 
-// Key limit for the session tallies. Past it the tally restarts. An event can name
-// any number of broken files and servers, and a lost count only delays a verdict.
 const TALLY_LIMIT: usize = 4096;
 
-// Refusals of each URI this session. A success or a user retry resets it.
 static TALLY: LazyLock<Mutex<HashMap<OwnedMxcUri, u8>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 static GIVEN_UP: LazyLock<Mutex<HashMap<OwnedMxcUri, SystemTime>>> =
-    LazyLock::new(|| Mutex::new(load_from(GIVE_UP_FILE)));
+    LazyLock::new(|| Mutex::new(load()));
 
 fn give_up_reached(tally: u8) -> bool {
     tally >= GIVE_UP_AFTER
@@ -60,22 +47,18 @@ fn host_of(uri: &MxcUri) -> Option<String> {
     uri.parts().ok().map(|(server, _)| server.to_string())
 }
 
-/// True for a 5xx answer. A 404 or 403 means one file is missing or private, and a transport
-/// failure says nothing about the server.
+/// A 404, a 403 or a transport failure isn't a host fault.
 pub(super) fn host_fault(error: &matrix_sdk::Error) -> bool {
     error
         .as_client_api_error()
         .is_some_and(|api| api.status_code.is_server_error())
 }
 
-// The user's homeserver never gets a verdict. Every request goes through it, and an
-// unknown media ID says nothing about it.
+// The user's homeserver never gets a verdict, as every request goes through it.
 fn can_retire(host: &str, home: Option<&str>) -> bool {
     home.is_none_or(|home| !host.eq_ignore_ascii_case(home))
 }
 
-/// Counts a server-fault failure of `uri` against its host. At [`GIVE_UP_HOST_AFTER`] the host
-/// gets a verdict. `home` is the user's homeserver.
 pub(super) fn note_host_fault(uri: &MxcUri, home: Option<&str>) {
     let Some(host) = host_of(uri).filter(|host| can_retire(host, home)) else {
         return;
@@ -94,7 +77,6 @@ pub(super) fn note_host_fault(uri: &MxcUri, home: Option<&str>) {
     tracing::debug!("stopped asking origin server that keeps failing");
 }
 
-// Whether the client stopped asking `uri`'s origin server. Also drops an expired verdict.
 fn host_given_up(uri: &MxcUri) -> bool {
     let Some(host) = host_of(uri) else {
         return false;
@@ -124,8 +106,7 @@ fn note_host_ok(uri: &MxcUri) {
     hosts.given_up.remove(&host);
 }
 
-// A verdict dated in the future (the clock moved back) holds at most one TTL ahead. A clock
-// that was years wrong can't block an image for years.
+// A verdict dated in the future (the clock moved back) holds at most one TTL ahead.
 fn give_up_active(at: SystemTime, now: SystemTime) -> bool {
     match now.duration_since(at) {
         Ok(elapsed) => elapsed <= GIVE_UP_TTL,
@@ -133,7 +114,6 @@ fn give_up_active(at: SystemTime, now: SystemTime) -> bool {
     }
 }
 
-/// Counts a refusal of `uri`. Returns true if this call reached [`GIVE_UP_AFTER`].
 pub(super) fn note_refused(uri: &MxcUri) -> bool {
     let tally = {
         let mut tally = crate::support::locks::lock(&TALLY);
@@ -156,14 +136,12 @@ pub(super) fn note_refused(uri: &MxcUri) -> bool {
         }
         given_up.insert(uri.to_owned(), SystemTime::now());
         prune(&mut given_up);
-        // Queued under the lock, so the queue holds the newest text last.
-        persist(GIVE_UP_FILE, &encode_uris(&given_up, SystemTime::now()));
+        persist(&given_up);
     }
     tracing::debug!("stopped asking for media file that keeps failing");
     true
 }
 
-/// Whether the client stopped asking for `uri`. Also removes an expired verdict.
 pub(super) fn given_up(uri: &MxcUri) -> bool {
     if host_given_up(uri) {
         return true;
@@ -173,17 +151,15 @@ pub(super) fn given_up(uri: &MxcUri) -> bool {
         Some(&at) if give_up_active(at, SystemTime::now()) => return true,
         Some(_) => {
             given_up.remove(uri);
-            // Drop the count too, or it stays at `GIVE_UP_AFTER` and the next refusal writes a new
-            // verdict at once.
+            // Drop the count too, or the next refusal writes a new verdict at once.
             crate::support::locks::lock(&TALLY).remove(uri);
-            persist(GIVE_UP_FILE, &encode_uris(&given_up, SystemTime::now()));
+            persist(&given_up);
         }
         None => return false,
     }
     false
 }
 
-/// Clears each verdict and count of `uris`, for a user retry.
 pub(super) fn forget<'a>(uris: impl Iterator<Item = &'a MxcUri>) {
     let mut hosts = Vec::new();
     {
@@ -197,7 +173,7 @@ pub(super) fn forget<'a>(uris: impl Iterator<Item = &'a MxcUri>) {
         }
         drop(tally);
         if dropped {
-            persist(GIVE_UP_FILE, &encode_uris(&given_up, SystemTime::now()));
+            persist(&given_up);
         }
     }
     forget_hosts(&hosts);
@@ -220,7 +196,7 @@ pub(super) fn forget_all() {
     crate::support::locks::lock(&TALLY).clear();
     let mut given_up = crate::support::locks::lock(&GIVEN_UP);
     given_up.clear();
-    persist(GIVE_UP_FILE, &encode_uris(&given_up, SystemTime::now()));
+    persist(&given_up);
 }
 
 pub(super) fn note_loaded(uri: &MxcUri) {
@@ -238,36 +214,30 @@ fn prune<K: Eq + Hash, T: Ord + Copy>(given_up: &mut HashMap<K, T>) {
     given_up.extend(entries);
 }
 
-// `None` without a cache directory. The records then last one session.
-fn path(file: &str) -> Option<PathBuf> {
+fn path() -> Option<PathBuf> {
     // Tests must not read or write the real user cache.
     if cfg!(test) {
         return None;
     }
-    crate::support::paths::private_cache_dir("state").map(|dir| dir.join(file))
+    crate::support::paths::private_cache_dir("state").map(|dir| dir.join(GIVE_UP_FILE))
 }
 
-// JSON map of URI to Unix seconds. Expired entries are left out.
-fn encode<'a>(given_up: impl Iterator<Item = (&'a str, SystemTime)>, now: SystemTime) -> String {
+fn encode(given_up: &HashMap<OwnedMxcUri, SystemTime>, now: SystemTime) -> String {
     let live: HashMap<&str, u64> = given_up
-        .filter(|(_, at)| give_up_active(*at, now))
-        .filter_map(|(key, at)| Some((key, unix_secs(at)?)))
+        .iter()
+        .filter(|(_, at)| give_up_active(**at, now))
+        .filter_map(|(uri, at)| Some((uri.as_str(), unix_secs(*at)?)))
         .collect();
     serde_json::to_string(&live).unwrap_or_else(|_| "{}".to_owned())
 }
 
-fn encode_uris(given_up: &HashMap<OwnedMxcUri, SystemTime>, now: SystemTime) -> String {
-    encode(given_up.iter().map(|(uri, at)| (uri.as_str(), *at)), now)
-}
-
-// Drops expired entries, and a malformed file or an out-of-range time reads as no verdict.
-fn decode<K: From<String> + Eq + Hash>(json: &str, now: SystemTime) -> HashMap<K, SystemTime> {
+fn decode(json: &str, now: SystemTime) -> HashMap<OwnedMxcUri, SystemTime> {
     let stored: HashMap<String, u64> = serde_json::from_str(json).unwrap_or_default();
     stored
         .into_iter()
-        .filter_map(|(key, secs)| {
+        .filter_map(|(uri, secs)| {
             let at = SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(secs))?;
-            Some((K::from(key), at))
+            Some((OwnedMxcUri::from(uri), at))
         })
         .filter(|(_, at)| give_up_active(*at, now))
         .collect()
@@ -279,35 +249,22 @@ fn unix_secs(at: SystemTime) -> Option<u64> {
         .map(|since| since.as_secs())
 }
 
-fn load_from<K: From<String> + Eq + Hash>(file: &str) -> HashMap<K, SystemTime> {
-    let Some(path) = path(file) else {
-        return HashMap::new();
-    };
-    let Ok(json) = std::fs::read_to_string(path) else {
+fn load() -> HashMap<OwnedMxcUri, SystemTime> {
+    let Some(Ok(json)) = path().map(std::fs::read_to_string) else {
         return HashMap::new();
     };
     decode(&json, SystemTime::now())
 }
 
-static PENDING: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
-// Set while a flush is scheduled and hasn't taken `PENDING` yet.
-static FLUSH_QUEUED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-// Held across the writes of one flush. An older text never comes after a newer one.
+static PENDING: Mutex<Option<String>> = Mutex::new(None);
+// Held across one write, so an older text never lands after a newer one.
 static WRITING: Mutex<()> = Mutex::new(());
 
-fn queue(pending: &mut Vec<(&'static str, String)>, file: &'static str, json: &str) {
-    if let Some(slot) = pending.iter_mut().find(|(name, _)| *name == file) {
-        json.clone_into(&mut slot.1);
-    } else {
-        pending.push((file, json.to_owned()));
-    }
-}
-
-// Queues `json` for one blocking task that writes the newest text of each file. Callers queue
-// under the `GIVEN_UP` lock so the queue ends on the newest text. Write errors log at `debug`.
-fn persist(file: &'static str, json: &str) {
-    queue(&mut crate::support::locks::lock(&PENDING), file, json);
-    if !FLUSH_QUEUED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+// Callers hold the `GIVEN_UP` lock, so the newest text is queued last.
+fn persist(given_up: &HashMap<OwnedMxcUri, SystemTime>) {
+    let json = encode(given_up, SystemTime::now());
+    let waiting = crate::support::locks::lock(&PENDING).replace(json);
+    if waiting.is_none() {
         crate::support::runtime::spawn_detached(async {
             crate::support::runtime::spawn_blocking_tokio(flush)
                 .await
@@ -318,15 +275,12 @@ fn persist(file: &'static str, json: &str) {
 
 fn flush() {
     let _writing = crate::support::locks::lock(&WRITING);
-    FLUSH_QUEUED.store(false, std::sync::atomic::Ordering::Release);
-    let batch = std::mem::take(&mut *crate::support::locks::lock(&PENDING));
-    for (file, json) in batch {
-        let Some(path) = path(file) else {
-            continue;
-        };
-        if let Err(error) = crate::support::paths::write_private(&path, json.as_bytes()) {
-            tracing::debug!(%error, "failed to store media give-up verdicts");
-        }
+    let json = crate::support::locks::lock(&PENDING).take();
+    let (Some(json), Some(path)) = (json, path()) else {
+        return;
+    };
+    if let Err(error) = crate::support::paths::write_private(&path, json.as_bytes()) {
+        tracing::debug!(%error, "failed to store media give-up verdicts");
     }
 }
 
@@ -338,8 +292,7 @@ mod tests {
     use matrix_sdk::ruma::OwnedMxcUri;
 
     use super::{
-        decode, encode_uris, give_up_active, give_up_reached, GIVE_UP_AFTER, GIVE_UP_CAP,
-        GIVE_UP_TTL,
+        decode, encode, give_up_active, give_up_reached, GIVE_UP_AFTER, GIVE_UP_CAP, GIVE_UP_TTL,
     };
 
     #[test]
@@ -583,28 +536,9 @@ mod tests {
     }
 
     #[test]
-    fn verdict_is_written_without_lock() {
-        use super::{encode_uris, persist, GIVEN_UP, GIVE_UP_FILE};
-
-        let json = {
-            let given_up = crate::support::locks::lock(&GIVEN_UP);
-            encode_uris(&given_up, SystemTime::now())
-        };
-        // A fetch on another thread can take the lock while this writes.
-        persist(GIVE_UP_FILE, &json);
-        assert!(GIVEN_UP.try_lock().is_ok(), "lock released");
-    }
-
-    #[test]
-    fn queue_replaces_older_per_file() {
-        let mut pending = Vec::new();
-        super::queue(&mut pending, "a.json", "{1}");
-        super::queue(&mut pending, "b.json", "{b}");
-        super::queue(&mut pending, "a.json", "{2}");
-        assert_eq!(
-            pending,
-            vec![("a.json", "{2}".to_owned()), ("b.json", "{b}".to_owned())]
-        );
+    fn persist_under_verdict_lock_returns() {
+        // A `persist` that locks `GIVEN_UP` itself hangs here.
+        super::persist(&crate::support::locks::lock(&super::GIVEN_UP));
     }
 
     #[test]
@@ -624,29 +558,29 @@ mod tests {
         given_up.insert(fresh.clone(), now);
         given_up.insert(stale.clone(), now - GIVE_UP_TTL - Duration::from_secs(1));
 
-        let json = encode_uris(&given_up, now);
-        let read_back: HashMap<OwnedMxcUri, SystemTime> = decode(&json, now);
+        let json = encode(&given_up, now);
+        let read_back = decode(&json, now);
         assert_eq!(read_back.len(), 1, "live verdict only");
         assert!(read_back.contains_key(&fresh));
         assert!(!read_back.contains_key(&stale));
 
         let later = now + GIVE_UP_TTL + Duration::from_secs(1);
-        assert!(decode::<OwnedMxcUri>(&json, later).is_empty());
+        assert!(decode(&json, later).is_empty());
     }
 
     #[test]
     fn malformed_file_reads_no_verdicts() {
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000);
-        assert!(decode::<OwnedMxcUri>("", now).is_empty());
-        assert!(decode::<OwnedMxcUri>("not json at all", now).is_empty());
-        assert!(decode::<OwnedMxcUri>("{\"mxc://a/b\": \"soon\"}", now).is_empty());
+        assert!(decode("", now).is_empty());
+        assert!(decode("not json at all", now).is_empty());
+        assert!(decode("{\"mxc://a/b\": \"soon\"}", now).is_empty());
     }
 
     #[test]
     fn out_of_range_time_dropped() {
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000);
         let json = format!("{{\"mxc://a/b\": {}}}", u64::MAX);
-        assert!(decode::<OwnedMxcUri>(&json, now).is_empty());
+        assert!(decode(&json, now).is_empty());
     }
 
     #[test]
@@ -677,6 +611,6 @@ mod tests {
 
     #[test]
     fn tests_never_read_user_cache() {
-        assert_eq!(super::path(super::GIVE_UP_FILE), None);
+        assert_eq!(super::path(), None);
     }
 }

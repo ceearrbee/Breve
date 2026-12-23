@@ -9,13 +9,12 @@ use crate::support::i18n::N_;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum MembersError {
-    /// Logged. `describe_sdk` drops the request path from transport errors.
+    /// `describe_sdk` drops the request path from transport errors, as this is logged.
     #[error("failed to load room members: {}", crate::support::net::describe_sdk(.0))]
     Sdk(#[from] matrix_sdk::Error),
     #[error("unsupported image type")]
     Mime,
-    /// The own member event is in neither the store nor the homeserver's answer, and a write with
-    /// no base would erase the room nick or avatar.
+    /// A write with no base member event would erase the room nick or avatar.
     #[error("the user's own member event in the room is unknown")]
     OwnMemberUnknown,
 }
@@ -27,38 +26,31 @@ from_panicked!(MembersError, |panicked| Self::Sdk(panicked.into()));
 pub(crate) struct MemberInfo {
     pub user_id: OwnedUserId,
     pub display_name: Option<String>,
-    /// Another member holds the same display name, so the list adds the user ID.
     pub name_ambiguous: bool,
-    /// Lets a reload detect an avatar change.
     pub avatar_url: Option<String>,
-    /// The member's power level. Room creators (room v12+) map to [`i64::MAX`].
+    /// Room creators (room v12+) map to [`i64::MAX`].
     pub power_level: i64,
     pub muted: bool,
     pub default_level: i64,
-    /// The user's own level, which is also the highest level they can grant.
     pub own_level: i64,
     pub can_kick: bool,
     pub can_ban: bool,
-    /// Banned, and the user holds the ban level.
     pub can_unban: bool,
     pub can_change_power: bool,
-    /// A fact about the room, not this member.
     pub can_redact_others: bool,
-    /// Declared a service member by a bridge or bot (`io.element.functional_members`). The list
-    /// shows them but the member count leaves them out.
+    /// Set by a bridge or bot (`io.element.functional_members`). The list shows them but the member
+    /// count leaves them out.
     pub is_service: bool,
-    /// In a call (`m.call`). This comes from the sliding-sync profile and needs no request.
     pub in_a_call: bool,
     pub in_room_call: bool,
-    /// Status line (`m.status`, MSC4426) from the same profile. It is empty if there is none.
     pub status: String,
-    /// When the membership last changed (a join, for a joined member), or `None` for a stripped
-    /// event or a display name or avatar change.
+    /// When the membership last changed, or `None` for a stripped event or a display name or avatar
+    /// change.
     pub since_ms: Option<u64>,
 }
 
 pub(crate) async fn load(room: &Room, shown: Shown) -> Result<Vec<MemberInfo>, MembersError> {
-    // Room-list rooms have no synced members yet, so fetch them and fall back to the cache.
+    // Room-list rooms have no synced members yet.
     if let Err(error) = room.sync_members().await {
         tracing::warn!(%error, "failed to sync room members before listing");
     }
@@ -87,7 +79,6 @@ impl Shown {
     }
 }
 
-/// Like [`load`], but from the store alone. Use after a synced member event.
 pub(crate) async fn load_stored(
     room: &Room,
     shown: Shown,
@@ -95,7 +86,6 @@ pub(crate) async fn load_stored(
     let members = room.members(shown.memberships()).await?;
     let power_levels = room.power_levels_or_default().await;
     let own = room.own_user_id().to_owned();
-    // Service members (declared by a bridge) are those missing from `human_member_ids`.
     let in_call: std::collections::HashSet<OwnedUserId> =
         super::calls::call_participants(room).into_iter().collect();
     let humans: std::collections::HashSet<OwnedUserId> = room
@@ -115,8 +105,8 @@ pub(crate) async fn load_stored(
         .collect())
 }
 
-/// Ticks on each synced member or power level event so an open member list re-reads the store,
-/// which already holds the change. Dropping the guards removes the handlers.
+/// Ticks on each synced member or power level event. The store already holds the change. Dropping
+/// the guards removes the handlers.
 pub(crate) fn watch_member_events(
     room: &Room,
 ) -> (
@@ -141,7 +131,6 @@ pub(crate) fn watch_member_events(
     (guards, rx)
 }
 
-/// Name and ID of each joined member for `@` completion. This is lighter than [`load`].
 pub(crate) async fn names(room: &Room) -> Vec<(String, String)> {
     if let Err(error) = room.sync_members().await {
         tracing::warn!(%error, "failed to sync room members before completion");
@@ -160,7 +149,6 @@ pub(crate) async fn names(room: &Room) -> Vec<(String, String)> {
         .collect()
 }
 
-/// One member plus the user's moderation permissions over them.
 pub(crate) async fn member_info(room: &Room, user_id: &OwnedUserId) -> Option<MemberInfo> {
     if let Err(error) = room.sync_members().await {
         tracing::warn!(%error, "failed to sync members before profile lookup");
@@ -215,7 +203,6 @@ fn member_info_from(
     }
 }
 
-/// `None` when the event only changed the profile.
 pub(super) fn membership_since(member: &RoomMember) -> Option<u64> {
     use matrix_sdk::deserialized_responses::SyncOrStrippedState;
     let SyncOrStrippedState::Sync(event) = &**member.event() else {
@@ -235,8 +222,8 @@ fn membership_changed(before: Option<&MembershipState>, now: &MembershipState) -
     before != Some(now)
 }
 
-/// Strips direction marks and blank names. Stripped invite state often lacks the inviter's member
-/// event, so the sender's localpart stands in.
+/// Stripped invite state often lacks the inviter's member event, so the sender's localpart stands
+/// in.
 pub(crate) async fn inviter_name(room: &Room) -> Option<String> {
     let details = room.invite_details().await.ok()?;
     let name = details
@@ -247,7 +234,6 @@ pub(crate) async fn inviter_name(room: &Room) -> Option<String> {
 }
 
 pub(crate) async fn inviter_id(room: &Room) -> Option<OwnedUserId> {
-    // The inviter's member event may be missing, but the ID is always set.
     Some(room.invite_details().await.ok()?.inviter_id)
 }
 
@@ -278,15 +264,14 @@ pub(crate) async fn unban(
     Ok(())
 }
 
-// Applies `edit` to our own `m.room.member` event, keeping other fields. The SDK has no setter.
-// The content comes from the homeserver (the store lags a recent write). On failure the store
-// serves. With neither, the call refuses.
+// The SDK has no setter for our own `m.room.member`. The content comes from the homeserver (the
+// store lags a recent write), else the store. With neither, the call refuses.
 async fn edit_own_member(
     room: &Room,
     edit: impl FnOnce(&mut RoomMemberEventContent),
 ) -> Result<(), MembersError> {
     let me = room.own_user_id().to_owned();
-    // The raw content keeps keys that the typed one doesn't know.
+    // Raw content keeps keys the typed one drops.
     let (raw, mut content) = match fetch_own_member_raw(room, &me).await {
         Ok(raw) => {
             let content = serde_json::from_value(serde_json::Value::Object(raw.clone()))
@@ -317,7 +302,6 @@ async fn edit_own_member(
     Ok(())
 }
 
-// A cleared display name or avatar is removed, while keys the type doesn't know stay.
 fn with_member_fields(
     mut raw: serde_json::Map<String, serde_json::Value>,
     edited: serde_json::Map<String, serde_json::Value>,
@@ -371,7 +355,7 @@ pub(crate) async fn set_room_nick(room: &Room, name: &str) -> Result<(), Members
     edit_own_member(room, |c| c.displayname = Some(name.to_owned())).await
 }
 
-/// Writes the account name back (no name shows the user ID). A failed read writes nothing.
+/// A failed read writes nothing.
 pub(crate) async fn clear_room_nick(room: &Room) -> Result<(), MembersError> {
     let account = account_name(room).await?;
     edit_own_member(room, |c| c.displayname = account).await
@@ -402,7 +386,6 @@ pub(crate) async fn clear_room_member_avatar(room: &Room) -> Result<(), MembersE
     edit_own_member(room, |c| c.avatar_url = account).await
 }
 
-/// Writes back the selected account name and avatar in one event.
 pub(crate) async fn reset_room_profile(
     room: &Room,
     name: bool,
@@ -475,7 +458,7 @@ pub(crate) struct RoomCapabilities {
     pub caps: Vec<Capability>,
 }
 
-/// `None` where the store has no power levels yet, which isn't level 0.
+/// No power levels in the store yet isn't level 0.
 pub(crate) async fn my_capabilities(room: &Room) -> Option<RoomCapabilities> {
     let power_levels = room.power_levels().await.ok()?;
     let me = room.own_user_id();
@@ -544,7 +527,6 @@ fn capabilities_for(power_levels: &RoomPowerLevels, user: &UserId) -> Vec<Capabi
     ]
 }
 
-/// Reads this device's store, where a user with no member event is absent.
 pub(crate) async fn member_states(
     room: &Room,
     users: &[String],
@@ -561,7 +543,6 @@ pub(crate) async fn member_states(
     states
 }
 
-/// Rooms where the current user can invite and `user` isn't a member, as (ID, name) by name.
 pub(crate) async fn invitable_rooms(
     client: &matrix_sdk::Client,
     user: &str,

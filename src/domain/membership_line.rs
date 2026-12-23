@@ -17,12 +17,12 @@ pub(crate) enum Transition {
 }
 
 use crate::support::i18n::fill;
+use gettextrs::gettext;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 
 const REASON_MAX: usize = 200;
 
-/// `by_self` is true when the member sent the event. `None` when the user would see no
-/// change, such as a new display name for a member who stays.
+/// `None` when the user would see no change, such as a new display name.
 pub(crate) fn transition_of(
     before: Option<&str>,
     after: &str,
@@ -70,7 +70,7 @@ pub(crate) fn sentence(
 fn with_reason(line: String, reason: Option<&str>) -> String {
     match clean_reason(reason) {
         Some(reason) => fill(
-            &gettextrs::gettext("{sentence}. Reason: {reason}"),
+            &gettext("{sentence}. Reason: {reason}"),
             &[("{sentence}", &line), ("{reason}", &reason)],
         ),
         None => line,
@@ -80,58 +80,57 @@ fn with_reason(line: String, reason: Option<&str>) -> String {
 fn plain(transition: Transition) -> String {
     use Transition as T;
     match transition {
-        T::Joined => gettextrs::gettext("{name} joined"),
-        T::Left => gettextrs::gettext("{name} left"),
-        T::Removed => gettextrs::gettext("{name} was removed"),
-        T::Banned => gettextrs::gettext("{name} was banned"),
-        T::RemovedAndBanned => gettextrs::gettext("{name} was removed and banned"),
-        T::Unbanned => gettextrs::gettext("{name} was unbanned"),
-        T::Invited => gettextrs::gettext("{name} was invited"),
-        T::InviteAccepted => gettextrs::gettext("{name} accepted the invite"),
-        T::InviteDeclined => gettextrs::gettext("{name} declined the invite"),
-        T::InviteCanceled => gettextrs::gettext("{name}'s invite was canceled"),
-        T::Knocked => gettextrs::gettext("{name} asked to join"),
-        T::KnockAccepted => gettextrs::gettext("{name}'s request to join was accepted"),
-        T::KnockWithdrawn => gettextrs::gettext("{name} canceled their request to join"),
-        T::KnockDeclined => gettextrs::gettext("{name}'s request to join was declined"),
+        T::Joined => gettext("{name} joined"),
+        T::Left => gettext("{name} left"),
+        T::Removed => gettext("{name} was removed"),
+        T::Banned => gettext("{name} was banned"),
+        T::RemovedAndBanned => gettext("{name} was removed and banned"),
+        T::Unbanned => gettext("{name} was unbanned"),
+        T::Invited => gettext("{name} was invited"),
+        T::InviteAccepted => gettext("{name} accepted the invite"),
+        T::InviteDeclined => gettext("{name} declined the invite"),
+        T::InviteCanceled => gettext("{name}'s invite was canceled"),
+        T::Knocked => gettext("{name} asked to join"),
+        T::KnockAccepted => gettext("{name}'s request to join was accepted"),
+        T::KnockWithdrawn => gettext("{name} canceled their request to join"),
+        T::KnockDeclined => gettext("{name}'s request to join was declined"),
     }
 }
 
 fn by_actor(transition: Transition) -> Option<String> {
     use Transition as T;
     Some(match transition {
-        T::Removed => gettextrs::gettext("{actor} removed {name}"),
-        T::Banned => gettextrs::gettext("{actor} banned {name}"),
-        T::RemovedAndBanned => gettextrs::gettext("{actor} removed and banned {name}"),
-        T::Unbanned => gettextrs::gettext("{actor} unbanned {name}"),
-        T::Invited => gettextrs::gettext("{actor} invited {name}"),
-        T::InviteCanceled => gettextrs::gettext("{actor} canceled {name}'s invite"),
-        T::KnockAccepted => gettextrs::gettext("{actor} accepted {name}'s request to join"),
-        T::KnockDeclined => gettextrs::gettext("{actor} declined {name}'s request to join"),
+        T::Removed => gettext("{actor} removed {name}"),
+        T::Banned => gettext("{actor} banned {name}"),
+        T::RemovedAndBanned => gettext("{actor} removed and banned {name}"),
+        T::Unbanned => gettext("{actor} unbanned {name}"),
+        T::Invited => gettext("{actor} invited {name}"),
+        T::InviteCanceled => gettext("{actor} canceled {name}'s invite"),
+        T::KnockAccepted => gettext("{actor} accepted {name}'s request to join"),
+        T::KnockDeclined => gettext("{actor} declined {name}'s request to join"),
         _ => return None,
     })
 }
 
-/// `actor` is the moderator, when the event names one.
 pub(crate) fn own_removal(banned: bool, actor: Option<&str>, reason: Option<&str>) -> String {
     let actor = actor.map(str::trim).filter(|actor| !actor.is_empty());
     let line = match (banned, actor) {
         (false, Some(actor)) => fill(
-            &gettextrs::gettext("{actor} removed you from this room"),
+            &gettext("{actor} removed you from this room"),
             &[("{actor}", actor)],
         ),
         (true, Some(actor)) => fill(
-            &gettextrs::gettext("{actor} banned you from this room"),
+            &gettext("{actor} banned you from this room"),
             &[("{actor}", actor)],
         ),
-        (false, None) => gettextrs::gettext("You were removed from this room"),
-        (true, None) => gettextrs::gettext("You were banned from this room"),
+        (false, None) => gettext("You were removed from this room"),
+        (true, None) => gettext("You were banned from this room"),
     };
     with_reason(line, reason)
 }
 
-/// One line, trimmed, with no characters that hide or reverse the surrounding text, capped
-/// at `REASON_MAX`. `None` for a missing or empty reason.
+/// The sender wrote the reason, so characters that hide or reverse the surrounding text are
+/// removed.
 pub(crate) fn clean_reason(reason: Option<&str>) -> Option<String> {
     let spaced: String = reason?
         .chars()
@@ -200,47 +199,40 @@ mod tests {
     }
 
     #[test]
-    fn removal_names_moderator_and_reason() {
-        assert_eq!(
-            sentence(Transition::Removed, "Ana", Some("Bob"), Some("spam")),
-            "Bob removed Ana. Reason: spam"
-        );
-        assert_eq!(
-            sentence(Transition::RemovedAndBanned, "Ana", Some("Bob"), None),
-            "Bob removed and banned Ana"
-        );
-    }
-
-    #[test]
-    fn no_actor_sentence_is_passive() {
-        assert_eq!(
-            sentence(Transition::Banned, "Ana", None, None),
-            "Ana was banned"
-        );
-        assert_eq!(
-            sentence(Transition::Banned, "Ana", Some("  "), None),
-            "Ana was banned"
-        );
-    }
-
-    #[test]
-    fn own_change_uses_name_reason() {
-        assert_eq!(
-            sentence(Transition::Left, "Ana", Some("Ana"), Some("moving on")),
-            "Ana left. Reason: moving on"
-        );
-        assert_eq!(
-            sentence(Transition::KnockWithdrawn, "Ana", Some("Bob"), Some("oops")),
-            "Ana canceled their request to join. Reason: oops"
-        );
-    }
-
-    #[test]
-    fn empty_reason_shows_nothing() {
-        assert_eq!(
-            sentence(Transition::Removed, "Ana", None, Some(" \n\t ")),
-            "Ana was removed"
-        );
+    fn sentence_names_actor_and_reason() {
+        use Transition::{Banned, KnockWithdrawn, Left, Removed, RemovedAndBanned};
+        for (change, actor, reason, text) in [
+            (
+                Removed,
+                Some("Bob"),
+                Some("spam"),
+                "Bob removed Ana. Reason: spam",
+            ),
+            (
+                RemovedAndBanned,
+                Some("Bob"),
+                None,
+                "Bob removed and banned Ana",
+            ),
+            (Banned, None, None, "Ana was banned"),
+            (Banned, Some("  "), None, "Ana was banned"),
+            (
+                Left,
+                Some("Ana"),
+                Some("moving on"),
+                "Ana left. Reason: moving on",
+            ),
+            (
+                KnockWithdrawn,
+                Some("Bob"),
+                Some("oops"),
+                "Ana canceled their request to join. Reason: oops",
+            ),
+            (Removed, None, Some(" \n\t "), "Ana was removed"),
+        ] {
+            let found = sentence(change, "Ana", actor, reason);
+            assert_eq!(found, text, "{actor:?} {reason:?}");
+        }
     }
 
     #[test]

@@ -1,8 +1,5 @@
-//! Window sizing, long-press helpers and desktop integration.
-
 use gtk::prelude::*;
 
-/// Follows the desktop clock format and Do Not Disturb. Later calls do nothing.
 pub(crate) fn follow_system_settings(window: &impl IsA<gtk::Window>) {
     let _ = window;
     crate::support::desktop_clock::read();
@@ -17,13 +14,10 @@ thread_local! {
     static CUTTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// True while a window's default size is cut to fit the screen. A cut size isn't the
-/// user's choice, so callers don't save it.
 pub(crate) fn is_cutting() -> bool {
     CUTTING.get()
 }
 
-/// Keeps `window` no larger than its screen. A 1280x720 screen is shorter than some defaults.
 /// Reads the size at realize, after the code that set it and before the first frame.
 pub(crate) fn fit_on_screen(window: &gtk::Window) {
     window.connect_realize(|window| {
@@ -33,7 +27,6 @@ pub(crate) fn fit_on_screen(window: &gtk::Window) {
     });
 }
 
-/// Cuts `window`'s default size to fit `screen`. A saved size is untouched, see [`is_cutting`].
 pub(crate) fn cut_to(window: &gtk::Window, screen: Size) {
     let wanted = window.default_size();
     let fitted = fitted_size(wanted, screen);
@@ -44,9 +37,8 @@ pub(crate) fn cut_to(window: &gtk::Window, screen: Size) {
     }
 }
 
-/// Adds `window` to the application of `parent`, else the default one. `app.*` actions then
-/// resolve and the `window_added` hook fits it. With no application the window is fitted
-/// here: a window with only a transient parent reaches no hook.
+/// A window with only a transient parent reaches no `window_added` hook, so with no application it
+/// is fitted here.
 pub(crate) fn join_application(window: &impl IsA<gtk::Window>, parent: Option<&gtk::Window>) {
     let window: &gtk::Window = window.as_ref();
     if window.application().is_some() {
@@ -62,7 +54,7 @@ pub(crate) fn join_application(window: &impl IsA<gtk::Window>, parent: Option<&g
     }
 }
 
-/// Screen of [`reference_window`], else the largest. An unmapped window has no position yet.
+/// An unmapped window has no position yet.
 pub(crate) fn screen_of(window: &gtk::Window) -> Option<Size> {
     let display = WidgetExt::display(window);
     let screen_size_of = |other: &gtk::Window| {
@@ -74,8 +66,6 @@ pub(crate) fn screen_of(window: &gtk::Window) -> Option<Size> {
     choose_screen(known, &screens(&display))
 }
 
-// Window whose screen `window` uses: itself once mapped, else its parent if mapped, else
-// the last used mapped application window (the window list puts the last used first).
 fn reference_window(window: &gtk::Window) -> Option<gtk::Window> {
     if window.is_mapped() {
         return Some(window.clone());
@@ -104,7 +94,6 @@ fn screens(display: &gtk::gdk::Display) -> Vec<Size> {
         .collect()
 }
 
-/// Uses `known`, else the largest of `all`, the guess that cuts a window the least.
 pub(crate) fn choose_screen(known: Option<Size>, all: &[Size]) -> Option<Size> {
     known.or_else(|| {
         all.iter()
@@ -113,7 +102,6 @@ pub(crate) fn choose_screen(known: Option<Size>, all: &[Size]) -> Option<Size> {
     })
 }
 
-/// Cuts `wanted` to [`SCREEN_SHARE_PERCENT`] of `screen` per axis. Sizes of 0 or less stay.
 pub(crate) fn fitted_size(wanted: (i32, i32), screen: (i32, i32)) -> (i32, i32) {
     let fit = |want: i32, room: i32| {
         if want <= 0 || room <= 0 {
@@ -125,8 +113,7 @@ pub(crate) fn fitted_size(wanted: (i32, i32), screen: (i32, i32)) -> (i32, i32) 
     (fit(wanted.0, screen.0), fit(wanted.1, screen.1))
 }
 
-/// Runs `open` at the press position (widget coordinates) on a touch long press. Touch
-/// has no second button or hover. The press claims its touch so the lift isn't also a tap.
+/// The press claims its touch so the lift isn't also a tap.
 pub(crate) fn on_long_press(widget: &impl IsA<gtk::Widget>, open: impl Fn(f64, f64) + 'static) {
     let press = gtk::GestureLongPress::new();
     press.set_touch_only(true);
@@ -137,7 +124,6 @@ pub(crate) fn on_long_press(widget: &impl IsA<gtk::Widget>, open: impl Fn(f64, f
     widget.add_controller(press);
 }
 
-/// Calls `open` with the widget and the pointer on a secondary click or a touch long press.
 pub(crate) fn on_context_press(
     widget: &impl IsA<gtk::Widget>,
     open: impl Fn(&gtk::Widget, f64, f64) + 'static,
@@ -164,13 +150,10 @@ pub(crate) fn on_context_press(
     widget.add_controller(press);
 }
 
-// CSS class of the popovers opened here. Cleanup removes only its own.
 const TOUCH_TOOLTIP: &str = "touch-tooltip";
 
 const TOUCH_TOOLTIP_OWNER: &str = "touch-tooltip-owner";
 
-/// Shows `widget`'s tooltip on a touch long press. GTK shows none for touch.
-/// The tooltip text is read at press time.
 pub(crate) fn tooltip_on_long_press(widget: &impl IsA<gtk::Widget>) {
     widget.add_css_class(TOUCH_TOOLTIP_OWNER);
     let target = widget.as_ref().downgrade();
@@ -179,7 +162,6 @@ pub(crate) fn tooltip_on_long_press(widget: &impl IsA<gtk::Widget>) {
             show_tooltip(&target, x, y);
         }
     });
-    // Drop the tooltip popover when the widget unmaps. A menu button's own popover stays.
     widget.as_ref().connect_unmap(|widget| {
         let mut child = widget.first_child();
         while let Some(current) = child {
@@ -191,8 +173,7 @@ pub(crate) fn tooltip_on_long_press(widget: &impl IsA<gtk::Widget>) {
     });
 }
 
-// Opens `widget`'s tooltip as a popover at `(x, y)`, in widget coordinates. `None` without a
-// tooltip or out of the tree: a popover on a parent with no root crashes at `popup`.
+// `None` out of the tree: a popover on a parent with no root crashes at `popup`.
 fn show_tooltip(widget: &gtk::Widget, x: f64, y: f64) -> Option<gtk::Popover> {
     let text = widget.tooltip_text().filter(|text| !text.is_empty())?;
     let label = gtk::Label::builder()
@@ -204,8 +185,6 @@ fn show_tooltip(widget: &gtk::Widget, x: f64, y: f64) -> Option<gtk::Popover> {
     show_touch_card(widget, &label, x, y)
 }
 
-/// Opens `child` in a popover over `widget` at `(x, y)` (widget coordinates), the touch
-/// stand-in for a hover. `None` if the widget is out of the tree. The popover goes with it.
 pub(crate) fn show_touch_card(
     widget: &gtk::Widget,
     child: &impl IsA<gtk::Widget>,
@@ -224,19 +203,16 @@ pub(crate) fn show_touch_card(
     Some(popover)
 }
 
-/// What Flatpak says about this install. `None` outside a Flatpak.
 pub(crate) fn flatpak_info() -> Option<String> {
     std::fs::read_to_string("/.flatpak-info").ok()
 }
 
-/// Whether the desktop lets Breve post a notification, or `None` if it can't tell.
 pub(crate) fn notifications_allowed() -> Option<bool> {
     {
         gnome_app_notifications()
     }
 }
 
-// GNOME's `enable` switch for Breve's notifications, if the host schema is installed.
 // A sandbox reads its own settings and never the host's, and returns `None`.
 fn gnome_app_notifications() -> Option<bool> {
     use gtk::gio;

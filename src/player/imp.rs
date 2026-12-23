@@ -1,3 +1,4 @@
+use gettextrs::gettext;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -15,13 +16,11 @@ use super::state;
 pub struct Player {
     pub(super) picture: gtk::Picture,
     pub(super) controls: OnceCell<Controls>,
-    /// Stream of the current file. A replaced stream is retired, not cleared.
+    /// A replaced stream is retired, not cleared.
     pub(super) media: RefCell<Option<gtk::MediaFile>>,
-    /// Bounding box of an inline player; `None` fills the parent's space.
     pub(super) bounds: Cell<Option<(i32, i32)>>,
     pub(super) enlarge_action: RefCell<Option<String>>,
     pub(super) open_action: Cell<Option<&'static str>>,
-    /// Last pointer motion; `None` while the pointer is outside the player.
     pub(super) motion: Cell<Option<Instant>>,
     pub(super) idle_check: RefCell<Option<glib::SourceId>>,
     pub(super) bar_focus: Cell<bool>,
@@ -50,13 +49,11 @@ impl ObjectImpl for Player {
         self.parent_constructed();
         let obj = self.obj();
         obj.add_css_class("video-player");
-        // A layout manager would replace `measure`, and the player has its own.
+        // A layout manager would replace the player's own `measure`.
         obj.set_layout_manager(None::<gtk::LayoutManager>);
         obj.set_overflow(gtk::Overflow::Hidden);
         obj.set_focusable(true);
-        obj.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Video",
-        ))]);
+        obj.update_property(&[gtk::accessible::Property::Label(&gettext("Video"))]);
         self.picture.set_content_fit(gtk::ContentFit::Contain);
         self.picture.set_can_shrink(true);
         let offload = gtk::GraphicsOffload::new(Some(&self.picture));
@@ -93,8 +90,6 @@ impl WidgetImpl for Player {
         }
     }
 
-    // Fills `bounds` at the stream's aspect ratio and shrinks in a narrow pane,
-    // but never below the bar's width.
     fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
         let Some((max_w, max_h)) = self.bounds.get() else {
             return self
@@ -126,7 +121,6 @@ impl WidgetImpl for Player {
     }
 
     fn unmap(&self) {
-        // A video that is out of sight stops playing and doesn't restart.
         self.obj().pause();
         super::save_unsaved_volume();
         self.parent_unmap();
@@ -141,7 +135,6 @@ impl Player {
         self.controls.get().expect("built in constructed")
     }
 
-    /// Applies [`state::controls_shown`]. A visible bar on a playing video starts an idle check.
     pub(super) fn update_controls(&self) {
         let controls = self.controls();
         let playing = self.stream().is_some_and(|stream| stream.is_playing());
@@ -152,8 +145,8 @@ impl Player {
         self.obj()
             .set_cursor_from_name(if shown { None } else { Some("none") });
         let wait = idle.and_then(|idle| state::IDLE.checked_sub(idle));
-        // Read the pending check first. A borrow in the `if let` lives through the body, and the
-        // `replace` below would panic.
+        // A borrow in the `if let` would live through the body and the `replace` below would panic,
+        // so read first.
         let pending = self.idle_check.borrow().is_some();
         if let Some(wait) = state::idle_check_wait(shown, playing, wait, pending) {
             let obj = self.obj();
@@ -196,7 +189,6 @@ impl Player {
         self.update_controls();
     }
 
-    /// Reports once per file that no video frame is shown.
     pub(super) fn check_video_frame(&self, stream: &gtk::MediaStream, position: i64) {
         if self.no_frame_reported.get()
             || !state::gave_no_frame(stream.has_video(), stream.intrinsic_width(), position)

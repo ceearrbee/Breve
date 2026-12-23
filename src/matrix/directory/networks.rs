@@ -1,5 +1,5 @@
-//! Bridged networks on the user's homeserver (`GET /thirdparty/protocols`), each with its own
-//! directory. The request takes no server, so other homeservers show none.
+//! Bridged networks come from `GET /thirdparty/protocols`. The request takes no server, so other
+//! homeservers show none.
 
 use matrix_sdk::ruma::api::client::thirdparty::get_protocols;
 use matrix_sdk::Client;
@@ -13,9 +13,6 @@ pub(crate) struct Network {
     pub instance_id: String,
 }
 
-/// Networks with an instance ID, sorted by protocol then name. Returns `Err` on a failed read.
-/// A homeserver with no bridge gives an empty list. One without the route has no bridge to list
-/// and isn't asked again.
 pub(crate) async fn networks(client: &Client) -> Result<Vec<Network>, super::DirectoryError> {
     let homeserver = client.homeserver().to_string();
     if support::not_served(&homeserver, Endpoint::ThirdPartyProtocols) {
@@ -53,15 +50,14 @@ pub(crate) async fn networks(client: &Client) -> Result<Vec<Network>, super::Dir
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use wiremock::matchers::{method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
 
     #[async_test]
     async fn test_instance_with_id_is_network() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/thirdparty/protocols$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -86,8 +82,7 @@ mod tests {
 
     #[async_test]
     async fn test_no_bridge_gives_empty_list() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/thirdparty/protocols$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
@@ -98,8 +93,7 @@ mod tests {
 
     #[async_test]
     async fn test_unrecognized_networks_empty_asked_once() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/thirdparty/protocols$"))
             .respond_with(

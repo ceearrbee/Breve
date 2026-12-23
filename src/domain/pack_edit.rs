@@ -1,3 +1,4 @@
+use gettextrs::gettext;
 use std::collections::BTreeMap;
 
 use super::image_packs::{PackImage, PackUsage};
@@ -6,7 +7,6 @@ use super::image_packs::{PackImage, PackUsage};
 pub(crate) enum Usage {
     Sticker,
     Emoticon,
-    /// An image with no usage of its own counts as both.
     Both,
 }
 
@@ -15,9 +15,9 @@ impl Usage {
 
     pub(crate) fn label(self) -> String {
         match self {
-            Self::Sticker => gettextrs::gettext("Sticker"),
-            Self::Emoticon => gettextrs::gettext("Emoticon"),
-            Self::Both => gettextrs::gettext("Both"),
+            Self::Sticker => gettext("Sticker"),
+            Self::Emoticon => gettext("Emoticon"),
+            Self::Both => gettext("Both"),
         }
     }
 }
@@ -58,10 +58,10 @@ pub(crate) enum RenameError {
 impl RenameError {
     pub(crate) fn words(self) -> String {
         match self {
-            Self::Empty => gettextrs::gettext("A shortcode can't be empty"),
-            Self::Invalid => gettextrs::gettext("A shortcode can't contain a colon or a space"),
-            Self::Taken => gettextrs::gettext("Another sticker has this shortcode"),
-            Self::Missing => gettextrs::gettext("This sticker is no longer in the pack"),
+            Self::Empty => gettext("A shortcode can't be empty"),
+            Self::Invalid => gettext("A shortcode can't contain a colon or a space"),
+            Self::Taken => gettext("Another sticker has this shortcode"),
+            Self::Missing => gettext("This sticker is no longer in the pack"),
         }
     }
 }
@@ -89,7 +89,7 @@ pub(crate) fn rename(
     Ok(())
 }
 
-/// `rest` holds the event fields the type does not model. An empty name removes the key.
+/// An empty name removes the key.
 pub(crate) fn set_pack_name(rest: &mut BTreeMap<String, serde_json::Value>, name: &str) {
     let pack = rest
         .entry("pack".to_owned())

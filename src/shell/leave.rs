@@ -1,6 +1,5 @@
-//! Leaves a room, space or direct message after the user confirms.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use matrix_sdk::ruma::events::room::join_rules::JoinRule;
 
@@ -26,92 +25,87 @@ impl LeaveKind {
 
     pub(crate) fn menu_label(self) -> String {
         match self {
-            Self::Room => gettextrs::gettext("Leave Room…"),
-            Self::Space => gettextrs::gettext("Leave Space…"),
-            Self::Direct => gettextrs::gettext("Leave Conversation…"),
+            Self::Room => gettext("Leave Room…"),
+            Self::Space => gettext("Leave Space…"),
+            Self::Direct => gettext("Leave Conversation…"),
         }
     }
 
     pub(crate) fn report_label(self) -> String {
         match self {
-            Self::Room => gettextrs::gettext("Report Room…"),
-            Self::Space => gettextrs::gettext("Report Space…"),
-            Self::Direct => gettextrs::gettext("Report Conversation…"),
+            Self::Room => gettext("Report Room…"),
+            Self::Space => gettext("Report Space…"),
+            Self::Direct => gettext("Report Conversation…"),
         }
     }
 
     pub(crate) fn settings_label(self) -> String {
         match self {
-            Self::Room => gettextrs::gettext("_Room Settings"),
-            Self::Space => gettextrs::gettext("_Space Settings"),
-            Self::Direct => gettextrs::gettext("_Conversation Settings"),
+            Self::Room => gettext("_Room Settings"),
+            Self::Space => gettext("_Space Settings"),
+            Self::Direct => gettext("_Conversation Settings"),
         }
     }
 
     pub(crate) fn forget_label(self) -> String {
         match self {
-            Self::Room => gettextrs::gettext("Forget Room…"),
-            Self::Space => gettextrs::gettext("Forget Space…"),
-            Self::Direct => gettextrs::gettext("Forget Conversation…"),
+            Self::Room => gettext("Forget Room…"),
+            Self::Space => gettext("Forget Space…"),
+            Self::Direct => gettext("Forget Conversation…"),
         }
     }
 
     pub(crate) fn mnemonic_label(self) -> String {
         match self {
-            Self::Room => gettextrs::gettext("_Leave Room…"),
-            Self::Space => gettextrs::gettext("_Leave Space…"),
-            Self::Direct => gettextrs::gettext("_Leave Conversation…"),
+            Self::Room => gettext("_Leave Room…"),
+            Self::Space => gettext("_Leave Space…"),
+            Self::Direct => gettext("_Leave Conversation…"),
         }
     }
 
-    /// Heading with the full `name`. An empty name gives a heading without a name.
     pub(crate) fn question(self, name: &str) -> String {
         let name = name.trim();
         if name.is_empty() {
             return match self {
-                Self::Room => gettextrs::gettext("Leave This Room?"),
-                Self::Space => gettextrs::gettext("Leave This Space?"),
-                Self::Direct => gettextrs::gettext("Leave This Conversation?"),
+                Self::Room => gettext("Leave This Room?"),
+                Self::Space => gettext("Leave This Space?"),
+                Self::Direct => gettext("Leave This Conversation?"),
             };
         }
         let template = match self {
-            Self::Room => gettextrs::gettext("Leave Room “{name}”?"),
-            Self::Space => gettextrs::gettext("Leave Space “{name}”?"),
-            Self::Direct => gettextrs::gettext("Leave Conversation with {name}?"),
+            Self::Room => gettext("Leave Room “{name}”?"),
+            Self::Space => gettext("Leave Space “{name}”?"),
+            Self::Direct => gettext("Leave Conversation with {name}?"),
         };
         template.replace("{name}", name)
     }
 
     pub(crate) fn consequence(self, rejoin: Rejoin) -> String {
         if self == Self::Space {
-            return gettextrs::gettext(
-                "You'll leave this space. Its rooms stay in your buddy list.",
-            );
+            return gettext("You'll leave this space. Its rooms stay in your buddy list.");
         }
         match rejoin {
-            Rejoin::Open => gettextrs::gettext(
+            Rejoin::Open => gettext(
                 "You'll stop getting its messages. You can join again at any time.",
             ),
-            Rejoin::Ask => gettextrs::gettext(
+            Rejoin::Ask => gettext(
                 "You'll stop getting its messages. To join again, you'll need to ask, and a member must approve.",
             ),
-            Rejoin::Space => gettextrs::gettext(
+            Rejoin::Space => gettext(
                 "You'll stop getting its messages. You can join again from its space.",
             ),
-            Rejoin::Invite => gettextrs::gettext(
+            Rejoin::Invite => gettext(
                 "You'll stop getting its messages. To join again, you'll need an invite.",
             ),
         }
     }
 }
 
-/// How the user can rejoin after leaving, based on the join rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Rejoin {
     Open,
     Ask,
     Space,
-    /// Invite only. It is also the fallback for an unknown rule.
     Invite,
 }
 
@@ -132,51 +126,51 @@ pub(crate) struct ForgetPrompt {
     pub(crate) verb: String,
 }
 
-/// `must_leave` is true when the user is still in the room. The homeserver only forgets a room you
-/// have left and the room is left first.
+/// The homeserver only forgets a room the user has left, so with `must_leave` the room is left
+/// first.
 pub(crate) fn forget_words(kind: LeaveKind, must_leave: bool) -> ForgetPrompt {
     let (heading, body) = match (kind, must_leave) {
         (LeaveKind::Room, true) => (
-            gettextrs::gettext("Leave and Forget This Room?"),
-            gettextrs::gettext(
+            gettext("Leave and Forget This Room?"),
+            gettext(
                 "You'll leave the room and remove it from your buddy list. Rejoin it anytime to see it again.",
             ),
         ),
         (LeaveKind::Space, true) => (
-            gettextrs::gettext("Leave and Forget This Space?"),
-            gettextrs::gettext(
+            gettext("Leave and Forget This Space?"),
+            gettext(
                 "You'll leave the space and remove it from your buddy list. Rejoin it anytime to see it again.",
             ),
         ),
         (LeaveKind::Direct, true) => (
-            gettextrs::gettext("Leave and Forget This Conversation?"),
-            gettextrs::gettext(
+            gettext("Leave and Forget This Conversation?"),
+            gettext(
                 "You'll leave the conversation and remove it from your buddy list. Start a new conversation to talk again.",
             ),
         ),
         (LeaveKind::Room, false) => (
-            gettextrs::gettext("Forget This Room?"),
-            gettextrs::gettext(
+            gettext("Forget This Room?"),
+            gettext(
                 "Removes this room from your buddy list. Rejoin it anytime to see it again.",
             ),
         ),
         (LeaveKind::Space, false) => (
-            gettextrs::gettext("Forget This Space?"),
-            gettextrs::gettext(
+            gettext("Forget This Space?"),
+            gettext(
                 "Removes this space from your buddy list. Rejoin it anytime to see it again.",
             ),
         ),
         (LeaveKind::Direct, false) => (
-            gettextrs::gettext("Forget This Conversation?"),
-            gettextrs::gettext(
+            gettext("Forget This Conversation?"),
+            gettext(
                 "Removes this conversation from your buddy list. Start a new conversation to talk again.",
             ),
         ),
     };
     let verb = if must_leave {
-        gettextrs::gettext("Leave and Forget")
+        gettext("Leave and Forget")
     } else {
-        gettextrs::gettext("Forget")
+        gettext("Forget")
     };
     ForgetPrompt {
         heading,
@@ -185,13 +179,10 @@ pub(crate) fn forget_words(kind: LeaveKind, must_leave: bool) -> ForgetPrompt {
     }
 }
 
-/// A failure shows near `parent`.
 pub(crate) fn confirm(parent: &impl IsA<gtk::Widget>, room: &RoomObject) {
     confirm_then(parent, room, || ());
 }
 
-/// Like [`confirm`], and runs `left` once the homeserver accepts the leave. The room's tabs close
-/// in every window. A space with joined rooms also offers to leave those (`super::leave_space`).
 pub(crate) fn confirm_then(
     parent: &impl IsA<gtk::Widget>,
     room: &RoomObject,
@@ -223,7 +214,7 @@ pub(crate) fn confirm_then(
         let consequence = if last {
             format!(
                 "{consequence} {}",
-                gettextrs::gettext("Nobody else here can change its settings or invite people.")
+                gettext("Nobody else here can change its settings or invite people.")
             )
         } else {
             consequence
@@ -232,13 +223,12 @@ pub(crate) fn confirm_then(
             &parent,
             &question,
             &consequence,
-            &gettextrs::gettext("Leave"),
+            &gettext("Leave"),
             move || leave_now(sdk_room, Vec::new(), weak, left),
         );
     });
 }
 
-/// Leaves `rooms`, then `room`, and closes the tabs of rooms left. A failure shows near `parent`.
 pub(super) fn leave_now(
     room: matrix_sdk::Room,
     rooms: Vec<matrix_sdk::Room>,
@@ -254,7 +244,6 @@ pub(super) fn leave_now(
         })
         .await
         .unwrap_or_else(|panicked| (Vec::new(), Err(panicked.into())));
-        // A tab for a room the user left can't send anything.
         for other in &went {
             crate::chat_window::close_room_tabs_everywhere(other.as_str());
         }
@@ -265,14 +254,13 @@ pub(super) fn leave_now(
         let words = match &result {
             Err(error) => {
                 tracing::warn!(%error, "failed to leave room");
-                Some(gettextrs::gettext("Couldn't leave the room"))
+                Some(gettext("Couldn't leave the room"))
             }
-            Ok(()) if went.len() < asked => Some(gettextrs::gettext(
-                "Couldn't leave some of the space's rooms",
-            )),
+            Ok(()) if went.len() < asked => {
+                Some(gettext("Couldn't leave some of the space's rooms"))
+            }
             Ok(()) => None,
         };
-        // The dialog closes either way and a failure needs a toast.
         if let (Some(words), Some(parent)) = (words, parent.upgrade()) {
             crate::support::widgets::toast_near(&parent, &words);
         }

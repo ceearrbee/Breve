@@ -1,5 +1,5 @@
-//! Edits the `m.room.power_levels` content as JSON. Keys the change doesn't name keep their value
-//! and form, and a key this build doesn't know goes back to the homeserver unchanged.
+//! Edits `m.room.power_levels` content as JSON, so keys this build doesn't know go back to the
+//! homeserver unchanged.
 
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use serde_json::{Map, Value};
@@ -30,7 +30,7 @@ fn object<'a>(content: &'a mut Map<String, Value>, key: &str) -> &'a mut Map<Str
     slot.as_object_mut().expect("the slot holds an object")
 }
 
-// Rooms before version 10 can hold a level as a string, and the spec reads it as a number.
+// Rooms before version 10 can hold a level as a string.
 fn number(value: Option<&Value>) -> Option<i64> {
     match value? {
         Value::Number(number) => number.as_i64(),
@@ -67,7 +67,6 @@ pub(super) fn listed_users(content: &Map<String, Value>) -> Vec<&str> {
         .unwrap_or_default()
 }
 
-/// Users at the default level and `creators` (room version 12+) leave the map.
 pub(super) fn apply(content: &mut Map<String, Value>, change: &Resolved, creators: &[OwnedUserId]) {
     match change {
         Resolved::Rules(rules) => {
@@ -115,7 +114,6 @@ fn set_rule(content: &mut Map<String, Value>, rule: &Rule, level: i64) {
     }
 }
 
-/// The homeserver counts the whole event, so [`super::guard`]'s limit leaves headroom.
 pub(super) fn size(content: &Map<String, Value>) -> usize {
     serde_json::to_vec(content).map_or(usize::MAX, |bytes| bytes.len())
 }

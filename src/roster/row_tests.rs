@@ -179,13 +179,12 @@ fn old_message_date_live_row() {
     let now = crate::support::time::now_ms();
     let old = now - 3 * 24 * crate::support::time::HOUR_MS;
     room.set_last_ts(old);
-    room.set_last_time("09:05".to_owned());
     room.set_has_unread(true);
     let row = RoomRow::default();
     row.bind(&room);
     let label = row.imp().time_label.label();
     assert_eq!(label.as_str(), crate::support::time::row_stamp_ms(old));
-    assert_ne!(label.as_str(), "09:05");
+    assert!(!label.contains(':'), "a date, not a time");
     assert_eq!(
         row.imp().time_label.tooltip_text().as_deref(),
         Some(crate::support::time::format_full(old).as_str())

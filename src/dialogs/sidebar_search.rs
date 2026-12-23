@@ -1,6 +1,3 @@
-//! Search for sidebar windows (Settings, Room Settings). Each page's rows are read at search time
-//! and need no registration. Results replace the page list while the field has text.
-
 use adw::prelude::*;
 
 const MARK: std::time::Duration = std::time::Duration::from_secs(2);
@@ -20,7 +17,7 @@ struct Found {
     row: adw::PreferencesRow,
 }
 
-// [`Parts`] without the entry, held weakly so the entry's own handlers don't keep the window.
+// Held weakly so the entry's own handlers don't keep the window.
 struct WeakParts {
     stack: glib::WeakRef<adw::ViewStack>,
     pages: glib::WeakRef<gtk::ListBox>,
@@ -49,7 +46,6 @@ impl WeakParts {
     }
 }
 
-/// `open` shows a page from the stack in the window.
 pub(crate) fn connect_search(parts: &Parts, open: impl Fn(&adw::ViewStackPage) + Clone + 'static) {
     let (on_change, on_open) = (WeakParts::new(parts), open.clone());
     parts.entry.connect_search_changed(move |entry| {
@@ -62,7 +58,6 @@ pub(crate) fn connect_search(parts: &Parts, open: impl Fn(&adw::ViewStackPage) +
         let Some(parts) = on_activate.upgrade(entry) else {
             return;
         };
-        // Update the results now, without waiting for the search entry's delay.
         show_results(&parts, &entry.text(), open.clone());
         if let Some(first) = parts.results.row_at_index(0) {
             first.activate();
@@ -143,8 +138,8 @@ fn subtitle_of(row: &adw::PreferencesRow) -> String {
 }
 
 fn collect_rows(widget: &gtk::Widget, take: &mut dyn FnMut(adw::PreferencesRow)) {
-    // Use the widget's own flag. `is_visible` also checks the window, which is hidden until it
-    // is shown.
+    // `is_visible` also checks the window, which is hidden until shown, so read the widget's own
+    // flag.
     if !widget.get_visible() {
         return;
     }

@@ -1,6 +1,3 @@
-//! Finds the joined rooms where the user's own member event has a name or avatar that differs from
-//! the account profile, for the Account page.
-
 use matrix_sdk::ruma::{MxcUri, OwnedMxcUri, OwnedRoomId};
 use matrix_sdk::Client;
 
@@ -8,9 +5,7 @@ use matrix_sdk::Client;
 pub(crate) struct RoomProfile {
     pub room_id: OwnedRoomId,
     pub room_name: String,
-    /// The user's name in the room, if it differs from the account name.
     pub name: Option<String>,
-    /// The user's avatar in the room, if it differs from the account avatar.
     pub avatar_mxc: Option<OwnedMxcUri>,
 }
 
@@ -32,12 +27,11 @@ pub(crate) fn differences<E>(
     (name, avatar_mxc)
 }
 
-/// Reads the account profile from the homeserver and member events from the store.
 pub(crate) async fn own_room_profiles(client: &Client) -> Vec<RoomProfile> {
     let Some(me) = client.user_id().map(ToOwned::to_owned) else {
         return Vec::new();
     };
-    // The error text can hold the request path, which names the user, so only the kind is logged.
+    // Log only the kind: the error text can name the user.
     let account_name = super::account::account_name(client)
         .await
         .inspect_err(|error| {
@@ -75,7 +69,6 @@ pub(crate) async fn own_room_profiles(client: &Client) -> Vec<RoomProfile> {
     out
 }
 
-/// Ticks on each own member event from sync. The list can reload after a write lands.
 pub(crate) fn watch_own_member(
     client: &Client,
 ) -> (
@@ -148,12 +141,11 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_only_own_event_wakes_watch() {
         use matrix_sdk::ruma::{room_id, user_id};
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
         use matrix_sdk_test::event_factory::EventFactory;
         use matrix_sdk_test::JoinedRoomBuilder;
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let me = client.user_id().expect("signed in").to_owned();
         let id = room_id!("!room:localhost");
         let f = EventFactory::new().room(id);

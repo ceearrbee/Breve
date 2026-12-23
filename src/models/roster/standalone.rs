@@ -1,5 +1,5 @@
-//! Room objects outside the buddy list store, such as a tab restored at startup before the list
-//! held its room. The list writes the parent space onto them so the tab header shows it.
+//! Covers room objects outside the buddy list store, such as a tab restored at startup before the
+//! list held its room.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -30,7 +30,6 @@ pub(super) fn live() -> Vec<RoomObject> {
     })
 }
 
-/// Clears the parent if `index` has none. Returns whether the parent ID changed.
 pub(super) fn write_parent(room: &RoomObject, index: &HashMap<String, (String, String)>) -> bool {
     let (id, name) = index
         .get(&room.room_id())

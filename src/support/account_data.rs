@@ -1,6 +1,7 @@
-//! An in-memory copy of one global account-data event that widgets read at once.
-//! A write replaces the whole event on the homeserver, so it waits until the copy is known.
+//! A write replaces the whole account-data event on the homeserver, so it waits until the copy is
+//! known.
 
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::thread::LocalKey;
 
@@ -44,7 +45,6 @@ impl<C> Content for C where
 pub(crate) enum Loaded<C> {
     Content(C),
     Missing,
-    /// The read failed or the event doesn't parse, so the copy stays as it is.
     Unknown,
 }
 
@@ -52,7 +52,7 @@ pub(crate) struct Synced<C> {
     content: C,
     known: bool,
     loading: bool,
-    // Tracks the write in flight. Sync content waits during one: it can echo an older write.
+    // Sync content waits during a write: it can echo an older write.
     write: Write,
     missed_sync: bool,
     load_failures: u32,
@@ -60,7 +60,6 @@ pub(crate) struct Synced<C> {
     epoch: u64,
     client: Option<Client>,
     handler: Option<EventHandlerHandle>,
-    // Runs on the GTK thread after each new copy.
     changed: Option<fn()>,
 }
 
@@ -85,7 +84,6 @@ impl<C: Default> Default for Synced<C> {
 enum Write {
     Idle,
     Running,
-    /// An edit arrived mid-write, so the newest copy goes out next.
     RunningWithEdit,
 }
 
@@ -93,14 +91,11 @@ enum Write {
 enum After {
     Again,
     Done,
-    /// The homeserver didn't take the write, so the copy is no longer known.
     Failed,
-    /// Written, but sync brought content during the write, so read the event again.
     Reload,
 }
 
 impl<C: Default> Synced<C> {
-    // Takes a read's answer, ignoring it if `epoch` is stale. Returns whether the copy changed.
     fn adopt(&mut self, epoch: u64, loaded: Loaded<C>) -> bool {
         if epoch != self.epoch {
             return false;
@@ -115,8 +110,6 @@ impl<C: Default> Synced<C> {
         true
     }
 
-    // Takes content from sync, except during a write, whose end reads the event again. Returns
-    // whether the copy changed.
     fn adopt_synced(&mut self, epoch: u64, content: C) -> bool {
         if self.write != Write::Idle {
             self.missed_sync |= epoch == self.epoch;
@@ -125,14 +118,12 @@ impl<C: Default> Synced<C> {
         self.adopt(epoch, Loaded::Content(content))
     }
 
-    // Whether a write can go out. With no client nothing goes out, and the copy alone takes
-    // the edit.
+    // With no client nothing goes out, and the copy alone takes the edit.
     fn writable(&self) -> bool {
         self.known || self.client.is_none()
     }
 
-    // Whether a write must start now. False while one is in flight. That write sends the newest
-    // copy after its answer.
+    // False while a write is in flight. That write sends the newest copy after its answer.
     fn begin_write(&mut self) -> bool {
         if self.write == Write::Idle {
             self.write = Write::Running;
@@ -158,7 +149,6 @@ impl<C: Default> Synced<C> {
         }
         self.write = Write::Idle;
         if std::mem::take(&mut self.missed_sync) {
-            // The copy lacks the synced content until the reload answers.
             self.known = false;
             return After::Reload;
         }
@@ -186,7 +176,6 @@ pub(crate) fn read<C: Content, T>(cell: &'static Cell<C>, f: impl FnOnce(&C) -> 
     cell.with(|s| f(&s.borrow().content))
 }
 
-/// Whether an edit of `cell` can go out now. False starts a read.
 pub(crate) fn writable<C: Content>(cell: &'static Cell<C>) -> bool {
     let writable = cell.with(|s| s.borrow().writable());
     if !writable {
@@ -195,8 +184,7 @@ pub(crate) fn writable<C: Content>(cell: &'static Cell<C>) -> bool {
     writable
 }
 
-/// Applies `f` to the copy and writes it to account data. Returns false with no change while the
-/// copy isn't known, and a read starts. A failed write reloads the copy and tells the user.
+/// Returns false with no change while the copy isn't known, and a read starts.
 pub(crate) fn edit<C: Content>(
     cell: &'static Cell<C>,
     what: &'static str,
@@ -217,8 +205,7 @@ pub(crate) fn edit<C: Content>(
     true
 }
 
-// Writes the copy until no edit waits. One write per cell is in flight. The homeserver gets
-// the edits in order.
+// One write per cell is in flight, so the homeserver gets the edits in order.
 fn write<C: Content>(cell: &'static Cell<C>, what: &'static str) {
     let hold = crate::support::quit::hold();
     glib::spawn_future_local(async move {
@@ -248,7 +235,7 @@ fn write<C: Content>(cell: &'static Cell<C>, what: &'static str) {
                 }
                 After::Failed => {
                     start_load(cell, Source::Homeserver);
-                    crate::support::widgets::toast_in_active_window(&gettextrs::gettext(
+                    crate::support::widgets::toast_in_active_window(&gettext(
                         "Breve couldn't save the change",
                     ));
                     return;
@@ -258,8 +245,6 @@ fn write<C: Content>(cell: &'static Cell<C>, what: &'static str) {
     });
 }
 
-/// Takes the session client, reads the event and follows it in sync. `changed` runs on the GTK
-/// thread after each new copy.
 pub(crate) fn attach<C: Content>(cell: &'static Cell<C>, client: Client, changed: fn()) {
     detach(cell);
     let (handler, mut updates) = watch::<C>(&client);
@@ -280,14 +265,12 @@ pub(crate) fn attach<C: Content>(cell: &'static Cell<C>, client: Client, changed
     start_load(cell, Source::Store);
 }
 
-/// Removes the handler and empties the copy.
 pub(crate) fn detach<C: Content>(cell: &'static Cell<C>) {
     if let Some((client, handler)) = cell.with(|s| s.borrow_mut().reset()) {
         client.remove_event_handler(handler);
     }
 }
 
-/// Gives `cell` a client and no copy, the state before the first read answers.
 #[cfg(test)]
 pub(crate) fn hold_unloaded<C: Content>(cell: &'static Cell<C>, client: Client) {
     cell.with(|s| {
@@ -299,8 +282,6 @@ pub(crate) fn hold_unloaded<C: Content>(cell: &'static Cell<C>, client: Client) 
     });
 }
 
-// Reads the event in the background unless a read is running. The `changed` of [`attach`] runs
-// after a new copy.
 fn start_load<C: Content>(cell: &'static Cell<C>, source: Source) {
     let Some((client, epoch)) = cell.with(|s| {
         let mut s = s.borrow_mut();
@@ -339,8 +320,8 @@ fn start_load<C: Content>(cell: &'static Cell<C>, source: Source) {
         }
         if let Some(pause) = retry {
             glib::timeout_future(pause).await;
-            // A sign-out in the pause made a new epoch, and the copy of the next session has
-            // its own read.
+            // A sign-out in the pause made a new epoch, and the next session's copy has its own
+            // read.
             if cell.with(|s| s.borrow().epoch == epoch && !s.borrow().known) {
                 start_load(cell, source);
             }
@@ -363,8 +344,7 @@ enum Source {
     Homeserver,
 }
 
-/// The event from the store, else from the homeserver. After a new sign-in the
-/// store holds no account data until the first sync.
+/// After a new sign-in the store holds no account data until the first sync.
 pub(crate) async fn load<C: Content>(client: &Client) -> Loaded<C> {
     load_from(client, Source::Store).await
 }
@@ -397,14 +377,11 @@ fn parsed<C: Content>(raw: &Raw<C>) -> Loaded<C> {
     )
 }
 
-/// Each new content of `C` that sync brings. The receiver ends when the handler is
-/// removed.
 pub(crate) fn watch<C: Content>(client: &Client) -> (EventHandlerHandle, UnboundedReceiver<C>) {
     let (tx, rx) = unbounded_channel();
     let handle = client.add_event_handler(move |event: GlobalAccountDataEvent<C>| {
         let tx = tx.clone();
         async move {
-            // The receiver is gone after a sign-out, and nothing waits.
             tx.send(event.content).ok();
         }
     });
@@ -579,8 +556,7 @@ mod tests {
 
     #[async_test]
     async fn test_empty_store_reads_homeserver() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         remote(
             &server,
             ResponseTemplate::new(200).set_body_json(json!({"items": ["a"]})),
@@ -594,8 +570,7 @@ mod tests {
 
     #[async_test]
     async fn test_absent_event_is_missing() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         remote(
             &server,
             ResponseTemplate::new(404)
@@ -607,8 +582,7 @@ mod tests {
 
     #[async_test]
     async fn test_failed_fetch_is_unknown() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         remote(
             &server,
             ResponseTemplate::new(500)
@@ -620,8 +594,7 @@ mod tests {
 
     #[async_test]
     async fn test_unparsable_content_is_unknown() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         remote(
             &server,
             ResponseTemplate::new(200).set_body_json(json!({"items": "not a list"})),
@@ -632,8 +605,7 @@ mod tests {
 
     #[async_test]
     async fn test_store_answers_without_fetch() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_sync()
             .ok_and_run(&client, |builder| {
@@ -652,8 +624,7 @@ mod tests {
 
     #[async_test]
     async fn test_reload_after_write_reads_homeserver() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_sync()
             .ok_and_run(&client, |builder| {
@@ -677,8 +648,7 @@ mod tests {
 
     #[async_test]
     async fn test_sync_notifies_watcher() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let (handle, mut updates) = watch::<TestEventContent>(&client);
         server
             .mock_sync()

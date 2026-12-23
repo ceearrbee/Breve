@@ -1,6 +1,3 @@
-//! The single write path for power levels. [`prepare`] names the risks to confirm, then [`commit`]
-//! re-reads, re-checks and sends.
-
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::Room;
@@ -39,7 +36,6 @@ pub(crate) async fn prepare(
     Ok(Prepared { risks: fresh.risks })
 }
 
-/// A risk that is new since `confirmed` stops the change for another confirmation.
 pub(crate) async fn commit(
     room: &Room,
     change: &Change,

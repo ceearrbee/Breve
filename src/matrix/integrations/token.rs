@@ -1,5 +1,3 @@
-//! Manager token, kept in the keyring per account and API URL. `Debug` never prints the text.
-
 use super::Error;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -57,7 +55,6 @@ pub(crate) async fn load(user: &str, api_url: &str) -> Result<Option<Token>, Err
     Ok(usable(&String::from_utf8_lossy(&secret)))
 }
 
-/// Run on the tokio runtime.
 pub(crate) async fn save(user: &str, api_url: &str, token: &Token) -> Result<(), Error> {
     let keyring = crate::profile::keyring::open().await.map_err(fail)?;
     crate::profile::keyring::store(
@@ -71,7 +68,6 @@ pub(crate) async fn save(user: &str, api_url: &str, token: &Token) -> Result<(),
     .map_err(fail)
 }
 
-/// Run on the tokio runtime.
 pub(crate) async fn forget(user: &str, api_url: &str) -> Result<(), Error> {
     let keyring = crate::profile::keyring::open().await.map_err(fail)?;
     crate::profile::keyring::delete(
@@ -83,7 +79,7 @@ pub(crate) async fn forget(user: &str, api_url: &str) -> Result<(), Error> {
     .map_err(fail)
 }
 
-/// Called at sign-out, and it runs on the tokio runtime.
+/// Run on the tokio runtime.
 pub(crate) async fn forget_account(user: &str) -> Result<(), Error> {
     let keyring = crate::profile::keyring::open().await.map_err(fail)?;
     crate::profile::keyring::delete(
@@ -104,7 +100,6 @@ fn usable(text: &str) -> Option<Token> {
     (!text.is_empty()).then(|| Token::new(text.to_owned()))
 }
 
-// Keyed by `super::consent_key`.
 #[cfg(test)]
 type Tokens = std::collections::BTreeMap<String, String>;
 

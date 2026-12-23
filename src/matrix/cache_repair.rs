@@ -1,5 +1,5 @@
-//! Repairs a stale room event cache. Memory can hold a linked chunk the database lacks, which
-//! fails every write (`FOREIGN KEY constraint failed`). Resetting the room's cache fixes both.
+//! Repairs a stale room event cache. Memory can hold a linked chunk the database lacks, which fails
+//! every write (`FOREIGN KEY constraint failed`).
 
 use matrix_sdk::event_cache::EventCacheError;
 use matrix_sdk_ui::timeline::{Error as TimelineError, PaginationError};
@@ -9,7 +9,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::timeline::TimelineStatus;
 
-/// Network and permission errors don't count. A reset would only remove history.
+/// Network and permission errors don't count, as a reset would only remove history.
 pub(super) fn is_stale_cache(error: &TimelineError) -> bool {
     match error {
         TimelineError::EventCacheError(cache) => is_stale_storage(cache),
@@ -35,12 +35,11 @@ fn is_stale_storage(error: &EventCacheError) -> bool {
     }
 }
 
-/// Empties the room's event cache, losing its local history, and returns whether the reset ran.
-/// The caller must rebuild the timeline: `forget_room` drops the room from the caches, and
-/// subscribers of the old cache get no update from the new one.
+/// Empties the room's event cache, losing its local history. The caller must rebuild the timeline,
+/// as subscribers of the old cache get no update from the new one.
 pub(super) async fn reset_room_cache(timeline: &Timeline) -> bool {
     let room = timeline.room();
-    // The room cache has no `clear`, so ask the event cache to forget this room instead.
+    // The room cache has no `clear`, so ask the event cache to forget this room.
     let client = room.client();
     let Some(cache) = client.event_cache() else {
         return false;
@@ -60,9 +59,8 @@ pub(super) async fn reset_room_cache(timeline: &Timeline) -> bool {
     }
 }
 
-/// Like [`super::timeline::paginate_to`], but repairs a stale cache once and retries. The
-/// `repaired` latch lasts the timeline's life, which keeps a full disk from emptying the room
-/// each time. A repair reports [`TimelineStatus::Restarted`]. See [`reset_room_cache`].
+/// The `repaired` latch lasts the timeline's life, which keeps a full disk from emptying the room
+/// each time.
 pub(super) async fn paginate_repairing(
     timeline: &Timeline,
     target_total: usize,
@@ -79,12 +77,12 @@ pub(super) async fn paginate_repairing(
         return run;
     }
     let _ = status_tx.send(TimelineStatus::Restarted);
-    // The reset also drops the older-history token, and sync supplies a new one.
+    // The reset drops the older-history token too. Sync supplies a new one.
     super::timeline::paginate_to(timeline, target_total, page_budget).await
 }
 
-/// Status after the first fill. A stale cache a reset didn't repair is a failure. Anything else is
-/// idle. A short fill waits for a scroll up, and Loading would stay on in a quiet room.
+/// A short fill is idle as it waits for a scroll up, and Loading would stay on in a quiet
+/// room.
 pub(super) fn fill_status(run: &super::timeline::Paginated, items: usize) -> TimelineStatus {
     if run.stalled_on_cache && items == 0 {
         TimelineStatus::Failed

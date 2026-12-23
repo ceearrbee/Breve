@@ -7,7 +7,6 @@ use futures_util::StreamExt;
 use gtk::prelude::*;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use matrix_sdk::ruma::{event_id, room_id, user_id, EventId};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 use matrix_sdk_ui::timeline::RoomExt;
@@ -84,8 +83,7 @@ async fn run(second: Second) -> (usize, usize) {
     let id = event_id!("$dup");
     let own = user_id!("@example:localhost");
     assert_eq!(own.as_str(), OWN);
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_room_state_encryption().plain().mount().await;
     let delay = if race { 1500 } else { 0 };
     server
@@ -202,8 +200,7 @@ async fn test_copy_beside_other_event_dropped() {
 #[async_test]
 async fn test_send_appends_without_dropping_history() {
     let room_id = room_id!("!t2:localhost");
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_room_state_encryption().plain().mount().await;
     server
         .mock_room_send()

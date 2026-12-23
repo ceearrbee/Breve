@@ -1,5 +1,3 @@
-//! `ChatView` subclass internals: the template struct, construction and the `GObject` impls.
-
 use std::cell::{OnceCell, RefCell};
 
 use sourceview::prelude::{BufferExt, ViewExt};
@@ -33,12 +31,13 @@ pub struct ChatView {
     #[template_child]
     pub identity_note: TemplateChild<crate::support::notice::Notice>,
     #[template_child]
+    pub invite_note: TemplateChild<crate::support::notice::Notice>,
+    #[template_child]
     pub start_note: TemplateChild<crate::support::notice::Notice>,
     #[template_child]
     pub removal_card: TemplateChild<crate::support::notice::Notice>,
     #[template_child]
     pub server_notice_card: TemplateChild<crate::support::notice::Notice>,
-    /// The thread panel holds the only composer.
     pub(crate) composer_lent: std::cell::Cell<bool>,
     /// An input method holds uncommitted text, so its keys go to the input method.
     pub(crate) composer_preedit: std::cell::Cell<bool>,
@@ -76,6 +75,17 @@ pub struct ChatView {
     pub expression_button: TemplateChild<gtk::MenuButton>,
     #[template_child]
     pub attach_button: TemplateChild<gtk::MenuButton>,
+    #[template_child]
+    pub lock_button: TemplateChild<gtk::MenuButton>,
+    #[template_child]
+    pub lock_popover: TemplateChild<gtk::Popover>,
+    #[template_child]
+    pub lock_box: TemplateChild<gtk::Box>,
+    #[template_child]
+    pub lock_meaning: TemplateChild<gtk::Label>,
+    #[template_child]
+    pub lock_verified: TemplateChild<gtk::Label>,
+    pub(crate) lock: std::cell::Cell<crate::domain::trust_text::RoomLock>,
     #[template_child]
     pub attach_media_button: TemplateChild<gtk::Button>,
     #[template_child]
@@ -166,63 +176,42 @@ pub struct ChatView {
     pub(crate) picker: PickerState,
     pub(crate) log: OnceCell<TimelineLog>,
     pub(crate) earlier: EarlierState,
-    /// List model over the timeline that hides `ItemKind::Other`, unshown room event kinds (see
-    /// `crate::models::row_visible`) and the rows of a collapsed run.
     pub(crate) filtered: OnceCell<gtk::FilterListModel>,
-    /// Cached answer to "does the room have a readable row?", which selects the stack page.
     /// `None` means recompute.
     pub(crate) content_present: std::cell::Cell<Option<bool>>,
     pub(crate) filter: OnceCell<gtk::CustomFilter>,
     pub(crate) show_technical: std::cell::Cell<bool>,
-    /// Room event classes shown while the room isn't expanded. Each class uses the room's own
-    /// choice, else the Settings value. The filter runs per row and reads this, not Settings.
     pub(crate) event_choices: std::cell::Cell<crate::models::RoomEventChoices>,
-    /// Whether the `identities-changed` listener is installed. The handler lives on the
-    /// application, and `open` runs for each room this view shows.
     pub(crate) identities_watch: std::cell::Cell<bool>,
-    /// Set when the opener future resolves. The empty page shows only after the load.
     pub(crate) opened: std::cell::Cell<bool>,
-    /// Bumped per typing text change, so a newer change cancels an older one's delayed hide.
     pub(crate) typing_generation: crate::support::generation::Generation,
-    /// This is bumped on view reset. An older diff pump stops, as its indices refer to the old
-    /// store.
+    /// Bumped on view reset. An older diff pump must stop, as its indices refer to the old store.
     pub(crate) timeline_generation: crate::support::generation::Generation,
-    /// Bumped when the view leaves its conversation. A compose load or recording with an older
-    /// stamp belongs to the conversation it left. A trim doesn't bump it.
+    /// Bumped when the view leaves its conversation. A trim doesn't bump it.
     pub(crate) compose_generation: crate::support::generation::Generation,
     pub(crate) bound_window: std::cell::Cell<Option<(u32, u32)>>,
     pub(crate) media_sweep_trigger: OnceCell<Box<dyn Fn()>>,
-    /// Lets a reopen return to the thread instead of the room. `None` for a room's timeline.
     pub(crate) thread_root: RefCell<Option<matrix_sdk::ruma::OwnedEventId>>,
-    /// Room ID and thread root last opened, which keys [`Self::cache_repaired`] and gives each
-    /// conversation its own repair.
     pub(crate) repair_key: RefCell<String>,
-    /// Set when an event cache repair reopened the view. Limits repair to once per conversation, so
-    /// a store that stays broken doesn't reopen the room in a loop.
+    /// Limits event cache repair to once per conversation, so a broken store doesn't reopen the
+    /// room in a loop.
     pub(crate) cache_repaired: std::cell::Cell<bool>,
-    /// True for a thread view. Skips the thread-summary poll, which keeps the "N replies" badge off the
-    /// root in its own thread.
+    /// A thread view skips the thread-summary poll, which keeps the "N replies" badge off the root
+    /// in its own thread.
     pub(crate) is_thread: std::cell::Cell<bool>,
     pub(crate) scroll: ScrollState,
     pub(crate) read: ReadPosition,
-    /// 60 s timer that refreshes the relative time and heat of each loaded message.
-    /// `None` with no room open.
     pub(crate) reage_timer: RefCell<Option<glib::SourceId>>,
-    /// Typing watcher for the open room. A room switch aborts it, or each open would add another
-    /// live loop that writes the old room's typing text.
+    /// A room switch must abort it, or each open adds another live loop writing the old room's
+    /// typing text.
     pub(crate) typing_watch: RefCell<Option<glib::JoinHandle<()>>>,
     pub(crate) send_error_watch: RefCell<Option<glib::JoinHandle<()>>>,
     pub(crate) notices: NoticeState,
-    /// Row and filter updates from settings changes that arrived while another tab was
-    /// showing. Map applies them in one pass.
     pub(crate) pending_updates: std::cell::Cell<crate::settings::ChatUpdates>,
-    /// Room and thread root an out-of-sight open hasn't requested yet. History is the largest load and
-    /// waits for map.
+    /// History is the largest load, so an out-of-sight open waits for map.
     pub(crate) pending_timeline:
         RefCell<Option<(matrix_sdk::Room, Option<matrix_sdk::ruma::OwnedEventId>)>>,
     pub(crate) trim: super::trim::TrimState,
-    /// Window `is-active` watcher that sends a queued receipt on focus. Map connects it and unmap
-    /// disconnects it, so a closed tab leaves none.
     pub(crate) window_active_watch:
         RefCell<Option<(glib::WeakRef<gtk::Window>, glib::SignalHandlerId)>>,
     pub(crate) tab_grid_watch:
@@ -232,7 +221,7 @@ pub struct ChatView {
     pub(crate) room: RefCell<Option<RoomObject>>,
     pub(crate) avatar_zoom: std::cell::Cell<f64>,
     pub(crate) on_open_thread: RefCell<Option<super::OpenThreadHandler>>,
-    /// Removed on dispose: `gio::Settings` is global, so a closed tab's handler would outlive it.
+    /// Remove on dispose: `gio::Settings` is global, so a closed tab's handler would outlive it.
     pub(crate) settings_watch: RefCell<Option<glib::SignalHandlerId>>,
     pub(crate) composer: super::composer::ComposerState,
 }
@@ -262,12 +251,13 @@ impl ObjectSubclass for ChatView {
 }
 
 impl ChatView {
-    /// Each loop owns a channel, and dropping it ends the backend task and its SDK subscription.
+    /// Dropping a loop's channel ends the backend task and its SDK subscription.
     pub(crate) fn stop_watches(&self) {
         for watch in [
             &self.typing_watch,
             &self.notices.successor_watch,
             &self.notices.removal_watch,
+            &self.notices.partner_invite_watch,
             &self.notices.identity_watch,
             &self.send_error_watch,
         ] {
@@ -291,8 +281,8 @@ impl ObjectImpl for ChatView {
         if let Some(id) = self.settings_watch.take() {
             crate::settings::disconnect(id);
         }
-        // The completion popover has the composer text view as its parent, so that view must
-        // not be disposed while it holds a child.
+        // The completion popover is a child of the composer text view, so unparent it before that
+        // view is disposed.
         if let Some(popover) = self.composer.mention_popover.get() {
             popover.unparent();
         }
@@ -317,11 +307,9 @@ impl ObjectImpl for ChatView {
         focus.connect_enter(weak!(ring, move |_| ring.add_css_class("focused")));
         focus.connect_leave(weak!(ring, move |_| ring.remove_css_class("focused")));
         self.message_entry.add_controller(focus);
-        // A live region, so a screen reader speaks "... is typing" as it changes.
         self.typing_label
             .set_accessible_role(gtk::AccessibleRole::Status);
-        // A log role, so assistive technology reads a new row as an update. `announce_arrival`
-        // provides the text for a user at the bottom.
+        // A log role, so assistive technology reads a new row as an update.
         self.timeline_list
             .set_accessible_role(gtk::AccessibleRole::Log);
         super::log_keys::install(&self.timeline_list, &*self.message_entry);
@@ -346,6 +334,8 @@ impl ObjectImpl for ChatView {
             .connect_link_clicked(weak!(obj, move |_| obj.open_first_changed_profile()));
         self.removal_card
             .connect_button_clicked(weak!(obj, move |_| obj.close_after_removal()));
+        self.invite_note
+            .connect_button_clicked(weak!(obj, move |_| obj.invite_partner_again()));
         Self::setup_drop_target(&obj);
 
         obj.connect_map(super::ChatView::on_map);
@@ -396,7 +386,7 @@ impl ChatView {
                 ) && !item.tech_collapsed()
             }
         ));
-        // The earlier room's rows go first, and its store is empty until a join.
+        // The earlier room's rows go first.
         let parts = gtk::gio::ListStore::new::<gtk::gio::ListModel>();
         parts.append(&earlier.model());
         parts.append(&log.model());
@@ -405,7 +395,6 @@ impl ChatView {
         self.timeline_list
             .set_model(Some(&gtk::NoSelection::new(Some(filtered.clone()))));
         self.timeline_list.set_factory(Some(&row_factory(obj)));
-        // Message style is a CSS class on the list, and the settings watch updates it live.
         obj.apply_message_style();
         filtered.connect_items_changed(weak!(obj, move |_, _, _, _| {
             obj.invalidate_content_present();
@@ -414,6 +403,9 @@ impl ChatView {
         let _ = self.filtered.set(filtered);
         let _ = self.filter.set(filter);
         self.stack.set_visible_child_name("empty");
+        if let Some(page) = self.stack.child_by_name("empty") {
+            crate::support::advanced::hide_blocked_launchers(&page);
+        }
     }
 
     fn setup_settings_watch(&self, obj: &super::ChatView) {
@@ -421,8 +413,8 @@ impl ChatView {
             "chat-view",
             crate::settings::CHAT_VIEW_KEYS,
             weak!(obj, move |keys| {
-                // Only what the keys ask for. A factory rebuild is slow and a composer key must
-                // never cause one.
+                // Apply only what the keys ask for. A factory rebuild is slow and a composer key
+                // must never cause one.
                 obj.apply_settings_update(crate::settings::chat_updates(keys));
             }),
         );
@@ -435,11 +427,10 @@ impl ChatView {
             .connect_clicked(weak!(obj, move |_| obj.reopen()));
     }
 
-    // `notify::upper` and `notify::page-size` start a follow-scroll, except while one of our
-    // scrolls runs, as that scroll moves `upper`. `value-changed` is never ignored. It takes a
-    // running scroll to the end, or decides to follow.
+    // Skip the follow-scroll on `upper` and `page-size` while our own scroll runs, as it moves
+    // `upper`. Never ignore `value-changed`.
     fn setup_scroll_handlers(&self, obj: &super::ChatView) {
-        // Natural height, to keep an image from first measuring at its minimum.
+        // Natural height keeps an image from first measuring at its minimum.
         self.timeline_list
             .set_vscroll_policy(gtk::ScrollablePolicy::Natural);
 
@@ -459,7 +450,7 @@ impl ChatView {
         obj.follow_top_pills();
     }
 
-    // Dropped files or a browser image go through the confirm dialog, so nothing is sent unseen.
+    // Dropped files go through the confirm dialog, so nothing is sent unseen.
     fn setup_drop_target(obj: &super::ChatView) {
         let drop = gtk::DropTarget::new(glib::Type::INVALID, gdk::DragAction::COPY);
         drop.set_types(&[
@@ -513,11 +504,9 @@ impl ChatView {
 
     fn setup_composer(&self, obj: &super::ChatView) {
         {
-            // A GtkSourceView (for spellcheck) styled to look like a plain text field.
             self.message_entry.set_show_line_numbers(false);
             self.message_entry.set_highlight_current_line(false);
-            // Set no style scheme, as the default light code scheme would override
-            // `@view_bg_color`.
+            // Set no style scheme: the default light code scheme would override `@view_bg_color`.
             if let Some(buffer) = self
                 .message_entry
                 .buffer()
@@ -546,8 +535,6 @@ impl ChatView {
     }
 
     fn setup_composer_typing(&self, obj: &super::ChatView) {
-        // The SDK throttles repeated typing notices, and a send that empties the composer sends a
-        // stop.
         self.message_entry
             .buffer()
             .connect_changed(weak!(obj, move |buffer| {
@@ -557,12 +544,11 @@ impl ChatView {
                     obj.send_command(TimelineCommand::Typing(buffer.char_count() > 0));
                 }
                 let imp = obj.imp();
-                // One copy of the text per key serves every check below.
                 let text = obj.composer_text();
                 imp.composer_placeholder
                     .set_visible(buffer.char_count() == 0);
                 imp.send_button.set_sensitive(super::can_submit(&text));
-                obj.save_typed_draft(&text);
+                obj.save_draft_with(&text, super::drafts::set_while_typing);
                 if !obj.imp().composer.restoring_draft.get() {
                     obj.update_mention_popover();
                 }
@@ -576,6 +562,7 @@ impl ChatView {
 
     fn setup_composer_buttons(&self, obj: &super::ChatView) {
         obj.setup_voice();
+        obj.setup_encryption_badge();
         obj.setup_send_later();
         self.send_button
             .connect_clicked(weak!(obj, move |_| obj.send_message()));
@@ -592,7 +579,7 @@ impl ChatView {
         self.poll_button
             .connect_clicked(weak!(obj as view, move |_| {
                 view.imp().attach_button.popdown();
-                view.present_poll_dialog();
+                view.present_poll_dialog_prefilled(String::new(), Vec::new());
             }));
         self.location_button
             .connect_clicked(weak!(obj as view, move |_| {
@@ -600,8 +587,8 @@ impl ChatView {
                 view.share_location();
             }));
 
-        // Underline and spoiler have no Markdown form and use the HTML tag, as the SDK
-        // converter keeps inline HTML.
+        // Underline and spoiler have no Markdown form and use the HTML tag, which the SDK converter
+        // keeps.
         for (button, prefix, suffix) in [
             (&self.format_bold_button, "**", "**"),
             (&self.format_italic_button, "*", "*"),
@@ -653,13 +640,12 @@ impl ChatView {
             glib::Propagation::Proceed,
             move |_, keyval, keycode, mods| {
                 use gtk::gdk::Key;
-                // Enter, Tab and Up commit or move within the candidates of an input method.
                 if obj.imp().composer_preedit.get() {
                     return glib::Propagation::Proceed;
                 }
                 let shift = mods.contains(gtk::gdk::ModifierType::SHIFT_MASK);
-                // Shift changes a punctuation key's symbol: "." becomes ">", or ":" on some
-                // layouts. The quote key reads the key without Shift.
+                // Shift changes a punctuation key's symbol on some layouts, so the quote key reads
+                // the key without Shift.
                 let keyval =
                     match obj
                         .display()
@@ -673,7 +659,6 @@ impl ChatView {
                     return glib::Propagation::Stop;
                 }
                 match keyval {
-                    // An open completion list takes Enter (accept) and Escape (close) first.
                     Key::Return | Key::KP_Enter
                         if super::helpers::accepts_completion(mods) && obj.completion_open() =>
                     {
@@ -700,8 +685,8 @@ impl ChatView {
                         glib::Propagation::Stop
                     }
                     Key::Tab if obj.accept_tab_completion() => glib::Propagation::Stop,
-                    // These must come before the edit-last-message arm. A lone `/command` matches
-                    // both, and the list wins.
+                    // Must come before the edit-last-message arm: a lone `/command` matches both,
+                    // and the list wins.
                     Key::Down if obj.move_completion_selection(1) => glib::Propagation::Stop,
                     Key::Up if obj.move_completion_selection(-1) => glib::Propagation::Stop,
                     Key::BackSpace
@@ -720,14 +705,14 @@ impl ChatView {
                     {
                         glib::Propagation::Stop
                     }
-                    Key::Escape if obj.in_compose_context() => {
+                    Key::Escape if obj.imp().composer.in_context() => {
                         obj.after_leaving_edit(super::ChatView::cancel_compose);
                         glib::Propagation::Stop
                     }
                     Key::Up
                         if !shift
                             && obj.composer_is_empty()
-                            && !obj.in_compose_context()
+                            && !obj.imp().composer.in_context()
                             && obj.edit_last_own_message() =>
                     {
                         glib::Propagation::Stop
@@ -748,7 +733,6 @@ impl ChatView {
 impl WidgetImpl for ChatView {}
 impl BinImpl for ChatView {}
 
-// Late focus would interrupt typing in a text field other than `entry`.
 fn typing_elsewhere(entry: &sourceview::View) -> bool {
     entry
         .root()

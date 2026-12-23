@@ -1,5 +1,4 @@
-//! `/invite` helpers: argument parsing, name resolution and the result summary.
-
+use gettextrs::gettext;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -19,12 +18,10 @@ pub(super) fn split_invitees(args: &str) -> Vec<String> {
 pub(super) enum NoUserMatch {
     Nobody,
     Several,
-    /// One user whose name only contains the word. It holds the name, or the user ID.
     Near(String),
 }
 
-/// Matches `name` against the display name or user ID local part, ignoring case. The directory
-/// returns users whose name merely contains the word, so a single hit isn't enough.
+/// The directory returns users whose name merely contains the word, so a single hit isn't enough.
 pub(super) fn pick_user_id(found: &[UserSearchResult], name: &str) -> Result<String, NoUserMatch> {
     let key = crate::support::casefold::key(name.trim_start_matches('@'));
     let mut same = found.iter().filter(|person| {
@@ -49,9 +46,7 @@ pub(super) fn pick_user_id(found: &[UserSearchResult], name: &str) -> Result<Str
 pub(super) fn invite_summary(invited: &[String], failed: &[String]) -> String {
     let mut parts = Vec::new();
     if !invited.is_empty() {
-        parts.push(
-            gettextrs::gettext("You invited {people}.").replace("{people}", &invited.join(", ")),
-        );
+        parts.push(gettext("You invited {people}.").replace("{people}", &invited.join(", ")));
     }
     if !failed.is_empty() {
         parts.push(failed.join(" "));
@@ -59,8 +54,6 @@ pub(super) fn invite_summary(invited: &[String], failed: &[String]) -> String {
     parts.join(" ")
 }
 
-/// Invites users one at a time, waiting and retrying after a rate limit. Returns who was
-/// invited and, in input order, each user who wasn't, with the reason.
 pub(crate) async fn send_invites(
     room: &matrix_sdk::Room,
     named_users: Vec<(String, OwnedUserId)>,
@@ -68,7 +61,6 @@ pub(crate) async fn send_invites(
     reason: impl Fn(matrix_sdk::Error) -> String,
 ) -> (Vec<String>, Vec<(String, String)>) {
     let named_users = unique_users(named_users);
-    // Last refusal per user, which a successful attempt removes.
     let refusals: Mutex<HashMap<String, String>> = Mutex::new(HashMap::new());
     let (refusals, reason) = (&refusals, &reason);
     each_paced(named_users.clone(), pacing, |(name, id)| async move {
@@ -233,9 +225,8 @@ mod tests {
 
         #[tokio::test]
         async fn refused_invite_listed_with_reason() {
-            let server = MatrixMockServer::new().await;
-            let room =
-                crate::test_support::mock_joined_room(&server, room_id!("!inv:localhost")).await;
+            let (server, room) =
+                crate::test_support::mock_server_room(room_id!("!inv:localhost")).await;
             let ok = ResponseTemplate::new(200).set_body_json(json!({}));
             answer(&server, "@alice:localhost", ok.clone()).await;
             answer(
@@ -264,9 +255,8 @@ mod tests {
 
         #[tokio::test]
         async fn rate_limit_tries_again() {
-            let server = MatrixMockServer::new().await;
-            let room =
-                crate::test_support::mock_joined_room(&server, room_id!("!limit:localhost")).await;
+            let (server, room) =
+                crate::test_support::mock_server_room(room_id!("!limit:localhost")).await;
             Mock::given(method("POST"))
                 .and(path_regex(r"/invite$"))
                 .respond_with(ResponseTemplate::new(429).set_body_json(json!({

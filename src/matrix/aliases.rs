@@ -1,6 +1,3 @@
-//! Alternative aliases in `m.room.canonical_alias`. Adding a local alias publishes it to the
-//! directory first and removing one clears both. Other homeservers own their directories.
-
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::OwnedRoomAliasId;
@@ -24,7 +21,6 @@ pub(crate) async fn room_aliases(room: &Room) -> RoomAliases {
     }
 }
 
-/// Accepts `#name:server` or a bare name on the homeserver `own` and rejects whitespace.
 pub(crate) fn parse_alias(input: &str, own: &str) -> Option<OwnedRoomAliasId> {
     let input = input.trim();
     if input.is_empty() || input.contains(char::is_whitespace) {
@@ -32,7 +28,6 @@ pub(crate) fn parse_alias(input: &str, own: &str) -> Option<OwnedRoomAliasId> {
     }
     let full = match (input.starts_with('#'), input.contains(':')) {
         (true, true) => input.to_owned(),
-        // `#team` is a name on the user's homeserver, like `team`.
         (true, false) => format!("{input}:{own}"),
         (false, true) => format!("#{input}"),
         (false, false) => format!("#{input}:{own}"),
@@ -40,7 +35,6 @@ pub(crate) fn parse_alias(input: &str, own: &str) -> Option<OwnedRoomAliasId> {
     OwnedRoomAliasId::try_from(full).ok()
 }
 
-// `None` when `alias` is already listed or is the main address.
 fn with_added(
     others: &[OwnedRoomAliasId],
     main: Option<&OwnedRoomAliasId>,
@@ -54,8 +48,8 @@ fn with_added(
     Some(list)
 }
 
-/// Main and alternative aliases from the homeserver. The local store lags behind recent changes,
-/// and a list built from it would undo them.
+/// Read from the homeserver as the local store lags, and a list built from it would undo
+/// recent changes.
 pub(crate) async fn fetch_aliases(
     room: &Room,
 ) -> Result<(Option<OwnedRoomAliasId>, Vec<OwnedRoomAliasId>), RoomSettingsError> {
@@ -75,13 +69,12 @@ pub(crate) async fn add_alias(room: &Room, input: &str) -> Result<(), RoomSettin
         return Err(RoomSettingsError::AlreadyListed);
     }
     let privacy = room.privacy_settings();
-    // `published` is false when the alias already leads somewhere.
     let published =
         alias.server_name() == own && privacy.publish_room_alias_in_room_directory(&alias).await?;
     if !published && room.client().resolve_room_alias(&alias).await?.room_id != room.room_id() {
         return Err(RoomSettingsError::AliasTaken);
     }
-    // This reads the list again before the write. Another admin may have changed it meanwhile.
+    // Read the list again before the write. Another admin may have changed it meanwhile.
     let written = match fetch_aliases(room).await {
         Ok((main, others)) => {
             let list = with_added(&others, main.as_ref(), &alias).unwrap_or(others);
@@ -93,7 +86,7 @@ pub(crate) async fn add_alias(room: &Room, input: &str) -> Result<(), RoomSettin
         Err(error) => Err(error),
     };
     if let Err(error) = written {
-        // Roll back the directory entry this call made, or it would hold an alias no room lists.
+        // Roll back this call's directory entry, or it holds an alias no room lists.
         if published {
             if let Err(error) = room.client().remove_room_alias(&alias).await {
                 // The error text can include the request path, which names the alias.
@@ -110,16 +103,13 @@ pub(crate) async fn remove_alias(room: &Room, alias: &str) -> Result<(), RoomSet
     let alias = OwnedRoomAliasId::try_from(alias).map_err(|_| RoomSettingsError::Alias)?;
     let (main, others) = fetch_aliases(room).await?;
     let list: Vec<OwnedRoomAliasId> = others.into_iter().filter(|other| *other != alias).collect();
-    // If the alias is also the main one, only its copy in the list goes and the directory
-    // entry stays.
+    // For an alias that is also the main one, keep the directory entry.
     let leads_here = main.as_ref() != Some(&alias) && directory_leads_here(room, &alias).await?;
     let privacy = room.privacy_settings();
     privacy.update_canonical_alias(main, list).await?;
     remove_from_directory(room, &alias, leads_here).await
 }
 
-/// Makes a listed alias the main one. The old main moves to the alternatives. No directory entry
-/// changes.
 pub(crate) async fn make_main(room: &Room, alias: &str) -> Result<(), RoomSettingsError> {
     let alias = OwnedRoomAliasId::try_from(alias).map_err(|_| RoomSettingsError::Alias)?;
     let (main, others) = fetch_aliases(room).await?;
@@ -150,8 +140,8 @@ fn main_swapped(
         })
 }
 
-/// Whether `alias` is in our homeserver's directory and leads to `room`. Other homeservers own
-/// their directories, and an alias that leads elsewhere isn't ours. Runs before any write.
+/// Another homeserver owns its directory, and an alias that leads elsewhere isn't ours. Call before
+/// any write.
 pub(crate) async fn directory_leads_here(
     room: &Room,
     alias: &matrix_sdk::ruma::RoomAliasId,
@@ -269,9 +259,8 @@ mod directory_tests {
 
     #[async_test]
     async fn test_change_uses_server_list() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         mock_alt_aliases(&server, &["#first:localhost"]).await;
         server
             .mock_room_directory_resolve_alias()
@@ -300,9 +289,8 @@ mod directory_tests {
 
     #[async_test]
     async fn test_refused_write_rolls_back() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         mock_alt_aliases(&server, &[]).await;
         server
             .mock_room_directory_resolve_alias()
@@ -335,9 +323,8 @@ mod directory_tests {
 
     #[async_test]
     async fn test_listed_address_says_so() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         mock_alt_aliases(&server, &["#team:localhost"]).await;
         server
             .mock_room_directory_create_room_alias()
@@ -354,9 +341,8 @@ mod directory_tests {
 
     #[async_test]
     async fn test_alias_copy_removal_skips_directory() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         wiremock::Mock::given(wiremock::matchers::method("GET"))
             .and(wiremock::matchers::path_regex(
                 r"/rooms/.*/state/m\.room\.canonical_alias",
@@ -388,9 +374,8 @@ mod directory_tests {
 
     #[async_test]
     async fn test_stale_alias_removal_spares_main() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         wiremock::Mock::given(wiremock::matchers::method("GET"))
             .and(wiremock::matchers::path_regex(
                 r"/rooms/.*/state/m\.room\.canonical_alias",
@@ -425,9 +410,8 @@ mod directory_tests {
 
     #[async_test]
     async fn test_alias_for_other_room_refused() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         mock_alt_aliases(&server, &[]).await;
         server
             .mock_room_directory_resolve_alias()
@@ -450,9 +434,8 @@ mod directory_tests {
 
     #[async_test]
     async fn test_alias_already_here_is_added() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         mock_alt_aliases(&server, &[]).await;
         server
             .mock_room_directory_resolve_alias()
@@ -474,9 +457,8 @@ mod directory_tests {
 
     #[async_test]
     async fn test_removal_leaves_local_aliases() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         mock_alt_aliases(&server, &["#first:localhost", "#gone:matrix.org"]).await;
         server
             .mock_room_send_state()
@@ -495,9 +477,8 @@ mod directory_tests {
 
     #[async_test]
     async fn test_only_own_alias_leaves_directory() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         server
             .mock_room_directory_resolve_alias()
             .for_alias("#elsewhere:localhost")

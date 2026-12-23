@@ -1,6 +1,3 @@
-//! Closing the buddy-list window can ask, run in the background or quit. The close dialog writes
-//! the choice when the user opts out of being asked. The Notifications page can change it.
-
 use gtk::prelude::ToVariant;
 
 use super::keys::{CLOSE_ACTION, OPEN_AT_LOGIN};
@@ -24,7 +21,6 @@ impl CloseAction {
         }
     }
 
-    /// An unknown value gives Ask, which loses nothing.
     pub(crate) fn from_key(value: &str) -> Self {
         match value {
             "background" => Self::Background,
@@ -34,7 +30,6 @@ impl CloseAction {
     }
 }
 
-/// A stored Background becomes Ask where a hidden window can't come back.
 pub(crate) fn close_action() -> CloseAction {
     CloseAction::from_key(&CLOSE_ACTION.get()).where_window_returns(background_can_return())
 }
@@ -48,8 +43,8 @@ impl CloseAction {
     }
 }
 
-/// True if a hidden buddy list can come back through the tray icon or GNOME's background-apps
-/// list. `WSLg` and a bare window manager have neither.
+/// True if a hidden buddy list can return by tray or background-apps list. `WSLg` and bare window
+/// managers have neither.
 pub(crate) fn background_can_return() -> bool {
     can_return_from(
         crate::shell::tray::available(),
@@ -71,7 +66,6 @@ pub(crate) fn set_close_action(action: CloseAction) {
     CLOSE_ACTION.set(action.as_key());
 }
 
-/// Main's setting in every profile: all of them share one login entry.
 pub(crate) fn open_at_login() -> bool {
     SETTINGS.with(|s| s.of_main().flag(OPEN_AT_LOGIN))
 }

@@ -1,6 +1,3 @@
-//! Favorite and Low Priority in a tab's room menu, sharing [`crate::shell::room_prefs`] with the
-//! roster row menu. Sync keeps the check marks current, as another device can change a tag.
-
 use super::*;
 use crate::shell::room_prefs::{self, Tag, Tags};
 
@@ -45,8 +42,7 @@ impl RoomTab {
         }
     }
 
-    // Updates the menu items immediately. If the homeserver refuses, restores the room's real
-    // tags.
+    // Updates the menu items at once and restores the room's real tags if the homeserver refuses.
     fn set_priority(&self, tag: Tag, on: bool) {
         let Some(room) = self.imp().room.borrow().clone() else {
             return;

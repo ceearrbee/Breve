@@ -1,6 +1,3 @@
-//! Remembers which conversations were open and reopens them at session start. The record is a
-//! flat list of room IDs and thread roots, and tab-grouping settings decide where each goes.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use matrix_sdk::ruma::RoomId;
@@ -9,27 +6,23 @@ use super::MatrixClientApplication;
 
 const CLOSED_RING: usize = 10;
 
-// Separates the room ID and the thread root in one record entry. No room or event ID contains
-// `|`, which lets the `open-rooms` schema keep its `as` type.
+// No room or event ID contains `|`, which lets the `open-rooms` schema keep its `as` type.
 const THREAD_MARK: char = '|';
 
-// Marks a second view of a room at the start of a record entry: `+` for view 1, `++` for view 2.
-// A room ID starts with `!`, which keeps a room's own entry from starting with the mark.
+// `+` marks view 1 and `++` view 2. A room ID starts with `!`, so a room's own entry never starts
+// with the mark.
 const VIEW_MARK: char = '+';
 
-/// A room and its thread are separate conversations, so separate entries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ClosedTab {
     pub(crate) room_id: String,
     pub(crate) thread_root: Option<String>,
-    /// 0 for the room's tab, n for view n from Open in New Tab.
     pub(crate) view: u32,
 }
 use crate::chat_window::ChatWindow;
 use crate::window::MatrixClientWindow;
 
 impl MatrixClientApplication {
-    /// The list has no duplicates. A thread entry carries its root and the replay opens it.
     pub(super) fn open_rooms_ordered(&self) -> Vec<String> {
         let mut ordered: Vec<String> = Vec::new();
         for window in self.windows() {
@@ -49,7 +42,6 @@ impl MatrixClientApplication {
         ordered
     }
 
-    /// A tab docked beside the buddy list doesn't count.
     pub(super) fn rooms_open_apart(&self) -> std::collections::HashSet<String> {
         self.windows()
             .iter()
@@ -79,23 +71,20 @@ impl MatrixClientApplication {
         crate::settings::set_open_rooms(&record, current, layout.as_deref());
     }
 
-    /// Stops recording until the next session starts, which lets a teardown keep the record. An
-    /// expired session keeps it for a later sign-in to the same account.
+    /// Stops recording so a teardown keeps the record. An expired session keeps it for a later
+    /// sign-in to the same account.
     pub(super) fn stop_recording_open_rooms(&self) {
         self.imp().replaying.set(true);
         self.imp().replay.bump();
     }
 
-    /// Called on sign-out, before the windows close.
     pub(super) fn forget_open_rooms(&self) {
         self.stop_recording_open_rooms();
-        crate::settings::clear_open_rooms();
+        crate::settings::set_open_rooms(&[], None, None);
     }
 
-    /// Returns the number of tabs that will open, for [`crate::window::initial_page`].
     pub(super) fn reopen_saved_rooms(&self) -> usize {
         let imp = self.imp();
-        // A teardown left recording stopped. This session takes it over now.
         imp.replaying.set(true);
         let stamp = imp.replay.bump();
         let queue = self.replay_queue();
@@ -116,12 +105,11 @@ impl MatrixClientApplication {
         opened
     }
 
-    // A room the client doesn't know is left out. The count is the number of tabs that will open.
     fn replay_queue(&self) -> Vec<String> {
         if !crate::settings::REOPEN_ROOMS.get() {
             return Vec::new();
         }
-        let record = crate::settings::open_rooms();
+        let record = crate::settings::OPEN_ROOMS.get();
         if record.is_empty() {
             return Vec::new();
         }
@@ -142,8 +130,6 @@ impl MatrixClientApplication {
         state
     }
 
-    /// Opens one conversation per main-loop turn so the buddy list can draw and respond. Only the
-    /// last entry is raised. A teardown or a newer replay ends the chain for `stamp`.
     pub(super) fn open_one_each_turn(&self, queue: Vec<String>, stamp: u64) {
         if !self.imp().replay.is_current(stamp) {
             return;
@@ -170,7 +156,6 @@ impl MatrixClientApplication {
         glib::idle_add_local_once(weak!(self as app, move || app.open_one_each_turn(rest, stamp)));
     }
 
-    /// Ignored during a replay or a sign-out.
     pub(crate) fn remember_closed_room(
         &self,
         room_id: &str,
@@ -188,10 +173,9 @@ impl MatrixClientApplication {
         push_closed(&mut self.imp().closed_rooms.borrow_mut(), entry);
     }
 
-    /// Skips rooms the client no longer knows. Returns true if a conversation opened.
     pub(crate) fn reopen_closed_room(&self) -> bool {
         loop {
-            // The borrow ends here: `reopen_one` opens a window.
+            // The borrow must end here, as `reopen_one` opens a window.
             let next = self.imp().closed_rooms.borrow_mut().pop();
             let Some(entry) = next else {
                 return false;
@@ -202,7 +186,6 @@ impl MatrixClientApplication {
         }
     }
 
-    // Returns `false` for a room the client doesn't know.
     fn reopen_one(&self, id: &str, raise: crate::chat_window::Raise) -> bool {
         let entry = decode_entry(id);
         let Ok(room_id) = RoomId::parse(&entry.room_id) else {
@@ -211,7 +194,6 @@ impl MatrixClientApplication {
         let Some(client) = self.imp().session.borrow().clone() else {
             return false;
         };
-        // A room the user left or was banned from since closing it isn't a conversation.
         let Some(room) = client
             .get_room(&room_id)
             .filter(|room| reopenable(Some(room.state())))
@@ -239,9 +221,8 @@ impl MatrixClientApplication {
     }
 }
 
-// Replay order of `known`: oldest first (the record is newest first), a second view after its
-// room's tab so the room doesn't raise over it, and the on-screen tab again at the end. Opening an
-// open tab raises it and adds none.
+// The record is newest first. A second view follows its room's tab so the room doesn't raise over
+// it.
 fn replay_order(known: &[String], current: Option<&str>) -> Vec<String> {
     let mut queue: Vec<String> = known.iter().rev().cloned().collect();
     queue.sort_by_key(|entry| decode_entry(entry).view);
@@ -253,7 +234,6 @@ fn replay_order(known: &[String], current: Option<&str>) -> Vec<String> {
     queue
 }
 
-/// One [`VIEW_MARK`] per view number.
 pub(crate) fn encode_tab(room_id: &str, thread_root: Option<&str>, view: u32) -> String {
     let marks: String =
         std::iter::repeat_n(VIEW_MARK, usize::try_from(view).unwrap_or(0)).collect();
@@ -263,7 +243,6 @@ pub(crate) fn encode_tab(room_id: &str, thread_root: Option<&str>, view: u32) ->
     }
 }
 
-/// The inverse of [`encode_tab`]. An entry with no mark is the room itself.
 pub(crate) fn decode_entry(entry: &str) -> ClosedTab {
     let body = entry.trim_start_matches(VIEW_MARK);
     // The mark is one byte, so the byte count is the mark count.
@@ -286,7 +265,6 @@ fn encode_entry(entry: &ClosedTab) -> String {
     encode_tab(&entry.room_id, entry.thread_root.as_deref(), entry.view)
 }
 
-// Removes duplicates by the full entry, so a room and its thread stay separate.
 fn push_closed(ring: &mut Vec<ClosedTab>, entry: ClosedTab) {
     ring.retain(|held| held != &entry);
     ring.push(entry);
@@ -295,8 +273,6 @@ fn push_closed(ring: &mut Vec<ClosedTab>, entry: ClosedTab) {
     }
 }
 
-// Entries of `record` whose room passes [`reopenable`]. A record that holds only left rooms
-// gives none and the window shows Home.
 fn known_entries(
     record: &[String],
     state_of: impl Fn(&str) -> Option<matrix_sdk::RoomState>,
@@ -392,18 +368,11 @@ mod tests {
         assert!(replay_order(&[], Some("!first:example.org")).is_empty());
     }
 
-    fn test_app() -> crate::application::MatrixClientApplication {
-        crate::application::MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gtk::gio::ApplicationFlags::NON_UNIQUE,
-        )
-    }
-
     #[test]
     fn old_replay_chain_leaves_flag_set() {
         use gtk::subclass::prelude::*;
         skip_without_gtk!();
-        let app = test_app();
+        let app = crate::test_support::breve_app();
         app.imp().replaying.set(true);
         let stamp = app.imp().replay.bump();
         app.stop_recording_open_rooms();
@@ -415,7 +384,7 @@ mod tests {
     fn finished_replay_resumes_recording() {
         use gtk::subclass::prelude::*;
         skip_without_gtk!();
-        let app = test_app();
+        let app = crate::test_support::breve_app();
         app.imp().replaying.set(true);
         let stamp = app.imp().replay.bump();
         app.open_one_each_turn(Vec::new(), stamp);
@@ -426,10 +395,7 @@ mod tests {
     fn closed_tab_remembered_unless_replaying() {
         use gtk::subclass::prelude::*;
         skip_without_gtk!();
-        let app = crate::application::MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gtk::gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         app.remember_closed_room("", None, 0);
         assert!(app.imp().closed_rooms.borrow().is_empty());
         app.remember_closed_room("!a:example.org", Some("$root".to_owned()), 2);

@@ -1,14 +1,21 @@
-//! Text of a room event from its raw content, with memberships reusing the timeline's sentences.
-
+use gettextrs::gettext;
 use serde_json::Value;
 
 use crate::matrix::RoomEventEntry;
 
-/// `name_of` gives the name of a user ID. `None` for a change with nothing visible to the user.
 pub(crate) fn line(event: &RoomEventEntry, name_of: &dyn Fn(&str) -> String) -> Option<String> {
     let name = name_of(&event.sender);
     if event.event_type == "m.room.member" {
         return membership_line(event, &name_of(&event.state_key), &name);
+    }
+    if crate::matrix::ROOM_PACK_TYPES.contains(&event.event_type.as_str()) {
+        let line = crate::domain::state_change::pack_line(
+            &event.content,
+            event.prev.as_ref(),
+            &event.state_key,
+            &name,
+        );
+        return Some(line);
     }
     if let Some(line) = crate::domain::state_change::describe(
         &event.event_type,
@@ -26,7 +33,6 @@ fn membership(content: Option<&Value>) -> Option<&str> {
     content?.get("membership")?.as_str()
 }
 
-// Phrased the same way as the timeline. `actor` is the sender's name.
 fn membership_line(event: &RoomEventEntry, name: &str, actor: &str) -> Option<String> {
     use crate::domain::membership_line::{sentence, transition_of};
     let by_self = event.sender == event.state_key;
@@ -53,25 +59,19 @@ fn profile_line(event: &RoomEventEntry, name: &str) -> Option<String> {
     };
     let changed = |key: &str| field(Some(&event.content), key) != field(event.prev.as_ref(), key);
     let sentence = match (changed("displayname"), changed("avatar_url")) {
-        (true, true) => gettextrs::gettext("{name} changed their display name and picture"),
-        (true, false) => gettextrs::gettext("{name} changed their display name"),
-        (false, true) => gettextrs::gettext("{name} changed their picture"),
+        (true, true) => gettext("{name} changed their display name and picture"),
+        (true, false) => gettext("{name} changed their display name"),
+        (false, true) => gettext("{name} changed their picture"),
         (false, false) => return None,
     };
     Some(sentence.replace("{name}", name))
 }
 
-// With `{name}` for the user who made it.
 fn other_line(event_type: &str) -> String {
-    match event_type {
-        "m.room.create" => gettextrs::gettext("{name} created the room"),
-        "m.room.encryption" => gettextrs::gettext("{name} turned on encryption"),
-        "m.room.tombstone" => gettextrs::gettext("{name} upgraded the room"),
-        "m.room.name" => gettextrs::gettext("{name} changed the room name"),
-        "m.room.topic" => gettextrs::gettext("{name} changed the topic"),
-        "m.room.power_levels" => gettextrs::gettext("{name} changed the permissions"),
-        "m.room.server_acl" => gettextrs::gettext("{name} changed the server access list"),
-        other => gettextrs::gettext("{name} changed {type}").replace("{type}", other),
+    if event_type.starts_with("m.") {
+        crate::domain::state_change::general_line(event_type, "{name}")
+    } else {
+        gettext("{name} changed {type}").replace("{type}", event_type)
     }
 }
 
@@ -264,5 +264,29 @@ mod tests {
             line(&custom, &name).as_deref(),
             Some("Bo changed org.example.x")
         );
+        let rule = event(
+            "m.policy.rule.user",
+            "@bob:example.org",
+            "rule",
+            serde_json::json!({}),
+            None,
+        );
+        assert_eq!(
+            line(&rule, &name).as_deref(),
+            Some("Bo changed a ban rule for users")
+        );
+        for event_type in crate::matrix::ROOM_PACK_TYPES {
+            let pack = event(
+                event_type,
+                "@bob:example.org",
+                "kagi",
+                serde_json::json!({}),
+                Some(serde_json::json!({"images": {"cat": {"url": "mxc://example.org/a"}}})),
+            );
+            assert_eq!(
+                line(&pack, &name).as_deref(),
+                Some("Bo removed the sticker pack “kagi”")
+            );
+        }
     }
 }

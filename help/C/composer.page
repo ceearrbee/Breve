@@ -28,7 +28,7 @@
     installed. You can toggle this under <gui>Composer</gui> on the
     <gui>Conversations</gui> page of Settings.</p>
 
-    <p>Two quick shortcuts act on your most recent message:
+    <p>Two shortcuts act on your most recent message:
     <code>s/old/new</code> replaces the first <em>old</em> with <em>new</em>,
     and <code>+:thumbsup:</code> (or <code>+</code> followed by an emoji) adds
     a reaction. If your last message can't be edited or doesn't contain that
@@ -44,7 +44,8 @@
       <item><p>Type <code>:</code> followed by a word to search emoji and
       emoticons.</p></item>
       <item><p>Type <code>/</code> for slash commands, or <code>/help</code> to
-      list them all.</p></item>
+      list them. Commands for experts are listed only with <gui>Show advanced
+      options</gui> on in Settings.</p></item>
     </list>
 
     <p>Use the arrow keys and <key>Tab</key> (or click) to accept a suggestion.
@@ -79,7 +80,7 @@
     any image in a chat, even in encrypted rooms) to add stickers, and click
     <gui>×</gui> to remove one. Members with permission to edit the room can
     also manage the room's pack. Breve reads both legacy packs and Matrix 1.19
-    packs, and writes the legacy format for broad compatibility.</p>
+    packs, and writes the legacy format so more clients can read it.</p>
 
     <p>Select <gui>Import Pack…</gui> in <gui>My Stickers</gui> and enter a
     room address to copy its stickers into your pack (uncheck <gui>Leave room after importing</gui> if you want to stay). Select <gui>Edit
@@ -101,7 +102,7 @@
   <section id="search">
     <title>Web and image search</title>
     <p>Use the Search tab or type <cmd>/search</cmd> followed by your query and
-    press <key>Enter</key>:</p>
+    press <key>Enter</key>. <link xref="parental-controls"/> can block it.</p>
 
     <terms>
       <item>
@@ -128,8 +129,8 @@
     <title>Setting up GIF search</title>
     <p>Breve uses KLIPY or GIPHY for GIF search (choose your <gui>GIF
     provider</gui> under Privacy and Network in Settings). Both services require
-    a free per-app API key. Some builds include one, and adding your own key
-    overrides it and saves securely in your system keyring:</p>
+    a free per-app API key. Some builds include one, and your own key
+    overrides it and is saved in your system keyring:</p>
 
     <steps>
       <item><p>Open <gui>Settings</gui>, go to <gui>Privacy and Network</gui>,

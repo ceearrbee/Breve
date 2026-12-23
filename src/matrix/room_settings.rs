@@ -1,3 +1,4 @@
+use gettextrs::gettext;
 use matrix_sdk::notification_settings::RoomNotificationMode;
 use matrix_sdk::ruma::api::client::room::upgrade_room;
 use matrix_sdk::ruma::api::client::room::Visibility;
@@ -43,7 +44,6 @@ pub(crate) enum RoomSettingsError {
 
 from_panicked!(RoomSettingsError, |panicked| Self::Sdk(panicked.into()));
 
-/// Decoupled from the SDK enum so the GTK side never depends on `matrix-sdk` types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotifMode {
     Default,
@@ -97,18 +97,15 @@ pub(crate) struct RoomDetails {
     pub alias: Option<String>,
     pub room_id: String,
     pub member_count: u64,
-    /// Bridge service members (`io.element.functional_members`); `None` until members load.
     pub service_count: Option<u64>,
     pub can_edit_name: bool,
     pub can_edit_topic: bool,
     pub notif_mode: NotifMode,
-    /// `None` while the state is unknown.
     pub encrypted: Option<bool>,
     pub can_ban: bool,
     pub can_edit_avatar: bool,
-    /// The room state names an avatar, loaded or not.
     pub has_avatar: bool,
-    /// How long the homeserver keeps messages (MSC1763); `None` is no policy or no answer.
+    /// How long the homeserver keeps messages (MSC1763). `None` is no policy or no answer.
     pub retention: Option<Retention>,
 }
 
@@ -118,8 +115,6 @@ pub(crate) struct Retention {
     pub min_lifetime_ms: Option<u64>,
 }
 
-// This returns `None` while members aren't synced, and the main count stays the homeserver's
-// summary.
 async fn service_count(room: &Room) -> Option<u64> {
     let known = room.joined_user_ids().await.ok()?.len();
     let humans = room
@@ -143,14 +138,14 @@ pub(crate) fn members_line(member_count: u64, service_count: Option<u64>) -> Str
 
 pub(crate) fn retention_line(retention: Option<Retention>) -> String {
     let Some(retention) = retention else {
-        return gettextrs::gettext("The homeserver keeps messages in this room");
+        return gettext("The homeserver keeps messages in this room");
     };
     match (retention.max_lifetime_ms, retention.min_lifetime_ms) {
-        (Some(max), _) => gettextrs::gettext("The homeserver deletes messages after {n}")
+        (Some(max), _) => gettext("The homeserver deletes messages after {n}")
             .replace("{n}", &lifetime_words(max)),
-        (None, Some(min)) => gettextrs::gettext("The homeserver keeps messages for at least {n}")
+        (None, Some(min)) => gettext("The homeserver keeps messages for at least {n}")
             .replace("{n}", &lifetime_words(min)),
-        (None, None) => gettextrs::gettext("The homeserver keeps messages in this room"),
+        (None, None) => gettext("The homeserver keeps messages in this room"),
     }
 }
 
@@ -167,8 +162,6 @@ fn lifetime_words(ms: u64) -> String {
     }
 }
 
-/// Returns `None` with no support (see `effective_retention`) or no policy, and the row hides in
-/// both cases.
 pub(crate) async fn room_retention(room: &Room) -> Option<Retention> {
     let content = room.effective_retention(true).await.ok().flatten()?;
     let retention = Retention {
@@ -183,7 +176,6 @@ fn duration_ms(lifetime: std::time::Duration) -> u64 {
     u64::try_from(lifetime.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// `text/html` form of `m.topic`, or `None` without one.
 pub(crate) async fn formatted_topic(room: &Room) -> Option<String> {
     use matrix_sdk::ruma::events::room::topic::RoomTopicEventContent;
 
@@ -193,7 +185,6 @@ pub(crate) async fn formatted_topic(room: &Room) -> Option<String> {
         .ok()??
         .deserialize()
         .ok()?;
-    // Only joined-room (`Sync`) topics have formatting worth rendering.
     event
         .as_sync()?
         .as_original()?
@@ -231,12 +222,10 @@ pub(crate) async fn room_notif_mode(room: &Room) -> NotifMode {
 }
 
 pub(crate) async fn load_room_details(room: &Room) -> Result<RoomDetails, RoomSettingsError> {
-    // Not `get_member`, which fetches every member of an unlisted room (minutes for a large space).
+    // Not `get_member`, which fetches every member of an unlisted room (minutes in large ones).
     let levels = room.power_levels_or_default().await;
     let own = room.own_user_id();
     let can = |kind: StateEventType| levels.user_can_send_state(own, kind);
-    let can_edit_name = can(StateEventType::RoomName);
-    let can_edit_topic = can(StateEventType::RoomTopic);
 
     let notif_mode = room_notif_mode(room).await;
 
@@ -247,8 +236,8 @@ pub(crate) async fn load_room_details(room: &Room) -> Result<RoomDetails, RoomSe
         room_id: room.room_id().to_string(),
         member_count: room.joined_members_count(),
         service_count: service_count(room).await,
-        can_edit_name,
-        can_edit_topic,
+        can_edit_name: can(StateEventType::RoomName),
+        can_edit_topic: can(StateEventType::RoomTopic),
         notif_mode,
         encrypted: encryption_of(room).await,
         can_ban: levels.user_can_ban(room.own_user_id()),
@@ -263,7 +252,6 @@ pub(crate) async fn set_room_name(room: &Room, name: String) -> Result<(), RoomS
     Ok(())
 }
 
-/// A topic with Markdown also sends an `m.topic` HTML block (MSC3765) for spec-aware clients.
 pub(crate) async fn set_room_topic(room: &Room, topic: &str) -> Result<(), RoomSettingsError> {
     use matrix_sdk::ruma::events::room::topic::RoomTopicEventContent;
     room.send_state_event(RoomTopicEventContent::markdown(topic))
@@ -271,7 +259,6 @@ pub(crate) async fn set_room_topic(room: &Room, topic: &str) -> Result<(), RoomS
     Ok(())
 }
 
-/// `input` is a localpart or a full `#alias:server`. The alias enters the directory first.
 pub(crate) async fn set_room_alias(room: &Room, input: &str) -> Result<(), RoomSettingsError> {
     let own = room.own_user_id().server_name();
     let alias = super::aliases::parse_alias(input, own.as_str()).ok_or(RoomSettingsError::Alias)?;
@@ -285,7 +272,6 @@ pub(crate) async fn set_room_alias(room: &Room, input: &str) -> Result<(), RoomS
     }
     // Take the other aliases from the homeserver: the store lags and would undo a newer change.
     let canonical = match super::aliases::fetch_aliases(room).await {
-        // The main alias isn't repeated in the other aliases.
         Ok((_, others)) => privacy
             .update_canonical_alias(
                 Some(alias.clone()),
@@ -298,7 +284,7 @@ pub(crate) async fn set_room_alias(room: &Room, input: &str) -> Result<(), RoomS
     if let Err(error) = canonical {
         if published {
             if let Err(error) = privacy.remove_room_alias_from_room_directory(&alias).await {
-                // The error text can hold the request path, which names the alias.
+                // The error text can name the alias.
                 let status = error.as_client_api_error().map(|api| api.status_code);
                 tracing::warn!(?status, "new address remains in directory");
             }
@@ -308,8 +294,7 @@ pub(crate) async fn set_room_alias(room: &Room, input: &str) -> Result<(), RoomS
     Ok(())
 }
 
-/// Clears the main alias `expected` and its directory entry if it leads here, keeping alternative
-/// aliases. A different main alias on the server is left alone.
+/// A different main alias on the server is left alone.
 pub(crate) async fn clear_room_alias(
     room: &Room,
     expected: &matrix_sdk::ruma::RoomAliasId,
@@ -318,23 +303,17 @@ pub(crate) async fn clear_room_alias(
     if previous.as_deref() != Some(expected) {
         return Err(RoomSettingsError::Changed);
     }
-    let leads_here = match &previous {
-        Some(alias) => super::aliases::directory_leads_here(room, alias).await?,
-        None => false,
-    };
+    let leads_here = super::aliases::directory_leads_here(room, expected).await?;
     let privacy = room.privacy_settings();
     privacy.update_canonical_alias(None, others).await?;
-    if let Some(alias) = previous {
-        super::aliases::remove_from_directory(room, &alias, leads_here).await?;
-    }
+    super::aliases::remove_from_directory(room, expected, leads_here).await?;
     Ok(())
 }
 
-/// `Default` removes the room's own rules so the account default applies.
 pub(crate) async fn set_room_notif(room: &Room, mode: NotifMode) -> Result<(), RoomSettingsError> {
     let _alone = super::room_keywords::one_at_a_time().await;
     let settings = super::notification_rules::settings(&room.client()).await;
-    // Each mode change deletes the room's keyword rules, so they're written again afterwards.
+    // A mode change deletes the room's keyword rules, so rewrite them.
     let keywords = super::room_keywords::of_room(&settings.ruleset().await, room.room_id());
     if !keywords.is_empty() {
         return super::room_keywords::apply(&settings, room.room_id(), mode, &keywords).await;
@@ -374,26 +353,23 @@ pub(crate) async fn remove_room_avatar(room: &Room) -> Result<(), RoomSettingsEr
     Ok(())
 }
 
-/// The SDK keeps no flag for the `m.server_notice` tag, so this reads the local store. It returns
-/// `None` if the store read fails.
+/// The SDK keeps no flag for the `m.server_notice` tag, so this reads the local store. `None` if
+/// the read fails.
 pub(crate) async fn is_server_notice_room(room: &Room) -> Option<bool> {
     crate::domain::server_notice::notice_flag(room.tags().await)
 }
 
-/// Setting it also clears the contradictory low-priority tag.
 pub(crate) async fn set_favourite(room: &Room, on: bool) -> Result<(), RoomSettingsError> {
     room.set_is_favourite(on, None).await?;
     Ok(())
 }
 
-/// Setting it also clears the contradictory favorite tag.
 pub(crate) async fn set_low_priority(room: &Room, on: bool) -> Result<(), RoomSettingsError> {
     room.set_is_low_priority(on, None).await?;
     Ok(())
 }
 
-/// Under sliding sync `room.latest_event()` often has no event ID, so this uses the timeline
-/// instead.
+/// Under sliding sync `room.latest_event()` often has no event ID, so this uses the timeline.
 pub(crate) async fn mark_read(room: &Room, public: bool) -> Result<(), RoomSettingsError> {
     let timeline = room.timeline().await.map_err(RoomSettingsError::Timeline)?;
     crate::matrix::timeline::mark_read(&timeline, public).await?;
@@ -406,7 +382,7 @@ pub(crate) async fn mark_unread(room: &Room) -> Result<(), RoomSettingsError> {
     Ok(())
 }
 
-// No other joined member could change the settings. A member missing from the store counts.
+// A joined member missing from the store counts as one who could change the settings.
 pub(crate) async fn last_admin(room: &Room) -> bool {
     let client = room.client();
     let (Some(own), Ok(levels)) = (client.user_id(), room.power_levels().await) else {
@@ -427,8 +403,8 @@ pub(crate) async fn last_admin(room: &Room) -> bool {
     true
 }
 
-/// Also declines a pending invitation, which bypasses `Room::leave` (see [`super::forget`]). An
-/// invitation the homeserver no longer holds is dropped from the local store.
+/// Declining an invitation bypasses `Room::leave` (see [`super::forget`]). One the homeserver no
+/// longer holds is dropped from the local store.
 pub(crate) async fn leave_room(room: &Room) -> Result<(), RoomSettingsError> {
     let invited = room.state() == matrix_sdk::RoomState::Invited;
     let left = if invited {
@@ -456,19 +432,16 @@ pub(crate) async fn leave_room(room: &Room) -> Result<(), RoomSettingsError> {
 }
 
 // Invitations the homeserver no longer knows, declined this session. The SDK room list keeps them
-// until restart. The set is per session, so the next account isn't affected.
-fn dropped_invites() -> std::sync::MutexGuard<'static, std::collections::HashSet<String>> {
-    static DROPPED: crate::support::session_scope::Scoped<std::collections::HashSet<String>> =
-        crate::support::session_scope::Scoped::new(std::collections::HashSet::new);
-    DROPPED.lock()
-}
+// until restart.
+static DROPPED_INVITES: crate::support::session_scope::Scoped<std::collections::HashSet<String>> =
+    crate::support::session_scope::Scoped::new(std::collections::HashSet::new);
 
 pub(crate) fn mark_invite_dropped(room_id: &str) {
-    dropped_invites().insert(room_id.to_owned());
+    DROPPED_INVITES.lock().insert(room_id.to_owned());
 }
 
 pub(crate) fn invite_dropped(room_id: &str) -> bool {
-    dropped_invites().contains(room_id)
+    DROPPED_INVITES.lock().contains(room_id)
 }
 
 // A 404 (`M_NOT_FOUND` or `M_UNKNOWN`) or a 403, which `Room::leave` also treats as a leave.
@@ -547,7 +520,6 @@ pub(crate) async fn upgrade_room_version(
     let request = upgrade_room::v3::Request::new(room.room_id().to_owned(), version);
     let client = room.client();
     let answer = client.send(request).await?;
-    // The new room replaces the old one in its spaces once it arrives, and the page doesn't wait.
     let (old, new) = (room.room_id().to_owned(), answer.replacement_room);
     crate::support::runtime::spawn_detached(async move {
         crate::matrix::spaces::carry_into_spaces(&client, &old, &new).await;
@@ -701,7 +673,7 @@ mod sdk_tests {
     use matrix_sdk::ruma::events::room::name::RoomNameEventContent;
     use matrix_sdk::ruma::events::room::topic::RoomTopicEventContent;
     use matrix_sdk::ruma::{int, room_id, RoomVersionId};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 
@@ -710,8 +682,7 @@ mod sdk_tests {
     async fn levels_room(other: MembershipState) -> bool {
         let room_id = room_id!("!room:localhost");
         let other_user = matrix_sdk::ruma::user_id!("@other:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let own = client.user_id().expect("signed in").to_owned();
         let f = EventFactory::new().room(room_id);
         let levels = BTreeMap::from([(own.clone(), int!(100)), (other_user.to_owned(), int!(100))]);
@@ -745,8 +716,7 @@ mod sdk_tests {
     async fn test_load_gates_editing_by_power() {
         let room_id = room_id!("!room:localhost");
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         // `load_room_details()` gates editing on the user's power, so the user must hold it.
         let owned_creator = client.user_id().expect("client is logged in").to_owned();
         let creator = &*owned_creator;
@@ -806,9 +776,7 @@ mod sdk_tests {
         let room_id = room_id!("!space:localhost");
         let other = matrix_sdk::ruma::user_id!("@admin:localhost");
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server.sync_joined_room(&client, room_id).await;
+        let (server, client, room) = crate::test_support::mock_client_room(room_id).await;
 
         let f = EventFactory::new().room(room_id);
         let mut levels = BTreeMap::from([(other.to_owned(), int!(100))]);

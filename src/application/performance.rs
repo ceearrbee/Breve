@@ -1,6 +1,3 @@
-//! Low-performance mode. Decides at startup and again when the first window realizes, follows
-//! the setting, and applies its effects live.
-
 use gtk::prelude::*;
 use std::cell::Cell;
 
@@ -10,7 +7,6 @@ use crate::support::performance;
 
 thread_local! {
     static MACHINE: Cell<Option<Machine>> = const { Cell::new(None) };
-    // Whether the mode turned GTK animations off.
     static ANIMATIONS_OFF: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -24,10 +20,9 @@ fn machine() -> Machine {
     })
 }
 
-// Applies effects only when the verdict changes.
 fn evaluate(app: Option<&MatrixClientApplication>) {
     let machine = machine();
-    let verdict = decide(crate::settings::performance_mode(), machine);
+    let verdict = decide(crate::settings::PERFORMANCE_MODE.get(), machine);
     tracing::info!(
         active = verdict.active,
         why = ?verdict.why,
@@ -41,8 +36,7 @@ fn evaluate(app: Option<&MatrixClientApplication>) {
     }
 }
 
-/// Decides before the first theme loads, to keep a slow machine from loading the full theme.
-/// Call once, before `appearance::apply`.
+/// Call once, before `appearance::apply`, so a slow machine never loads the full theme.
 pub(super) fn start() {
     evaluate(None);
 }

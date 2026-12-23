@@ -1,10 +1,8 @@
-//! Entries of the quick switcher (Ctrl+K). The rooms visited lately come first, then every other
-//! joined room, invitation and space in a fixed order.
+use gettextrs::gettext;
 
 use super::*;
 use crate::dialogs::quick_switcher::SwitcherEntry;
 
-// What an entry opens. The derived `Ord` gives the list order, rooms first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
     Room,
@@ -15,12 +13,10 @@ enum Kind {
 struct Candidate {
     entry: SwitcherEntry,
     kind: Kind,
-    // Latest message time in Unix ms, `0` for none.
     last_ts: u64,
 }
 
-// Rooms, then invitations, then spaces, each by newest message, then name, then ID. Without this
-// the order would follow the room ID hash and change on each start.
+// Without a full sort, the order follows the room ID hash and changes on each start.
 fn order_rest(rest: &mut [Candidate]) {
     rest.sort_by_cached_key(|c| {
         (
@@ -33,14 +29,11 @@ fn order_rest(rest: &mut [Candidate]) {
 }
 
 impl MatrixClientApplication {
-    /// Rooms visited lately come first, then the rest in [`order_rest`] order. A room's subtitle is
-    /// its parent space.
     pub(super) fn quick_switch_entries(&self, window: &MatrixClientWindow) -> Vec<SwitcherEntry> {
         let Some(client) = self.imp().session.borrow().clone() else {
             return Vec::new();
         };
         let roster = window.roster_view();
-        // A room the account left stays in the store but isn't a conversation.
         let mut rooms: Vec<(matrix_sdk::Room, Kind)> = client
             .joined_rooms()
             .into_iter()
@@ -53,7 +46,6 @@ impl MatrixClientApplication {
                 (room, kind)
             })
             .collect();
-        // Skip declined invites and possible spam, and the Invites page filters the same way.
         rooms.extend(
             client
                 .invited_rooms()
@@ -65,19 +57,18 @@ impl MatrixClientApplication {
             .iter()
             .map(|(room, _)| room.room_id().to_string())
             .collect();
-        // Take avatars from the buddy list, which has already loaded them.
         let objects = roster.room_objects(&ids);
         let mut by_id: HashMap<String, Candidate> = HashMap::new();
         for (room, kind) in rooms {
             let id = room.room_id().to_string();
             let object = objects.get(&id);
             let subtitle = match kind {
-                Kind::Invite => gettextrs::gettext("Invite"),
-                Kind::Space => gettextrs::gettext("Space"),
+                Kind::Invite => gettext("Invite"),
+                Kind::Space => gettext("Space"),
                 Kind::Room => roster
                     .parent_of(&id)
                     .map_or_else(String::new, |(_, space_name)| {
-                        gettextrs::gettext("in {space}").replace("{space}", &space_name)
+                        gettext("in {space}").replace("{space}", &space_name)
                     }),
             };
             let entry = SwitcherEntry {

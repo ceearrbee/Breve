@@ -1,6 +1,3 @@
-//! Finds the user's integration manager from account data `m.widgets` first, then `m.integrations`
-//! in `.well-known` (MSC1957). Both come from the homeserver, so no consent is needed here.
-
 use matrix_sdk::ruma::events::GlobalAccountDataEventType;
 use matrix_sdk::Client;
 use serde_json::Value;
@@ -9,15 +6,13 @@ use serde_json::Value;
 pub(crate) struct Manager {
     pub(crate) api_url: String,
     pub(crate) ui_url: String,
-    /// The API is on the homeserver's host or server name, so requests may reach private hosts (a
-    /// LAN manager).
+    /// Requests may reach private hosts (a LAN manager).
     pub(crate) home: bool,
 }
 
 const USER_WIDGETS: &str = "m.widgets";
 const MANAGER_WIDGET: &str = "m.integration_manager";
 
-/// Strips a trailing `/` and returns `None` unless the URL is `https` with a host.
 pub(super) fn secure_url(url: &str) -> Option<String> {
     let parsed = url::Url::parse(url.trim()).ok()?;
     let ok = parsed.scheme() == "https"
@@ -27,8 +22,7 @@ pub(super) fn secure_url(url: &str) -> Option<String> {
     ok.then(|| url.trim().trim_end_matches('/').to_owned())
 }
 
-/// The consent names the API host and the manager page receives the token. Both must match.
-/// Element's default manager (`scalar.vector.im`) uses one host for both.
+/// The consent names the API host and the manager page receives the token, so both must match.
 pub(super) fn same_host(a: &str, b: &str) -> bool {
     let origin = |url: &str| {
         url::Url::parse(url)
@@ -38,8 +32,7 @@ pub(super) fn same_host(a: &str, b: &str) -> bool {
     matches!((origin(a), origin(b)), (Some(a), Some(b)) if a == b)
 }
 
-// A missing UI URL defaults to the API URL. A non-`https` URL, or a UI host different from the
-// API host, rejects the manager.
+// A non-`https` URL, or a UI host different from the API host, rejects the manager.
 fn manager(api_url: Option<&str>, ui_url: Option<&str>) -> Option<Manager> {
     let api_url = secure_url(api_url?)?;
     let ui_url = match ui_url {
@@ -94,7 +87,6 @@ pub(super) fn choose(user: Vec<Manager>, homeserver: Vec<Manager>) -> Option<Man
     user.into_iter().chain(homeserver).next()
 }
 
-// Lower-cased host without a trailing dot, or an IP literal.
 fn host_key(url: &url::Url) -> Option<String> {
     match url.host()? {
         url::Host::Domain(name) => Some(name.trim_end_matches('.').to_ascii_lowercase()),
@@ -103,7 +95,7 @@ fn host_key(url: &url::Url) -> Option<String> {
     }
 }
 
-/// Ignores the port. A homeserver often serves on both 8448 and 443.
+/// Ignores the port, as a homeserver often serves on both 8448 and 443.
 pub(super) fn on_home_host(api_url: &str, homeserver: &url::Url, server_name: &str) -> bool {
     let Some(api) = url::Url::parse(api_url).ok().as_ref().and_then(host_key) else {
         return false;
@@ -119,7 +111,7 @@ fn well_known_url(server_name: &str) -> String {
     format!("https://{server_name}/.well-known/matrix/client")
 }
 
-/// `None` if there is no manager or nothing is readable. Failures are logged without a URL.
+/// Failures are logged without a URL.
 pub(crate) async fn discover(client: &Client) -> Option<Manager> {
     let user = match client
         .account()

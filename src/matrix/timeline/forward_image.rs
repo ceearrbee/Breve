@@ -1,6 +1,3 @@
-//! Forwards an image after a crop by downloading, cropping and uploading once per target room.
-//! A forward without a crop keeps the original media (see `forwarding`).
-
 use std::path::{Path, PathBuf};
 
 use matrix_sdk::attachment::AttachmentConfig;
@@ -18,7 +15,6 @@ pub(crate) struct ForwardImage {
     pub path: PathBuf,
     pub mime: String,
     pub name: String,
-    /// Set only when the caption differs from the file name.
     pub caption: Option<String>,
     pub caption_html: Option<String>,
 }
@@ -39,7 +35,6 @@ fn image_facts(msgtype: &MessageType) -> Option<(String, String, Option<String>)
     Some((name, mime, caption))
 }
 
-/// `None` if the event is not an image or the download fails.
 pub(crate) async fn fetch_forward_image(
     client: &Client,
     source_room_id: &str,
@@ -91,8 +86,7 @@ pub(crate) async fn fetch_forward_image(
     })
 }
 
-// Keeps the sender's HTML when present. A plain body goes as plain text and is never re-parsed
-// as Markdown.
+// A plain body goes as plain text and is never re-parsed as Markdown.
 fn forwarded_caption(body: Option<&str>, html: Option<&str>) -> Option<TextMessageEventContent> {
     let body = body.filter(|body| !body.is_empty())?;
     Some(match html {
@@ -135,8 +129,6 @@ fn safe_name(name: &str) -> String {
     }
 }
 
-/// Sends the image at `path` to each target in `sends`, one at a time, with `forwarding`'s pacing
-/// and transaction IDs. Returns one flag per target, in order.
 pub(crate) async fn forward_cropped(
     client: &Client,
     path: &Path,
@@ -164,7 +156,7 @@ pub(crate) async fn forward_cropped(
         else {
             return Err(Retry::Never);
         };
-        // The SDK's info is not `Clone`. Each target describes the file.
+        // The SDK's info is not `Clone`, so each target describes the file.
         let (info, thumbnail) = {
             let (path, mime) = (path.to_owned(), mime.clone());
             tokio::task::spawn_blocking(move || super::attachment_info::describe(&path, &mime))
@@ -249,15 +241,14 @@ mod tests {
 
     mod with_a_homeserver {
         use matrix_sdk::ruma::{owned_event_id, owned_mxc_uri, room_id, TransactionId};
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
         use matrix_sdk_test::async_test;
 
         use super::super::forward_cropped;
 
         #[async_test]
         async fn test_each_joined_target_new_upload() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .sync_joined_room(&client, room_id!("!kitchen:localhost"))
                 .await;
@@ -297,8 +288,7 @@ mod tests {
 
         #[async_test]
         async fn test_missing_file_fails_every_target() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (_server, client) = crate::test_support::mock_client().await;
             let sends = vec![("!kitchen:localhost".to_owned(), TransactionId::new())];
             let missing = std::path::Path::new("/nonexistent/breve/cat.png");
             assert_eq!(

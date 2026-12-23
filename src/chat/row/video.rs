@@ -1,6 +1,7 @@
-//! Inline video player of a row, built on first play. A player costs more than the rest of a
-//! row, and a room opens with up to 200 rows.
+//! A player costs more than the rest of a row and a room opens with up to 200 rows, so build it on
+//! first play.
 
+use gettextrs::gettext;
 use gtk::prelude::*;
 use gtk::{gdk, gio};
 use std::cell::OnceCell;
@@ -9,8 +10,6 @@ use crate::player::Player;
 
 const NOTICE: &str = "no-frame";
 
-/// A video that doesn't decode gets a notice, with a button for `open_action` if the row has one.
-/// `enlarge_action` adds a player-bar button that opens the viewer.
 pub(crate) fn play(
     slot: &gtk::Box,
     player: &OnceCell<Player>,
@@ -40,7 +39,6 @@ pub(crate) fn play(
     slot.set_visible(true);
 }
 
-/// Length and size, as "0:42 · 12.3 MiB". Empty if the video has neither.
 pub(crate) fn video_card_label(duration: Option<std::time::Duration>, size: Option<u64>) -> String {
     let parts: Vec<String> = [
         duration.map(crate::chat::voice::waveform::elapsed_label),
@@ -52,7 +50,6 @@ pub(crate) fn video_card_label(duration: Option<std::time::Duration>, size: Opti
     parts.join(" · ")
 }
 
-/// Fills the inline image box at the video's aspect; 16:9 before the first frame.
 pub(crate) fn player_size(width: i32, height: i32) -> (i32, i32) {
     let metrics = crate::appearance::metrics();
     crate::player::state::fill_box(width, height, metrics.image_max_w, metrics.image_max_h)
@@ -66,7 +63,6 @@ pub(crate) fn fit_in(frame: &adw::Clamp, widget: &impl IsA<gtk::Widget>, width: 
     widget.set_size_request(-1, height);
 }
 
-/// Empty paintable the size of the player, so the card keeps its size without a poster.
 pub(crate) fn placeholder(width: i32, height: i32) -> gdk::Paintable {
     let (width, height) = player_size(width, height);
     gdk::Paintable::new_empty(width, height)
@@ -85,17 +81,14 @@ pub(crate) fn fit_paintable(
     );
 }
 
-/// Adds at most one notice per slot.
 pub(crate) fn show_notice(slot: &gtk::Box, open_action: Option<&'static str>) {
     if notice(slot).is_some() {
         return;
     }
     let text = if open_action.is_some() {
-        gettextrs::gettext(
-            "Breve can't show a preview of this video. Open it in another app to watch it.",
-        )
+        gettext("Breve can't show a preview of this video. Open it in another app to watch it.")
     } else {
-        gettextrs::gettext(
+        gettext(
             "Breve can't show a preview of this video. Open the link in a web browser to watch it.",
         )
     };
@@ -108,7 +101,7 @@ pub(crate) fn show_notice(slot: &gtk::Box, open_action: Option<&'static str>) {
     card.set_margin_top(4);
     card.append(&label);
     if let Some(action) = open_action {
-        let button = gtk::Button::with_label(&gettextrs::gettext("Open in Another App"));
+        let button = gtk::Button::with_label(&gettext("Open in Another App"));
         button.set_action_name(Some(action));
         button.set_halign(gtk::Align::Start);
         card.append(&button);
@@ -133,7 +126,6 @@ fn remove_notice(slot: &gtk::Box) {
     }
 }
 
-/// Controls only, kept in view, with no image to frame. Built on first play.
 pub(crate) fn play_audio(slot: &gtk::Box, player: &OnceCell<gtk::MediaControls>, file: &gio::File) {
     let controls = player.get_or_init(|| {
         let controls = gtk::MediaControls::new(None::<&gtk::MediaStream>);

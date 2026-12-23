@@ -1,12 +1,9 @@
-//! Emoji tab of the expression picker: a Recent row over a grid of all emoji.
+use gettextrs::gettext;
 
 use super::*;
 
-// Shows the hint for the emoji under the pointer or focus. The flag is `true` on enter and
-// `false` on leave.
 type ShowHint = std::rc::Rc<dyn Fn(&str, bool)>;
 
-// Base emoji with search key (name plus shortcodes). Skin tones collapse to the default.
 static EMOJI: std::sync::LazyLock<Vec<(&'static emojis::Emoji, String)>> =
     std::sync::LazyLock::new(|| {
         emojis::Group::iter()
@@ -17,7 +14,6 @@ static EMOJI: std::sync::LazyLock<Vec<(&'static emojis::Emoji, String)>> =
                     .is_some_and(|tone| tone != emojis::SkinTone::Default)
             })
             .map(|emoji| {
-                // A shortcode is already case-folded.
                 let mut key = super::expression::search_key(emoji.name());
                 for shortcode in emoji.shortcodes() {
                     key.push(' ');
@@ -37,8 +33,7 @@ const TONES: [emojis::SkinTone; 6] = [
     emojis::SkinTone::Dark,
 ];
 
-/// `glyph` in each of the six skin tones, default first. Empty for an emoji with no tones. A
-/// two-person emoji gets one tone on both.
+/// A two-person emoji gets one tone on both.
 pub(super) fn tone_variants(glyph: &str) -> Vec<&'static str> {
     let Some(emoji) = emojis::get(glyph).filter(|emoji| emoji.skin_tone().is_some()) else {
         return Vec::new();
@@ -51,7 +46,6 @@ pub(super) fn tone_variants(glyph: &str) -> Vec<&'static str> {
 }
 
 impl super::ChatView {
-    /// Picks go to the open picker's target.
     pub(super) fn emoji_grid(
         &self,
         hint: &gtk::Label,
@@ -60,7 +54,6 @@ impl super::ChatView {
         emoji_grid_view(self.emoji_pick_handler(), hint_sink(hint), needle)
     }
 
-    /// Sends a pick to the open picker's target and counts one use for the Recent row.
     pub(super) fn emoji_pick_handler(&self) -> std::rc::Rc<dyn Fn(&str)> {
         let view = self.downgrade();
         std::rc::Rc::new(move |glyph: &str| {
@@ -77,8 +70,6 @@ impl super::ChatView {
         })
     }
 
-    /// Fills the Recent section each time the tab shows. It stays hidden while the search has text
-    /// or there are no recents.
     pub(super) fn setup_recent_emoji(
         &self,
         tab: &gtk::Box,
@@ -88,11 +79,9 @@ impl super::ChatView {
         let flow = Self::make_picker_flow(7, 9);
         flow.set_column_spacing(0);
         flow.set_row_spacing(0);
-        flow.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Recent",
-        ))]);
+        flow.update_property(&[gtk::accessible::Property::Label(&gettext("Recent"))]);
         let heading = gtk::Label::builder()
-            .label(gettextrs::gettext("Recent"))
+            .label(gettext("Recent"))
             .xalign(0.0)
             .margin_start(8)
             .css_classes(["dimmed", "caption-heading"])
@@ -134,8 +123,8 @@ impl super::ChatView {
     }
 }
 
-/// Returns the label and its holder. Popover width follows its content, so a long name could
-/// shift the grid. The holder requests no width and the label ellipsizes to what it gets.
+/// Popover width follows its content, so the holder requests no width to keep a long name from
+/// shifting the grid.
 pub(super) fn hint_line() -> (gtk::Label, gtk::ScrolledWindow) {
     let label = gtk::Label::builder()
         .xalign(0.0)
@@ -166,7 +155,7 @@ fn hint_sink(hint: &gtk::Label) -> ShowHint {
     }))
 }
 
-// Builds only the visible cells (grid view), not a button for each of ~2000 emoji.
+// A grid view builds only the visible cells, unlike a button for each of ~2000 emoji.
 fn emoji_grid_view(
     on_pick: std::rc::Rc<dyn Fn(&str)>,
     on_show: ShowHint,
@@ -192,7 +181,6 @@ fn emoji_grid_view(
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
             return;
         };
-        // The button takes focus, but the cell around it doesn't.
         item.set_focusable(false);
         item.set_activatable(false);
         item.set_child(Some(&emoji_cell(on_pick.clone(), on_show.clone())));
@@ -213,7 +201,6 @@ fn emoji_grid_view(
     (grid, filter)
 }
 
-// Hover and focus arrive as one signal, so keyboard and pointer get the same hint.
 fn plain_cell(on_pick: std::rc::Rc<dyn Fn(&str)>, on_show: ShowHint) -> gtk::Button {
     let button = gtk::Button::new();
     button.set_has_frame(false);
@@ -235,7 +222,6 @@ fn plain_cell(on_pick: std::rc::Rc<dyn Fn(&str)>, on_show: ShowHint) -> gtk::But
     button
 }
 
-// [`plain_cell`] plus skin tones on right-click, touch long press, Menu key or Shift+F10.
 fn emoji_cell(on_pick: std::rc::Rc<dyn Fn(&str)>, on_show: ShowHint) -> gtk::Button {
     let button = plain_cell(on_pick.clone(), on_show.clone());
     let open: std::rc::Rc<dyn Fn(&gtk::Button)> =
@@ -281,7 +267,6 @@ fn emoji_cell(on_pick: std::rc::Rc<dyn Fn(&str)>, on_show: ShowHint) -> gtk::But
     button
 }
 
-// Nothing opens for an emoji with no tones, and a pick goes where a cell pick goes.
 fn show_tones(button: &gtk::Button, on_pick: &std::rc::Rc<dyn Fn(&str)>, on_show: &ShowHint) {
     let Some(glyph) = button.label() else {
         return;
@@ -314,7 +299,6 @@ fn tones_open(button: &gtk::Button) -> bool {
     false
 }
 
-// Name and shortcode go in the tooltip and to screen readers.
 fn show_emoji(button: &gtk::Button, glyph: &str) {
     button.set_label(glyph);
     let hint = emojis::get(glyph).map_or_else(String::new, |emoji| {

@@ -1,8 +1,5 @@
-//! Finds the room the user is looking at, in a chat window or the buddy-list window's pane.
-
 use super::*;
 
-/// `None` for Home or a tab that isn't a room.
 pub(super) fn selected_room_of(window: &gtk::Window) -> Option<String> {
     if let Some(chat) = window.downcast_ref::<ChatWindow>() {
         chat.selected_room_id()
@@ -14,7 +11,6 @@ pub(super) fn selected_room_of(window: &gtk::Window) -> Option<String> {
 }
 
 impl MatrixClientApplication {
-    /// The room in the active window's selected tab. The new-message sound is suppressed for it.
     pub(super) fn focused_room_id(&self) -> Option<String> {
         self.windows()
             .into_iter()

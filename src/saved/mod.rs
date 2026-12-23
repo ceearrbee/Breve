@@ -1,5 +1,4 @@
-//! Saved messages, kept in private global account data so the list follows the account.
-//! Entries hold no message text (account data is unencrypted), so [`window`] reads the event cache.
+//! Entries hold no message text, as account data is unencrypted.
 
 use std::cell::RefCell;
 
@@ -11,7 +10,6 @@ use crate::support::account_data::{self, Synced};
 
 pub(crate) mod window;
 
-// Saving past this many entries drops the oldest.
 const MOST: usize = 500;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,7 +21,6 @@ pub(crate) struct Saved {
     pub(crate) at_ms: u64,
 }
 
-/// Newest first.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, EventContent)]
 #[ruma_event(type = "io.github.ceearrbee.saved", kind = GlobalAccountData)]
 pub(crate) struct SavedEventContent {
@@ -32,7 +29,6 @@ pub(crate) struct SavedEventContent {
 }
 
 thread_local! {
-    // Synchronous copy for the UI, kept in sync with account data.
     static STORE: RefCell<Synced<SavedEventContent>> = RefCell::default();
 }
 
@@ -44,7 +40,6 @@ pub(crate) fn clear_client() {
     account_data::detach(&STORE);
 }
 
-/// Newest first.
 pub(crate) fn list() -> Vec<Saved> {
     account_data::read(&STORE, |content| content.saved.clone())
 }
@@ -63,7 +58,7 @@ pub(crate) fn would_drop_oldest(event_id: &str) -> bool {
     account_data::read(&STORE, |content| drops_oldest(&content.saved, event_id))
 }
 
-/// Saves or unsaves the message. Returns `false` while the list hasn't loaded.
+/// Returns `false` while the list hasn't loaded.
 #[must_use]
 pub(crate) fn toggle(room_id: &str, event_id: &str, now_ms: u64) -> bool {
     account_data::edit(&STORE, "saved messages", |content| {
@@ -71,7 +66,6 @@ pub(crate) fn toggle(room_id: &str, event_id: &str, now_ms: u64) -> bool {
     })
 }
 
-/// Returns `false` while the list hasn't loaded.
 #[must_use]
 pub(crate) fn remove(event_id: &str) -> bool {
     account_data::edit(&STORE, "saved messages", |content| {

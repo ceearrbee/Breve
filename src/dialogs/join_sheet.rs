@@ -1,6 +1,4 @@
-//! Sheet before joining a room. It tells what members see, what can happen to the user's messages,
-//! who runs the room and the name used to join. A ban-list match makes Do Not Join the default.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -12,22 +10,15 @@ use crate::matrix::join_sheet::SheetLoad;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Choices {
-    /// A name for this room only.
     pub nick: Option<String>,
-    /// What a request to join tells the room's members.
     pub reason: Option<String>,
-    /// Others can't see when the user reads.
     pub private_receipts: bool,
-    /// Risk lines the sheet showed, for the note shown when the room first opens.
     pub risks: Vec<String>,
-    /// The room only takes a request to join.
     pub ask: bool,
-    /// After a refused join, the room still takes a request.
     pub ask_if_refused: bool,
 }
 
 impl Choices {
-    /// A new room keeps read receipts private until the user turns the switch on.
     pub(crate) fn fresh() -> Self {
         Self {
             nick: None,
@@ -42,7 +33,6 @@ impl Choices {
 
 type Held = Rc<std::cell::RefCell<Choices>>;
 
-// Trimmed, or `None` for blank text.
 fn reason_of(typed: &str) -> Option<String> {
     let typed = typed.trim();
     (!typed.is_empty()).then(|| typed.to_owned())
@@ -51,23 +41,18 @@ fn reason_of(typed: &str) -> Option<String> {
 pub(crate) struct Target {
     pub room_or_alias_id: OwnedRoomOrAliasId,
     pub via: Vec<OwnedServerName>,
-    /// The name known before the summary loads.
     pub name: String,
-    /// The join rule only lets the user ask to join.
     pub ask: bool,
 }
 
 type Go = Rc<dyn Fn(Choices)>;
 
-/// Names the room to keep a sheet over another sheet clear.
 pub(crate) fn go_label(name: &str, ask: bool, flagged: bool) -> String {
     match (flagged, ask) {
-        (true, _) => gettextrs::gettext("Join Anyway…"),
-        (false, true) => gettextrs::gettext("Ask to Join"),
-        // The button treats `_` as a mnemonic marker. Double the underscores in the name.
-        (false, false) => {
-            gettextrs::gettext("Join {room}").replace("{room}", &name.replace('_', "__"))
-        }
+        (true, _) => gettext("Join Anyway…"),
+        (false, true) => gettext("Ask to Join"),
+        // The button treats `_` as a mnemonic marker, so double underscores in the name.
+        (false, false) => gettext("Join {room}").replace("{room}", &name.replace('_', "__")),
     }
 }
 
@@ -110,7 +95,6 @@ pub(crate) fn present(
         async move { crate::matrix::join_sheet::sheet_load(&held, address, via, lists).await },
         move |_, load| {
             page.remove(&waiting);
-            // A stopped load has no facts to show and the sheet offers no join.
             let Ok(load) = load else {
                 dialog.close();
                 return;
@@ -140,11 +124,11 @@ pub(crate) fn present(
                 // A ban list names the room, so the safe choice is the default and Enter picks it.
                 action.remove_css_class("suggested-action");
                 action.add_css_class("destructive-action");
-                cancel.set_label(&gettextrs::gettext("Do Not Join"));
+                cancel.set_label(&gettext("Do Not Join"));
                 cancel.add_css_class("suggested-action");
                 dialog.set_default_widget(Some(&cancel));
             }
-            let all = gtk::Button::with_label(&gettextrs::gettext("Show All Facts"));
+            let all = gtk::Button::with_label(&gettext("Show All Facts"));
             all.add_css_class("flat");
             let (client, address) = (client.clone(), target.room_or_alias_id.clone());
             let parent_widget = parent_widget.clone();
@@ -158,7 +142,7 @@ pub(crate) fn present(
             body.append(&all);
         },
     );
-    // The button lives inside the dialog and its handler holds only a weak reference.
+    // The button lives inside the dialog, so its handler must hold only a weak reference.
     let dialog = form.dialog.downgrade();
     form.action.connect_clicked(move |_| {
         let chosen = choices.borrow().clone();
@@ -196,10 +180,10 @@ fn fill(
         facts.push(crate::domain::counts::people(members));
     }
     if public {
-        facts.push(gettextrs::gettext("public"));
+        facts.push(gettext("public"));
     }
     if !load.spaces.is_empty() {
-        facts.push(gettextrs::gettext("in {spaces}").replace("{spaces}", &load.spaces.join(", ")));
+        facts.push(gettext("in {spaces}").replace("{spaces}", &load.spaces.join(", ")));
     }
     let via: Vec<&str> = target.via.iter().map(|server| server.as_str()).collect();
     facts.extend(join_sheet::via_line(&via));
@@ -217,7 +201,7 @@ fn fill(
     let lines = join_sheet::lines(&load.facts);
     if !lines.is_empty() {
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Your messages"))
+            .title(gettext("Your messages"))
             .build();
         for line in &lines {
             group.add(&line_row(line));
@@ -226,7 +210,7 @@ fn fill(
     }
     if !load.runners.is_empty() {
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Who runs it"))
+            .title(gettext("Who runs it"))
             .build();
         for (user, shared) in &load.runners {
             let row = adw::ActionRow::builder()
@@ -272,10 +256,10 @@ fn join_as_group(
     choices: &Held,
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("You join as"))
+        .title(gettext("You join as"))
         .build();
     if public {
-        group.set_description(Some(&gettextrs::gettext(
+        group.set_description(Some(&gettext(
             "Anyone can join this room and see your name.",
         )));
     }
@@ -284,7 +268,7 @@ fn join_as_group(
         .map(ToString::to_string)
         .unwrap_or_default();
     let nick = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Name in this room only (optional)"))
+        .title(gettext("Name in this room only (optional)"))
         .build();
     let held = choices.clone();
     nick.connect_changed(move |row| {
@@ -292,27 +276,25 @@ fn join_as_group(
         held.borrow_mut().nick = (!text.is_empty()).then_some(text);
     });
     let reason = adw::EntryRow::builder()
-        .title(gettextrs::gettext(
-            "Message to the room's members (optional)",
-        ))
+        .title(gettext("Message to the room's members (optional)"))
         .build();
     let held = choices.clone();
     reason.connect_changed(move |row| {
         held.borrow_mut().reason = reason_of(&row.text());
     });
     let id = adw::ActionRow::builder()
-        .title(gettextrs::gettext("Your Matrix ID"))
+        .title(gettext("Your Matrix ID"))
         .subtitle(glib::markup_escape_text(&own))
         .css_classes(["property"])
         .build();
     let note = adw::ActionRow::builder()
-        .subtitle(gettextrs::gettext(
+        .subtitle(gettext(
             "Your default name shows briefly when you join before switching to this room name. Your Matrix ID is visible in every room.",
         ))
         .build();
     let reads = adw::SwitchRow::builder()
-        .title(gettextrs::gettext("Show others that you read"))
-        .subtitle(gettextrs::gettext(
+        .title(gettext("Show others that you read"))
+        .subtitle(gettext(
             "Off: your read receipts stay private. Only your devices can see them.",
         ))
         .active(false)
@@ -322,20 +304,31 @@ fn join_as_group(
         held.borrow_mut().private_receipts = !row.is_active();
     });
     group.add(&id);
-    // A per-room name needs a joined room and a request to join doesn't offer it. The members
-    // read the message with the request and only a request offers that.
+    // A per-room name needs a joined room, and members read a reason only with a join request.
     if ask {
         group.add(&reason);
     } else {
-        group.add(&nick);
-        group.add(&note);
+        for row in [nick.upcast_ref::<gtk::Widget>(), note.upcast_ref()] {
+            crate::support::advanced::hide_while_blocked(
+                row,
+                crate::domain::parental::Limit::Profile,
+            );
+            group.add(row);
+        }
     }
     group.add(&reads);
     group
 }
 
-// Opens Join a Room with the room ID or alias filled in.
 fn show_all_facts(parent: &gtk::Widget, client: &matrix_sdk::Client, room_or_alias_id: &str) {
+    let (again, held, id) = (parent.clone(), client.clone(), room_or_alias_id.to_owned());
+    if crate::support::parent_prompt::refuses(
+        Some(parent),
+        crate::domain::parental::Limit::Joining,
+        move || show_all_facts(&again, &held, &id),
+    ) {
+        return;
+    }
     let Some(window) = parent.root().and_downcast::<gtk::Window>() else {
         return;
     };
@@ -360,8 +353,6 @@ pub(crate) fn present_for_invite(
     Some(present(parent, room.client(), target, go))
 }
 
-/// After a refused join, offers a request where the room takes one. False shows nothing, and the
-/// caller reports the failure.
 pub(crate) fn offer_request(
     parent: Option<&impl IsA<gtk::Widget>>,
     choices: Choices,
@@ -376,22 +367,20 @@ pub(crate) fn offer_request(
     }
     crate::support::widgets::ask(
         parent,
-        &gettextrs::gettext("Ask to Join?"),
-        &gettextrs::gettext(
+        &gettext("Ask to Join?"),
+        &gettext(
             "Only members of certain spaces can join this room directly. A member can accept your request to join.",
         ),
-        &gettextrs::gettext("Ask to Join"),
+        &gettext("Ask to Join"),
         move || ask(&choices),
     );
     true
 }
 
-/// Saves the sheet's receipt choice for the room after a request to join.
 pub(crate) fn apply_after_ask(room_id: &str, choices: &Choices) {
     crate::settings::set_private_receipts(room_id, choices.private_receipts);
 }
 
-/// Saves the receipt choice, the risk note and the room name after joining through the sheet.
 pub(crate) fn apply_after_join(room: matrix_sdk::Room, choices: &Choices) {
     crate::settings::set_private_receipts(room.room_id().as_str(), choices.private_receipts);
     crate::chat::start_note::note_join(room.room_id().as_str(), choices.risks.clone());
@@ -405,7 +394,7 @@ pub(crate) fn apply_after_join(room: matrix_sdk::Room, choices: &Choices) {
         .await;
         if let Err(error) = done {
             tracing::warn!(%error, "failed to set per-room name after joining");
-            crate::support::toast::toast_in_active_window(&gettextrs::gettext(
+            crate::support::toast::toast_in_active_window(&gettext(
                 "Couldn't set your name for this room. Your default name is shown instead; you can change it in Room Settings.",
             ));
         }
@@ -451,6 +440,39 @@ mod tests {
                 ask_if_refused: false,
             }
         );
+    }
+
+    #[test]
+    fn room_name_hidden_while_profile_locked() {
+        fn find(widget: &gtk::Widget, title: &str) -> Option<adw::EntryRow> {
+            if let Some(row) = widget.downcast_ref::<adw::EntryRow>() {
+                return (row.title() == title).then(|| row.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if let Some(row) = find(&current, title) {
+                    return Some(row);
+                }
+                child = current.next_sibling();
+            }
+            None
+        }
+        skip_without_gtk!();
+        let (_server, client) = glib::MainContext::new().block_on(crate::test_support::on_runtime(
+            crate::test_support::mock_client(),
+        ));
+        let choices: Held = Rc::new(std::cell::RefCell::new(Choices::fresh()));
+        let shown = || {
+            let group = join_as_group(&client, false, false, &choices);
+            find(group.upcast_ref(), "Name in this room only (optional)")
+                .expect("the name row")
+                .get_visible()
+        };
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        crate::support::parent_lock::lock();
+        assert!(!shown());
+        crate::support::parent_lock::hold(None);
+        assert!(shown());
     }
 
     #[test]

@@ -1,17 +1,14 @@
-//! The Homeservers and Bridges section shows the creating server (MSC4291), alias owner and aliases
-//! (MSC2432), join servers, room version, any bridge (MSC2346) and policy server (MSC4284).
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::{fact_row, section, Data, PeekState};
 use crate::domain::directory::facts::{lives, LivesFacts};
 use crate::matrix::room_preview::Preview;
 
-// Most bridges the line names.
 const BRIDGES_SHOWN: usize = 5;
 
 pub(super) fn render_lives(slot: &gtk::Box, data: &Data) {
-    let content = section(slot, &gettextrs::gettext("Homeservers and Bridges"));
+    let content = section(slot, &gettext("Homeservers and Bridges"));
     let state = data.read_state();
     let mut bridges = data.bridges.clone().unwrap_or_default();
     if let PeekState::Shown(Preview::Read(peek)) = &data.peek {
@@ -46,7 +43,7 @@ pub(super) fn render_lives(slot: &gtk::Box, data: &Data) {
     for fact in lives(&facts) {
         content.append(&fact_row(&fact.title, &fact.value));
     }
-    content.append(&super::note(&gettextrs::gettext(
+    content.append(&super::note(&gettext(
         "Room history is replicated across participating servers.",
     )));
 }

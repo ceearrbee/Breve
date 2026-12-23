@@ -1,9 +1,6 @@
-//! Contact section: owners, admins and moderators of a readable room, with status and local time
-//! from their profiles (MSC4133, MSC4426) and the support contact (MSC1929) of the alias server.
-//! Sends no request until it opens. Report Room (MSC4151) goes to the user's homeserver.
-
 use adw::prelude::*;
 use futures_util::StreamExt;
+use gettextrs::gettext;
 
 use super::{note, section, ContactState, ContactUser, Data};
 use crate::domain::directory::contact::{top_power_users, SupportContact};
@@ -13,9 +10,9 @@ const AT_ONCE: usize = 3;
 
 impl RoomDirectoryDialog {
     pub(super) fn render_contact(&self, slot: &gtk::Box, data: &Data) {
-        let content = section(slot, &gettextrs::gettext("Contact"));
+        let content = section(slot, &gettext("Contact"));
         let expander = gtk::Expander::builder()
-            .label(gettextrs::gettext("Admins and Moderators"))
+            .label(gettext("Admins and Moderators"))
             .expanded(data.contact_shown)
             .build();
         let inside = gtk::Box::builder()
@@ -52,7 +49,7 @@ impl RoomDirectoryDialog {
             .and_then(|client| client.user_id().map(|user| user.server_name().to_string()))
             .unwrap_or_default();
         let report = gtk::Button::builder()
-            .label(gettextrs::gettext("Report Room to {server}").replace("{server}", &own))
+            .label(gettext("Report Room to {server}").replace("{server}", &own))
             .halign(gtk::Align::Start)
             .css_classes(["flat"])
             .build();
@@ -62,20 +59,18 @@ impl RoomDirectoryDialog {
 
     fn fill_contact_users(&self, inside: &gtk::Box, data: &Data, list: &[ContactUser]) {
         if data.read_state().is_none() {
-            inside.append(&note(&gettextrs::gettext(
+            inside.append(&note(&gettext(
                 "Only members can see room admins and moderators.",
             )));
             return;
         }
         if list.is_empty() {
-            inside.append(&note(&gettextrs::gettext(
-                "No admins or moderators listed.",
-            )));
+            inside.append(&note(&gettext("No admins or moderators listed.")));
         }
         for person in list {
             let mut lines = vec![crate::domain::roles::label(person.power_user.role)];
             if let Some(time) = &person.local_time {
-                lines.push(gettextrs::gettext("Local time {time}").replace("{time}", time));
+                lines.push(gettext("Local time {time}").replace("{time}", time));
             }
             if let Some(status) = &person.status {
                 lines.push(status.clone());
@@ -102,12 +97,10 @@ impl RoomDirectoryDialog {
 
     fn fill_support(&self, inside: &gtk::Box, support: Option<&SupportContact>) {
         let Some(support) = support else {
-            inside.append(&note(&gettextrs::gettext(
-                "This homeserver lists no support contact.",
-            )));
+            inside.append(&note(&gettext("This homeserver lists no support contact.")));
             return;
         };
-        inside.append(&note(&gettextrs::gettext("Homeserver support contact")));
+        inside.append(&note(&gettext("Homeserver support contact")));
         for person in &support.entries {
             let row = gtk::Box::builder().spacing(8).build();
             let text = gtk::Box::builder()
@@ -133,11 +126,11 @@ impl RoomDirectoryDialog {
                 row.append(&self.message_button(matrix_id));
             }
             if let Some(email) = person.email.clone() {
-                let copy = gtk::Button::with_label(&gettextrs::gettext("Copy Email"));
+                let copy = gtk::Button::with_label(&gettext("Copy Email"));
                 copy.set_valign(gtk::Align::Center);
                 copy.connect_clicked(weak!(self as dialog, move |button| {
                     button.clipboard().set_text(&email);
-                    dialog.toast(&gettextrs::gettext("Email address copied"));
+                    dialog.toast(&gettext("Email address copied"));
                 }));
                 row.append(&copy);
             }
@@ -145,7 +138,7 @@ impl RoomDirectoryDialog {
         }
         if let Some(page) = support.page.clone() {
             let open = gtk::Button::builder()
-                .label(gettextrs::gettext("Open Support Page"))
+                .label(gettext("Open Support Page"))
                 .halign(gtk::Align::Start)
                 .tooltip_text(&page)
                 .build();
@@ -156,20 +149,17 @@ impl RoomDirectoryDialog {
         }
     }
 
-    /// Asks before it opens or starts a direct message.
     fn message_button(&self, user_id: &str) -> gtk::Button {
-        let button = gtk::Button::with_label(&gettextrs::gettext("Message"));
+        let button = gtk::Button::with_label(&gettext("Message"));
         button.set_valign(gtk::Align::Center);
         button.update_property(&[gtk::accessible::Property::Label(
-            &gettextrs::gettext("Message {person}").replace("{person}", user_id),
+            &gettext("Message {person}").replace("{person}", user_id),
         )]);
         let user_id = user_id.to_owned();
         button.connect_clicked(weak!(self as dialog, move |_| dialog.message_user(&user_id)));
         button
     }
 
-    /// Reads the profiles and the support file once. Before the room state arrives, the section
-    /// waits for it. The state names the users.
     pub(crate) fn open_contact(&self) {
         let Some(data) = self.data() else {
             return;
@@ -234,7 +224,6 @@ impl RoomDirectoryDialog {
                 (people, support)
             },
             move |dialog, loaded| {
-                // A stopped load closes the section. Opening it again retries.
                 let contact = loaded.map_or(ContactState::Closed, |(people, support)| {
                     ContactState::Open {
                         contact_users: people,
@@ -249,7 +238,6 @@ impl RoomDirectoryDialog {
     }
 }
 
-// The homeserver of the room alias, else of the room ID, else the directory's server.
 fn support_server(data: &Data) -> Option<String> {
     data.room
         .alias

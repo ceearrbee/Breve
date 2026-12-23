@@ -1,12 +1,8 @@
-//! The mentions tray is a popover on the bell button that lists this session's mentions, newest
-//! first. A row opens the room at the message.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use super::*;
 
-/// Looks up a room by ID for the sender's avatar, giving `None` for a room this device doesn't
-/// know.
 pub(crate) type RoomOf = Rc<dyn Fn(&str) -> Option<matrix_sdk::Room>>;
 
 const AVATAR_SIZE: i32 = 32;
@@ -16,14 +12,13 @@ impl RosterView {
         self.imp().mentions_button.is_mapped()
     }
 
-    /// Brings a collapsed list back for this run, without saving it, so the bell can show.
+    /// Not saved. Shows the list so the bell can be seen.
     pub(crate) fn reveal_mentions_button(&self) {
         if self.is_list_collapsed() {
             self.set_collapse_transient(crate::domain::layout::Collapse::List);
         }
     }
 
-    /// Runs `then` once when the bell maps. After 1 s the wait ends and `gave_up` runs.
     pub(crate) fn when_mentions_button_maps(
         &self,
         then: impl FnOnce() + 'static,
@@ -50,8 +45,7 @@ impl RosterView {
         });
     }
 
-    /// A row calls `on_open(room_id, event_id)`. Mentions after `seen_until` count as new. The
-    /// popover is built on each open and removed from its parent on close.
+    /// The popover is built on each open and removed from its parent on close.
     pub(crate) fn show_mentions_popover(
         &self,
         mentions: &[crate::models::MentionObject],
@@ -63,7 +57,6 @@ impl RosterView {
         popover.set_parent(&*self.imp().mentions_button);
         popover.add_css_class("mention-tray");
         crate::support::widgets::unparent_when_closed(&popover);
-        // Bold the user's name in each mention's text.
         let own = self.imp().identity_name.label().to_string();
         let close: Rc<dyn Fn(String, String)> = {
             let (on_open, weak) = (Rc::clone(on_open), popover.downgrade());
@@ -81,7 +74,6 @@ impl RosterView {
     }
 }
 
-// Builds the list without loading avatars.
 #[cfg(test)]
 fn tray_content(
     mentions: &[crate::models::MentionObject],
@@ -108,7 +100,7 @@ fn tray_content_with(
     header.set_margin_end(10);
     header.append(
         &gtk::Label::builder()
-            .label(gettextrs::gettext("Recent Mentions"))
+            .label(gettext("Recent Mentions"))
             .xalign(0.0)
             .hexpand(true)
             .css_classes(["heading"])
@@ -131,7 +123,7 @@ fn tray_content_with(
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["mention-list"])
         .build();
-    crate::support::widgets::name_control(&list, &gettextrs::gettext("Recent Mentions"));
+    crate::support::widgets::name_control(&list, &gettext("Recent Mentions"));
     list.set_tooltip_text(None);
     let now = glib::DateTime::now_local().ok();
     let times: Vec<glib::DateTime> = mentions
@@ -183,9 +175,7 @@ fn empty_state() -> gtk::Widget {
     );
     column.append(
         &gtk::Label::builder()
-            .label(gettextrs::gettext(
-                "A message that mentions you appears here.",
-            ))
+            .label(gettext("A message that mentions you appears here."))
             .wrap(true)
             .justify(gtk::Justification::Center)
             .css_classes(["dimmed"])
@@ -197,8 +187,8 @@ fn empty_state() -> gtk::Widget {
 fn day_row(day: &crate::domain::mention_tray::Day) -> gtk::ListBoxRow {
     use crate::domain::mention_tray::Day;
     let words = match day {
-        Day::Today => gettextrs::gettext("Today"),
-        Day::Yesterday => gettextrs::gettext("Yesterday"),
+        Day::Today => gettext("Today"),
+        Day::Yesterday => gettext("Yesterday"),
         Day::On(date) => date.clone(),
     };
     let label = gtk::Label::builder()
@@ -240,7 +230,7 @@ fn mention_row(
         .build();
     let room = gtk::Label::builder()
         .label(crate::support::i18n::fill(
-            &gettextrs::gettext("in {room}"),
+            &gettext("in {room}"),
             &[("{room}", &mention.room_name())],
         ))
         .xalign(0.0)
@@ -248,7 +238,6 @@ fn mention_row(
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .css_classes(["dimmed", "caption"])
         .build();
-    // The heading names the day. The row gives the clock time.
     let stamp_words = crate::support::time::format_ms(
         mention.timestamp_ms(),
         crate::support::time::hour_minute(),
@@ -298,7 +287,7 @@ fn mention_row(
         mention.room_name()
     )));
     let spoken = crate::support::i18n::fill(
-        &gettextrs::gettext("{sender} in {room}, {time}: {text}"),
+        &gettext("{sender} in {room}, {time}: {text}"),
         &[
             ("{sender}", &sender),
             ("{room}", &mention.room_name()),
@@ -310,7 +299,6 @@ fn mention_row(
     row
 }
 
-// Initials stay when no avatar loads.
 fn load_avatar(avatar: &adw::Avatar, room: &matrix_sdk::Room, sender_id: &str) {
     let Ok(user) = matrix_sdk::ruma::OwnedUserId::try_from(sender_id.to_owned()) else {
         return;
@@ -326,7 +314,6 @@ fn load_avatar(avatar: &adw::Avatar, room: &matrix_sdk::Room, sender_id: &str) {
     });
 }
 
-// Formats `name: text`, or `* name action` for an emote.
 fn mention_title(sender: &str, body: &str, emote: bool) -> String {
     if emote {
         crate::domain::action::action_text(sender, body)
@@ -349,7 +336,7 @@ mod tests {
         }
         skip_without_gtk!();
         let view = super::RosterView::default();
-        view.set_list_collapse_available(true);
+        view.offer_list_collapse();
         view.set_collapse_transient(Collapse::IconStrip);
         let saved = crate::settings::roster_collapse();
         view.reveal_mentions_button();

@@ -1,6 +1,6 @@
-//! "Same person" page of a profile, for linking accounts and keeping one apart.
-//! Choices stay on this device, as the spec has no event for them (see [`crate::contacts`]).
+//! Choices stay on this device, as the spec has no event for them.
 
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -9,7 +9,7 @@ use matrix_sdk::Room;
 
 use super::store;
 
-// Rows this page added to its groups. `AdwPreferencesGroup` can't be emptied.
+// `AdwPreferencesGroup` can't be emptied, so the rows this page added are tracked.
 type Rows = Rc<RefCell<(Vec<adw::PreferencesRow>, Vec<adw::PreferencesRow>)>>;
 
 pub(crate) fn add_page(
@@ -19,8 +19,8 @@ pub(crate) fn add_page(
 ) {
     let page = adw::PreferencesPage::new();
     let accounts = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Accounts"))
-        .description(gettextrs::gettext(
+        .title(gettext("Accounts"))
+        .description(gettext(
             "Accounts linked as one person. Links stay on this device.",
         ))
         .build();
@@ -44,14 +44,10 @@ pub(crate) fn add_page(
         ),
     );
 
-    shell.add_page(
-        &page,
-        &gettextrs::gettext("Same Person"),
-        "system-users-symbolic",
-    );
+    shell.add_page(&page, &gettext("Same Person"), "system-users-symbolic");
 }
 
-// Each group removes only its own rows. `AdwPreferencesGroup` warns on a child it doesn't hold.
+// Each group removes only its own rows, as `AdwPreferencesGroup` warns on a child it doesn't hold.
 fn fill(
     accounts: &adw::PreferencesGroup,
     actions: &adw::PreferencesGroup,
@@ -91,7 +87,7 @@ fn account_row(account: &str, user_id: &str, removable: bool) -> adw::ActionRow 
         .title(glib::markup_escape_text(account))
         .build();
     if account == user_id {
-        row.set_subtitle(&gettextrs::gettext("This account"));
+        row.set_subtitle(&gettext("This account"));
     }
     if removable {
         let remove = gtk::Button::builder()
@@ -99,7 +95,7 @@ fn account_row(account: &str, user_id: &str, removable: bool) -> adw::ActionRow 
             .valign(gtk::Align::Center)
             .css_classes(["flat", "circular"])
             .build();
-        crate::support::widgets::name_control(&remove, &gettextrs::gettext("Unlink account"));
+        crate::support::widgets::name_control(&remove, &gettext("Unlink account"));
         let account = account.to_owned();
         remove.connect_clicked(move |_| store::unlink(&account));
         row.add_suffix(&remove);
@@ -109,10 +105,8 @@ fn account_row(account: &str, user_id: &str, removable: bool) -> adw::ActionRow 
 
 fn link_row(room: &Room, user_id: &str) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
-        .title(gettextrs::gettext("Link another account"))
-        .subtitle(gettextrs::gettext(
-            "Link an account in this room to this person",
-        ))
+        .title(gettext("Link another account"))
+        .subtitle(gettext("Link an account in this room to this person"))
         .activatable(true)
         .build();
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
@@ -122,11 +116,10 @@ fn link_row(room: &Room, user_id: &str) -> adw::ActionRow {
     row
 }
 
-// Opts out of every group, whatever a name or link says.
 fn keep_apart_row(user_id: &str) -> adw::SwitchRow {
     let row = adw::SwitchRow::builder()
-        .title(gettextrs::gettext("Keep this account apart"))
-        .subtitle(gettextrs::gettext(
+        .title(gettext("Keep this account apart"))
+        .subtitle(gettext(
             "Show this account separately regardless of name or links",
         ))
         // Set before the handler below, so building the row writes nothing.

@@ -1,5 +1,4 @@
-//! Hides invites the homeserver no longer knows ([`crate::matrix::invite_dropped`] tracks them).
-//! A filter hides them. The store keeps every row so its indices match the SDK diffs.
+//! A filter hides dropped invites. The store keeps every row so its indices match the SDK diffs.
 
 use std::cell::RefCell;
 
@@ -25,7 +24,6 @@ pub(super) fn without_dropped(store: &gio::ListStore) -> gtk::FilterListModel {
     gtk::FilterListModel::new(Some(store.clone()), Some(filter))
 }
 
-/// Hides the invites dropped since the last call, in every buddy list.
 pub(crate) fn refilter() {
     let live: Vec<gtk::CustomFilter> = FILTERS.with(|filters| {
         filters

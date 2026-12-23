@@ -1,10 +1,5 @@
-//! Splits the base sheet per declaration into structure (every skin) and skin styles (Breve and
-//! Aero only). A rule whose selector carries meaning stays whole in the structure. Pure functions.
-
 use super::skin_css::{css_items, CssItem};
 
-// Properties that style a surface: color, fill, shape, depth and motion. Any other property (size,
-// margin, font, opacity) is structure.
 const DRESS_PROPERTIES: &[&str] = &[
     "color",
     "background",
@@ -29,9 +24,8 @@ const DRESS_PROPERTIES: &[&str] = &[
     "animation-name",
 ];
 
-// Class tokens whose color or shape carries meaning (sender, badge, poll bar, presence, quote
-// colors, bubble fill). A rule with one stays whole in the structure. A trailing `*` matches a
-// prefix, a trailing `#` a run of digits (`sender-c3`).
+// A rule with one of these stays whole in the structure. A trailing `*` matches a prefix, a
+// trailing `#` a run of digits (`sender-c3`).
 const MEANING_TOKENS: &[&str] = &[
     "sender-c#",
     "sender-ring-#",
@@ -102,15 +96,13 @@ const MEANING_TOKENS: &[&str] = &[
     "recovery-key",
     "breve-fill-probe",
     "gif-star",
-    // State the user must see: the open room, the active pane, the row Tab accepts, the message a
-    // reply goes to, and a bot notice.
+    // State the user must see, such as the open room, the active pane or a reply's target.
     "room-current",
     "room-open",
     "pane-active",
     "completion-selected",
     "reply-target",
     "notice",
-    // A surface over an image or a video needs its own fill to read.
     "video-card",
     "video-card-meta",
     "video-player",
@@ -118,8 +110,6 @@ const MEANING_TOKENS: &[&str] = &[
     "personal-message",
 ];
 
-// Custom properties (`--x`) stay structure. A skin-style declaration that reads one still moves
-// with the skin styles.
 fn is_skin_style_property(name: &str) -> bool {
     DRESS_PROPERTIES.contains(&name.trim())
 }
@@ -142,7 +132,6 @@ fn carries_meaning(selector: &str) -> bool {
         })
 }
 
-// Splits on `;` outside parentheses, trims, and drops empty declarations.
 fn declarations(body: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut depth = 0usize;
@@ -169,16 +158,15 @@ fn property_of(declaration: &str) -> &str {
     declaration.split(':').next().unwrap_or_default().trim()
 }
 
-/// Splits `css` into structure and skin styles, dropping comments. `@define-color` and `@keyframes`
-/// stay in the structure, where meaning rules refer to them. A block at-rule such as `@media` keeps
-/// its prelude in each half its body reached.
+/// `@define-color` and `@keyframes` stay in the structure, where meaning rules refer to them.
 pub(super) fn split(css: &str) -> (String, String) {
     let mut structure = String::new();
     let mut styles = String::new();
     for item in css_items(css) {
         let (prelude, body) = match item {
             CssItem::Statement(statement) => {
-                push_statement(&mut structure, statement);
+                structure.push_str(statement.trim());
+                structure.push('\n');
                 continue;
             }
             CssItem::Block { prelude, body } => (strip_comments(prelude), body),
@@ -197,7 +185,6 @@ pub(super) fn split(css: &str) -> (String, String) {
     (structure, styles)
 }
 
-// Puts the selectors that carry meaning whole in the structure and splits the rest by property.
 fn split_rule(prelude: &str, body: &str, structure: &mut String, styles: &mut String) {
     let (meaning, plain): (Vec<&str>, Vec<&str>) = prelude
         .split(',')
@@ -214,7 +201,7 @@ fn split_rule(prelude: &str, body: &str, structure: &mut String, styles: &mut St
     push_rule(styles, &plain, &join(&worn));
 }
 
-// Removes `/* */` comments so a comment never joins the declaration after it.
+// Comments are removed so one never joins the declaration after it.
 fn strip_comments(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
     let mut rest = body;
@@ -236,11 +223,6 @@ fn join(declarations: &[&str]) -> String {
             let _ = writeln!(out, "  {declaration};");
             out
         })
-}
-
-fn push_statement(half: &mut String, statement: &str) {
-    half.push_str(statement.trim());
-    half.push('\n');
 }
 
 fn push_rule(half: &mut String, prelude: &str, body: &str) {

@@ -1,6 +1,6 @@
 pub(crate) const MIN_SIDE: u32 = 16;
 
-/// Only still images that gdk-pixbuf reads qualify. A crop would drop an animation's frames.
+/// A crop would drop an animation's frames.
 pub(crate) fn can_crop(mime: &str) -> bool {
     matches!(
         mime,
@@ -20,13 +20,11 @@ pub(crate) fn can_crop(mime: &str) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Aspect {
     Free,
-    /// Width equals height, for user and room avatars.
     Square,
     Original,
 }
 
 impl Aspect {
-    // Width over height for a `width` by `height` picture; `None` for [`Aspect::Free`].
     fn ratio(self, width: u32, height: u32) -> Option<f64> {
         match self {
             Self::Free => None,
@@ -107,15 +105,12 @@ impl Crop {
         crop
     }
 
-    // The smallest allowed side, [`MIN_SIDE`] or the picture's short side if that's smaller. Both
-    // sides use one value, which keeps a square square at its smallest.
+    // One value for both sides keeps a square square at its smallest.
     fn min_side(&self) -> (u32, u32) {
         let side = MIN_SIDE.min(self.width).min(self.height);
         (side, side)
     }
 
-    /// Resizes the rect to the largest rect of the new shape that fits in the current one, around
-    /// the same center.
     pub(crate) fn set_aspect(&mut self, aspect: Aspect) {
         self.aspect = aspect;
         let Some(ratio) = aspect.ratio(self.width, self.height) else {
@@ -191,8 +186,6 @@ impl Crop {
         });
     }
 
-    // The edges of a rect with aspect `ratio`, anchored at the corner or edge opposite
-    // `grip` and kept inside the picture.
     fn keep_ratio(
         &self,
         grip: Grip,
@@ -210,8 +203,7 @@ impl Crop {
         } else {
             h = w / ratio;
         }
-        // Space toward the moved side, measured from the anchored side. An edge drag on the
-        // other axis leaves this one free.
+        // An edge drag on the other axis leaves this one free.
         let (free_w, free_h) = (vertical && !horizontal, horizontal && !vertical);
         let room_w = room(left, right, width, grip.moves_left(), free_w);
         let room_h = room(top, bottom, height, grip.moves_top(), free_h);
@@ -230,8 +222,6 @@ impl Crop {
         (left, top, right, bottom)
     }
 
-    /// An arrow key moves the rect by one step. With `resize` it moves the bottom-right
-    /// corner instead.
     pub(crate) fn nudge(&mut self, dx: i32, dy: i32, resize: bool) {
         let start = self.rect;
         let grip = if resize {
@@ -253,7 +243,6 @@ fn room(lo: f64, hi: f64, extent: f64, moves_lo: bool, free: bool) -> f64 {
     }
 }
 
-// Anchored opposite the moved side, or centered on the old span when neither side moves.
 fn axis(lo: f64, hi: f64, len: f64, (moves_lo, moves_hi): (bool, bool), extent: f64) -> (f64, f64) {
     if moves_lo {
         (hi - len, hi)
@@ -281,8 +270,6 @@ fn to_px(value: f64) -> u32 {
     pixel
 }
 
-/// Fits an image of `width` by `height` in a view of `view_w` by `view_h`, scaled and centered.
-/// Maps between view points and image pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Fit {
     pub scale: f64,
@@ -314,8 +301,7 @@ impl Fit {
         d / self.scale
     }
 
-    /// The grip of `rect` at view point `px`, `py`, where each corner and edge grabs within
-    /// `reach` view points. `None` outside the rect.
+    /// `px`, `py` and `reach` are in view points.
     pub(crate) fn grip_at(self, rect: CropRect, px: f64, py: f64, reach: f64) -> Option<Grip> {
         let (left, top) = self.to_view(f64::from(rect.x), f64::from(rect.y));
         let (right, bottom) = self.to_view(f64::from(rect.x + rect.w), f64::from(rect.y + rect.h));

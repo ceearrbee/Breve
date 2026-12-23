@@ -1,12 +1,9 @@
-//! Report form for a room, message or user, sent to the homeserver's moderators.
-//! A failed send shows its reason in the form and the user can send again.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
 
 pub(crate) enum Target {
-    /// A joined room. The kind picks the wording: room, space or conversation.
     Room(matrix_sdk::Room, crate::shell::leave::LeaveKind),
     RoomId {
         client: matrix_sdk::Client,
@@ -16,8 +13,9 @@ pub(crate) enum Target {
         client: matrix_sdk::Client,
         user_id: matrix_sdk::ruma::OwnedUserId,
     },
-    /// A message. The timeline sends it and shows the result, and the form closes after `send`.
-    Message { send: Box<dyn Fn(Option<String>)> },
+    Message {
+        send: Box<dyn Fn(Option<String>)>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,15 +51,15 @@ impl Target {
 
 pub(crate) fn words(kind: Kind) -> (String, String) {
     let title = match kind {
-        Kind::Room => gettextrs::gettext("Report Room"),
-        Kind::Space => gettextrs::gettext("Report Space"),
-        Kind::Conversation => gettextrs::gettext("Report Conversation"),
-        Kind::User => gettextrs::gettext("Report Person"),
-        Kind::Message => gettextrs::gettext("Report Message"),
+        Kind::Room => gettext("Report Room"),
+        Kind::Space => gettext("Report Space"),
+        Kind::Conversation => gettext("Report Conversation"),
+        Kind::User => gettext("Report Person"),
+        Kind::Message => gettext("Report Message"),
     };
     (
         title,
-        gettextrs::gettext("Your homeserver's moderators receive the report and the reason."),
+        gettext("Your homeserver's moderators receive the report and the reason."),
     )
 }
 
@@ -75,22 +73,22 @@ pub(crate) fn report(parent: &impl IsA<gtk::Widget>, target: Target, context: &s
     super::dialog::present_over(&form.dialog, parent);
 }
 
-// `anchor` opened the form. A toast goes near it if the form closed before the answer arrived.
 fn build(
     target: Target,
     context: &str,
     anchor: &gtk::Widget,
 ) -> (crate::support::dialog::Form, adw::EntryRow) {
     let (title, body) = words(target.kind());
-    let form = crate::support::dialog::Form::new(&title, context, &gettextrs::gettext("_Report"));
+    let form = crate::support::dialog::Form::new(&title, context, &gettext("_Report"));
     form.action.set_sensitive(true);
     let reason = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Reason"))
+        .title(gettext("Reason"))
         .input_hints(crate::support::widgets::PROSE)
         .activates_default(true)
         .build();
     let failure = gtk::Label::builder()
         .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
         .xalign(0.0)
         .visible(false)
         .css_classes(["error"])
@@ -201,7 +199,7 @@ fn wait(
 
 fn result_words(result: &Result<(), String>) -> String {
     match result {
-        Ok(()) => gettextrs::gettext("Report sent"),
+        Ok(()) => gettext("Report sent"),
         Err(error) => failure_words(error),
     }
 }
@@ -209,7 +207,7 @@ fn result_words(result: &Result<(), String>) -> String {
 fn failure_words(error: &str) -> String {
     format!(
         "{} {}",
-        gettextrs::gettext("The homeserver didn't accept the report."),
+        gettext("The homeserver didn't accept the report."),
         crate::domain::error_text::reason(error)
     )
 }

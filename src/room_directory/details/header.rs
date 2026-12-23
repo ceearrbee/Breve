@@ -1,4 +1,5 @@
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::{clear, Data};
 use crate::domain::directory::join_action::JoinPlan;
@@ -6,7 +7,6 @@ use crate::domain::directory::tags::tags;
 use crate::domain::directory::Membership;
 use crate::room_directory::RoomDirectoryDialog;
 
-// Avatar edge in the header, in pixels.
 const HEADER_AVATAR: i32 = 64;
 
 impl RoomDirectoryDialog {
@@ -44,10 +44,10 @@ impl RoomDirectoryDialog {
             .build();
         let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
         copy.add_css_class("flat");
-        crate::support::widgets::name_control(&copy, &gettextrs::gettext("Copy Address"));
+        crate::support::widgets::name_control(&copy, &gettext("Copy Address"));
         copy.connect_clicked(weak!(self as dialog, move |button| {
             button.clipboard().set_text(&alias_or_room_id);
-            dialog.toast(&gettextrs::gettext("Address copied"));
+            dialog.toast(&gettext("Address copied"));
         }));
         alias_box.append(&address);
         alias_box.append(&copy);
@@ -73,7 +73,6 @@ impl RoomDirectoryDialog {
         }
     }
 
-    // Reuses the avatar the list row loaded, if it has one.
     fn row_avatar(
         &self,
         room: &crate::domain::directory::PublicRoom,
@@ -107,29 +106,23 @@ impl RoomDirectoryDialog {
         }
         row.append(&primary);
         if plan.join_old_room {
-            let old = gtk::Button::with_label(&gettextrs::gettext("Join Old Room"));
+            let old = gtk::Button::with_label(&gettext("Join Old Room"));
             old.set_sensitive(!data.busy);
             old.connect_clicked(weak!(self as dialog, move |_| dialog.join_old_room()));
             row.append(&old);
         }
-        let link = gtk::Button::with_label(&gettextrs::gettext("Copy Link"));
+        let link = gtk::Button::with_label(&gettext("Copy Link"));
         link.connect_clicked(weak!(self as dialog, move |_| dialog.copy_link()));
         row.append(&link);
         let menu = gtk::gio::Menu::new();
-        menu.append(
-            Some(&gettextrs::gettext("Copy Room ID")),
-            Some("room-details.copy-id"),
-        );
-        menu.append(
-            Some(&gettextrs::gettext("Report Room…")),
-            Some("room-details.report"),
-        );
+        menu.append(Some(&gettext("Copy Room ID")), Some("room-details.copy-id"));
+        menu.append(Some(&gettext("Report Room…")), Some("room-details.report"));
         let more = gtk::MenuButton::builder()
             .icon_name("view-more-symbolic")
             .menu_model(&menu)
             .css_classes(["flat"])
             .build();
-        crate::support::widgets::name_control(&more, &gettextrs::gettext("More Actions"));
+        crate::support::widgets::name_control(&more, &gettext("More Actions"));
         row.append(&more);
         self.install_details_actions(&row);
         row
@@ -160,15 +153,14 @@ pub(super) fn render_banners(slot: &gtk::Box, data: &Data) {
     }
 }
 
-/// A ban list comes first, in red.
 pub(crate) fn banners(data: &Data) -> Vec<(String, &'static str)> {
     let mut out = Vec::new();
     for hit in data.hits.iter().take(3) {
         let text = match &hit.reason {
-            Some(reason) => gettextrs::gettext("Listed on ban list {list}: {reason}")
+            Some(reason) => gettext("Listed on ban list {list}: {reason}")
                 .replace("{list}", &hit.list)
                 .replace("{reason}", reason),
-            None => gettextrs::gettext("Listed on ban list {list}.").replace("{list}", &hit.list),
+            None => gettext("Listed on ban list {list}.").replace("{list}", &hit.list),
         };
         out.push((text, "directory-banner-ban"));
     }
@@ -178,15 +170,14 @@ pub(crate) fn banners(data: &Data) -> Vec<(String, &'static str)> {
         || data.context.replaced
     {
         out.push((
-            gettextrs::gettext("This room has been upgraded to a newer room."),
+            gettext("This room has been upgraded to a newer room."),
             "directory-banner-note",
         ));
     }
     let membership = data.summary().and_then(|summary| summary.membership);
-    // A ban and a knock already say why under the button.
     let words = match membership {
-        Some(Membership::Leave) => Some(gettextrs::gettext("You left this room.")),
-        Some(Membership::Invite) => Some(gettextrs::gettext("You have an invite to this room.")),
+        Some(Membership::Leave) => Some(gettext("You left this room.")),
+        Some(Membership::Invite) => Some(gettext("You have an invite to this room.")),
         _ => None,
     };
     if let Some(words) = words {

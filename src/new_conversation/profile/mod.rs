@@ -1,6 +1,4 @@
-//! Profile window with a sidebar of pages (`crate::dialogs::sidebar_window`).
-//! "Rooms in common" (MSC2666) loads on first selection, not on every open of the window.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -14,25 +12,22 @@ mod moderation;
 mod power_rows;
 mod trust;
 
-/// Shows the profile of `user_id`. With a `room`, a Moderation page appears for members the user
-/// has power over.
 pub(crate) fn present_profile(
     parent: &impl IsA<gtk::Widget>,
     client: &Client,
     user_id: &str,
     room: Option<Room>,
 ) {
-    // One window per user and room. A second open raises the existing window.
     let room_id = room.as_ref().map(|room| room.room_id().to_string());
     let key = crate::support::one_window::profile_key(user_id, room_id.as_deref());
     if crate::support::one_window::raise::<adw::Window>(&key).is_some() {
         return;
     }
-    let shell = sidebar_window::build(&gettextrs::gettext("Profile"));
+    let shell = sidebar_window::build(&gettext("Profile"));
     let identity = identity_page(user_id);
     shell.add_page(
         &identity.page,
-        &gettextrs::gettext("Profile"),
+        &gettext("Profile"),
         "avatar-default-symbolic",
     );
 
@@ -78,7 +73,9 @@ pub(crate) fn present_profile(
     crate::identity::editor::add_page(&shell, user_id, room.clone());
     add_mutual_rooms_page(&shell, client, user_id);
     if let Some(room) = room {
-        // An invited room has no history to search yet.
+        identity
+            .calls
+            .set_visible(crate::matrix::dm_partner(&room).is_some_and(|id| id == user_id));
         if room.state() == matrix_sdk::RoomState::Joined {
             connect_messages_row(&identity, &room, user_id);
         }
@@ -97,16 +94,12 @@ fn add_share_suffix(row: &adw::ActionRow, user_id: &str) {
     let button = gtk::Button::from_icon_name("insert-link-symbolic");
     button.set_valign(gtk::Align::Center);
     button.add_css_class("flat");
-    let label = gettextrs::gettext("Share Link");
+    let label = gettext("Share Link");
     button.set_tooltip_text(Some(&label));
     button.update_property(&[gtk::accessible::Property::Label(&label)]);
     let link = id.matrix_to_uri().to_string();
     button.connect_clicked(move |button| {
-        crate::dialogs::share_link::present(
-            button,
-            &gettextrs::gettext("Link to This Person"),
-            &link,
-        );
+        crate::dialogs::share_link::present(button, &gettext("Link to This Person"), &link);
     });
     row.add_suffix(&button);
 }
@@ -159,7 +152,7 @@ fn connect_messages_row(identity: &IdentityPage, room: &Room, user_id: &str) {
         } else {
             text.to_string()
         };
-        // A thread reply opens its thread. The room's timeline doesn't have the reply.
+        // A thread reply opens its thread, as the room's timeline doesn't have the reply.
         let open: super::OnOpen = std::rc::Rc::new(|hit: &crate::matrix::SearchHit| {
             if let Some(app) = crate::application::instance() {
                 app.open_hit(hit);
@@ -181,6 +174,7 @@ struct IdentityPage {
     block: gtk::Button,
     report: gtk::Button,
     more: gtk::MenuButton,
+    calls: adw::ActionRow,
 }
 
 mod imp {
@@ -207,6 +201,8 @@ mod imp {
         pub since_row: TemplateChild<adw::ActionRow>,
         #[template_child]
         pub id_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub calls_row: TemplateChild<adw::ActionRow>,
         #[template_child]
         pub about: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
@@ -303,13 +299,14 @@ fn identity_page(user_id: &str) -> IdentityPage {
         block: imp.block.get(),
         report: imp.report.get(),
         more: imp.more.get(),
+        calls: imp.calls_row.get(),
         page: template.upcast(),
         messages,
         invite,
     }
 }
 
-// Caps for a field row's title and value. Another user writes them, and fields can be large.
+// Another user writes these fields, and they can be large.
 const FIELD_TITLE_CHARS: usize = 80;
 const FIELD_VALUE_CHARS: usize = 1_000;
 
@@ -320,7 +317,7 @@ fn fill_extra_fields(group: &adw::PreferencesGroup, fields: Vec<crate::matrix::P
     crate::support::paged::append_paged(
         group,
         Rc::new(fields),
-        &gettextrs::gettext("Show More Fields"),
+        &gettext("Show More Fields"),
         Rc::new(|field: &crate::matrix::ProfileField| field_row(field).upcast()),
     );
     group.set_visible(true);
@@ -340,7 +337,7 @@ fn field_row(field: &crate::matrix::ProfileField) -> adw::ActionRow {
         .build();
     if let Some(clock) = crate::support::time::time_in_zone(&field.value) {
         row.set_subtitle(&glib::markup_escape_text(
-            &gettextrs::gettext("{zone} (it's {time} there)")
+            &gettext("{zone} (it's {time} there)")
                 .replace("{zone}", &field.value)
                 .replace("{time}", &clock),
         ));
@@ -354,14 +351,10 @@ fn add_mutual_rooms_page(shell: &SidebarWindow, client: &Client, user_id: &str) 
     };
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Rooms you both share"))
+        .title(gettext("Rooms you both share"))
         .build();
     page.add(&group);
-    shell.add_page(
-        &page,
-        &gettextrs::gettext("Rooms in common"),
-        "system-users-symbolic",
-    );
+    shell.add_page(&page, &gettext("Rooms in common"), "system-users-symbolic");
 
     let client = client.clone();
     crate::support::widgets::load_on_first_selection(
@@ -399,7 +392,6 @@ fn populate_mutual_rooms(
     client: &matrix_sdk::Client,
     result: crate::matrix::MutualRooms,
 ) {
-    // With no shared rooms, show the reason in the request-row wording.
     if let Some(note) = crate::domain::mutual_rooms::mutual_note(&result) {
         group.add(&crate::support::widgets::note_row(&note));
         return;
@@ -412,7 +404,7 @@ fn populate_mutual_rooms(
     crate::support::paged::append_paged(
         group,
         std::rc::Rc::new(rooms),
-        &gettextrs::gettext("Show More Rooms"),
+        &gettext("Show More Rooms"),
         std::rc::Rc::new(move |room: &crate::matrix::MutualRoom| {
             let window = window.clone();
             crate::shell::mutual_rooms::room_row(&client, room, move |_| {
@@ -427,17 +419,15 @@ fn populate_mutual_rooms(
 
 fn profile_action_rows() -> (adw::PreferencesGroup, adw::ActionRow, adw::ActionRow) {
     let messages = adw::ActionRow::builder()
-        .title(gettextrs::gettext("Messages in this room"))
-        .subtitle(gettextrs::gettext(
-            "All messages from this person in this room",
-        ))
+        .title(gettext("Messages in this room"))
+        .subtitle(gettext("All messages from this person in this room"))
         .activatable(true)
         .visible(false)
         .build();
     messages.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     let invite = adw::ActionRow::builder()
-        .title(gettextrs::gettext("Invite to a Room…"))
-        .subtitle(gettextrs::gettext("Invite this person to a room you're in"))
+        .title(gettext("Invite to a Room…"))
+        .subtitle(gettext("Invite this person to a room you're in"))
         .activatable(true)
         .build();
     invite.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
@@ -465,8 +455,12 @@ fn connect_profile_invite(
 
 fn connect_profile_dm(button: &gtk::Button, window: &adw::Window, client: &Client, user_id: &str) {
     let (client, user_id) = (client.clone(), user_id.to_owned());
-    button.connect_clicked(weak!(window, move |_| {
-        // The click starts the open, so any pending hit lookup is stale.
+    button.connect_clicked(weak!(window, move |button| {
+        let again = weak!(button, move || button.emit_clicked());
+        let on = Some(window.upcast_ref());
+        if crate::new_conversation::refuses_message(on, &client, &user_id, again) {
+            return;
+        }
         let stamp = crate::support::generation::start_open();
         let (client, user_id) = (client.clone(), user_id.clone());
         glib::spawn_future_local(glib::clone!(
@@ -485,11 +479,10 @@ fn connect_profile_dm(button: &gtk::Button, window: &adw::Window, client: &Clien
                         gtk::prelude::GtkWindowExt::close(&window);
                     }
                     Err(error) => {
-                        // Without the toast, a failure looks like a click that did nothing.
                         tracing::warn!(%error, "failed to open DM");
                         crate::support::widgets::toast_near(
                             &window,
-                            &gettextrs::gettext("Couldn't open the direct message"),
+                            &gettext("Couldn't open the direct message"),
                         );
                     }
                 }
@@ -498,7 +491,7 @@ fn connect_profile_dm(button: &gtk::Button, window: &adw::Window, client: &Clien
     }));
 }
 
-// Unknown state leaves Block disabled, as a guess could be wrong. The tooltip says why.
+// Unknown state leaves Block disabled, as a guess could be wrong.
 fn show_block_state(
     button: &gtk::Button,
     ignored: &std::cell::Cell<bool>,
@@ -513,17 +506,16 @@ fn show_block_state(
         }
         Err(error) => {
             tracing::warn!(%error, "failed to load ignore list");
-            button.set_tooltip_text(Some(&gettextrs::gettext(
+            button.set_tooltip_text(Some(&gettext(
                 "Can't read your list of blocked people right now. Open this profile again to retry.",
             )));
         }
     }
 }
 
-// `dm` is disabled while the user is blocked. A message wouldn't unblock them, and they
-// wouldn't see it.
+// `dm` is disabled while the user is blocked: a message wouldn't unblock them, and they wouldn't
+// see it.
 fn connect_profile_block(button: &gtk::Button, dm: &gtk::Button, client: &Client, user_id: &str) {
-    // Shared current state so the label doesn't rely on comparing translated text.
     let ignored = std::rc::Rc::new(std::cell::Cell::new(false));
     let relabel: Rc<dyn Fn(&gtk::Button)> = Rc::new({
         let ignored = ignored.clone();
@@ -533,10 +525,10 @@ fn connect_profile_block(button: &gtk::Button, dm: &gtk::Button, client: &Client
                 dm.set_sensitive(!ignored.get());
             }
             if ignored.get() {
-                button.set_label(&gettextrs::gettext("Unblock"));
+                button.set_label(&gettext("Unblock"));
                 button.remove_css_class("destructive-action");
             } else {
-                button.set_label(&gettextrs::gettext("Block…"));
+                button.set_label(&gettext("Block…"));
                 button.add_css_class("destructive-action");
             }
         }
@@ -566,11 +558,11 @@ fn connect_profile_block(button: &gtk::Button, dm: &gtk::Button, client: &Client
         if want {
             crate::support::widgets::confirm(
                 button,
-                &gettextrs::gettext("Block this person?"),
-                &gettextrs::gettext(
+                &gettext("Block this person?"),
+                &gettext(
                     "Their messages and invites won't appear on your devices. You can unblock them later.",
                 ),
-                &gettextrs::gettext("Block"),
+                &gettext("Block"),
                 write,
             );
         } else {
@@ -598,15 +590,14 @@ fn set_block(
                 relabel(button);
                 return;
             }
-            // A refused write leaves the label unchanged, so tell the user it failed.
             crate::moderation::report_failure(
                 button,
                 &if want {
-                    gettextrs::gettext("Couldn't block this person.")
+                    gettext("Couldn't block this person.")
                 } else {
-                    gettextrs::gettext("Couldn't unblock this person.")
+                    gettext("Couldn't unblock this person.")
                 },
-                &gettextrs::gettext("The homeserver didn't accept the change."),
+                &gettext("The homeserver didn't accept the change."),
             );
         },
     );
@@ -680,6 +671,7 @@ mod tests {
         assert!(identity.page.is::<super::ProfileIdentity>());
         assert!(!identity.header.account_row.get_visible());
         assert!(!identity.header.about.get_visible());
+        assert!(!identity.calls.get_visible(), "hidden by default");
         assert_eq!(identity.dm.label().as_deref(), Some("Direct Message"));
         for button in [&identity.block, &identity.report] {
             assert!(button.ancestor(gtk::Popover::static_type()).is_some());
@@ -687,14 +679,59 @@ mod tests {
         assert!(identity.more.get_visible());
     }
 
+    fn calls_row_shows(user_id: &str, direct: bool) -> bool {
+        use adw::prelude::*;
+
+        let (_server, client, room) =
+            glib::MainContext::new().block_on(crate::test_support::on_runtime(async move {
+                let id = matrix_sdk::ruma::room_id!("!room:example.org");
+                let (server, client, room) = crate::test_support::mock_client_room(id).await;
+                if direct {
+                    server
+                        .mock_sync()
+                        .ok_and_run(&client, |builder| {
+                            builder.add_custom_global_account_data(serde_json::json!({
+                                "type": "m.direct",
+                                "content": {"@bob:example.org": ["!room:example.org"]},
+                            }));
+                        })
+                        .await;
+                }
+                (server, client, room)
+            }));
+        let parent = gtk::Window::new();
+        super::present_profile(&parent, &client, user_id, Some(room));
+        let key = crate::support::one_window::profile_key(user_id, Some("!room:example.org"));
+        let window =
+            crate::support::one_window::find::<adw::Window>(&key).expect("the profile window");
+        let mut rows = Vec::new();
+        collect_rows(window.upcast_ref(), &mut rows);
+        let row = rows
+            .iter()
+            .find(|row| row.title() == "Calls")
+            .expect("the calls row");
+        let shown = row.get_visible();
+        window.destroy();
+        shown
+    }
+
+    #[test]
+    fn calls_row_only_from_direct_message() {
+        skip_without_gtk!();
+        assert!(calls_row_shows("@bob:example.org", true));
+        assert!(!calls_row_shows("@bob:example.org", false));
+        assert!(
+            !calls_row_shows("@carol:example.org", true),
+            "not the contact"
+        );
+    }
+
     fn block_button_after(list: serde_json::Value) -> (gtk::Button, gtk::Button) {
         use adw::prelude::*;
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
 
         let context = glib::MainContext::new();
         let (_server, client) = context.block_on(crate::test_support::on_runtime(async move {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .mock_sync()
                 .ok_and_run(&client, |builder| {

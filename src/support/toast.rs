@@ -1,11 +1,7 @@
-//! Toasts for results that arrive after the requesting window went away or out of sight.
-
 use adw::prelude::*;
 
 use super::widgets::{plain_toast, toast_overlay_near};
 
-/// Toast overlay of the first visible window in `windows`. A window the application hides (Run
-/// in Background) has no viewer, and a window with no overlay can't show a toast.
 pub(crate) fn visible_overlay(
     windows: impl IntoIterator<Item = gtk::Window>,
 ) -> Option<adw::ToastOverlay> {
@@ -15,20 +11,26 @@ pub(crate) fn visible_overlay(
         .find_map(|window| toast_overlay_near(&window))
 }
 
-/// `parent` if it is on screen. A live but unmapped parent (a hidden window or an
-/// unselected tab) has no viewer.
 pub(crate) fn toast_target(parent: Option<gtk::Widget>) -> Option<gtk::Widget> {
     parent.filter(gtk::prelude::WidgetExt::is_mapped)
 }
 
 pub(crate) fn toast_near_or_active(parent: Option<gtk::Widget>, message: &str) {
-    match toast_target(parent) {
-        Some(parent) => super::widgets::toast_near(&parent, message),
-        None => toast_in_active_window(message),
+    add_near_or_active(parent, plain_toast(message));
+}
+
+pub(crate) fn add_near_or_active(parent: Option<gtk::Widget>, toast: adw::Toast) {
+    let Some(parent) = toast_target(parent) else {
+        add_in_active_window(toast);
+        return;
+    };
+    if let Some(overlay) = toast_overlay_near(&parent) {
+        overlay.add_toast(toast);
+    } else {
+        tracing::debug!("no toast overlay for message");
     }
 }
 
-/// An on-screen window of the application, the active one first.
 pub(crate) fn shown_window() -> Option<gtk::Window> {
     let app = gtk::gio::Application::default().and_downcast::<gtk::Application>()?;
     app.active_window()
@@ -37,16 +39,17 @@ pub(crate) fn shown_window() -> Option<gtk::Window> {
         .find(gtk::prelude::WidgetExt::is_mapped)
 }
 
-/// Toasts `message` on the focused window, for a result that arrives after the
-/// action (a background write). If that window is hidden, another visible window
-/// takes the toast, and without one the toast is dropped.
 pub(crate) fn toast_in_active_window(message: &str) {
+    add_in_active_window(plain_toast(message));
+}
+
+fn add_in_active_window(toast: adw::Toast) {
     let Some(app) = gtk::gio::Application::default().and_downcast::<gtk::Application>() else {
         return;
     };
     let windows = app.active_window().into_iter().chain(app.windows());
     if let Some(overlay) = visible_overlay(windows) {
-        overlay.add_toast(plain_toast(message));
+        overlay.add_toast(toast);
     } else {
         // The message can contain a display name, and logs must not contain one.
         tracing::debug!("no visible window can show toast");

@@ -1,4 +1,3 @@
-//! Unread counts per thread root, with one cache subscription for each root.
 //! `CacheStateLock::read` admits only one caller at a time.
 
 use std::collections::{HashMap, HashSet};
@@ -27,7 +26,6 @@ pub(crate) type ThreadCountReceiver = mpsc::UnboundedReceiver<ThreadCountUpdate>
 
 pub(crate) type RootsSender = mpsc::UnboundedSender<Vec<OwnedEventId>>;
 
-// `GObject` properties are `u32`, so the counts saturate instead of wrapping.
 fn counts_from(unread: u64, notifications: u64, mentions: u64) -> ThreadCounts {
     ThreadCounts {
         unread: u32::try_from(unread).unwrap_or(u32::MAX),
@@ -36,7 +34,7 @@ fn counts_from(unread: u64, notifications: u64, mentions: u64) -> ThreadCounts {
     }
 }
 
-// Returns the watched roots that left the newest `cap` of `roots` (newest first) and the newest
+// `roots` is newest first. Returns the watched roots that left the newest `cap`, and the newest
 // roots not yet watched.
 fn plan_watch(
     roots: &[OwnedEventId],
@@ -63,7 +61,6 @@ struct Watched {
     _cache: std::sync::Arc<matrix_sdk::event_cache::EventCacheDropHandles>,
 }
 
-/// Ends when either end of the channel closes.
 pub(crate) async fn watch_counts(
     client: Client,
     room_id: OwnedRoomId,
@@ -90,8 +87,8 @@ pub(crate) async fn watch_counts(
                     else {
                         continue;
                     };
-                    // A natural end yields `Err(root)`, freeing the root to be watched again.
-                    // An abort yields nothing.
+                    // A natural end yields `Err(root)`, so the root can be watched again. An abort
+                    // yields nothing.
                     let ended = root.clone();
                     let stream = stream
                         .map(Ok)
@@ -116,14 +113,13 @@ pub(crate) async fn watch_counts(
     }
 }
 
-/// [`watch_counts`] for the single thread `root`, as a thread tab's badge needs.
 pub(crate) async fn watch_one(
     client: Client,
     room_id: OwnedRoomId,
     root: OwnedEventId,
     tx: mpsc::UnboundedSender<ThreadCountUpdate>,
 ) {
-    // The sender stays alive here: `watch_counts` ends when its roots channel closes.
+    // The sender must stay alive: `watch_counts` ends when its roots channel closes.
     let (roots_tx, roots_rx) = mpsc::unbounded_channel();
     if roots_tx.send(vec![root]).is_err() {
         return;
@@ -132,7 +128,7 @@ pub(crate) async fn watch_one(
     drop(roots_tx);
 }
 
-// `None` with no thread cache (the event cache isn't subscribed, or the store refused).
+// `None` with no thread cache (event cache not subscribed, or the store refused).
 async fn subscribe_one(
     client: &Client,
     room_id: &OwnedRoomId,
@@ -157,7 +153,6 @@ async fn subscribe_one(
     Some((counts_stream(&cache, root).await?, drop_handles))
 }
 
-// `None` if the requesting list has closed. The caller stops.
 async fn send_counts_now(
     cache: &matrix_sdk::event_cache::ThreadEventCache,
     root: &OwnedEventId,
@@ -212,7 +207,7 @@ mod sdk_tests {
     use std::collections::HashSet;
 
     use matrix_sdk::ruma::{event_id, room_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use tokio::sync::mpsc;
 
@@ -220,8 +215,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_unloaded_thread_reports_no_unread() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room_id = room_id!("!room:localhost");
         server.sync_joined_room(&client, room_id).await;
 
@@ -239,8 +233,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_watcher_answers_each_root() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room_id = room_id!("!room:localhost");
         server.sync_joined_room(&client, room_id).await;
 

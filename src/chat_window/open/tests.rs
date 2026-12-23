@@ -1,4 +1,3 @@
-//! Tests for opening room tabs.
 //! A test application is never registered, so `windows()` is empty and each test names them.
 
 use super::*;

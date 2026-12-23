@@ -1,15 +1,12 @@
-//! Consent alerts for a widget: a check per capability line, and Allow, Allow Once and Deny.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::text::Line;
 use super::Identity;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ConsentResponse {
-    /// Keep the selected capabilities for the next open.
     Allow(Vec<String>),
-    /// The selected capabilities, for this open only.
     Once(Vec<String>),
     Deny,
 }
@@ -26,8 +23,8 @@ pub(crate) async fn ask(
     lines: &[Line],
 ) -> ConsentResponse {
     let dialog = alert(
-        &heading(&gettextrs::gettext("Grant Permissions to {}?"), name),
-        &gettextrs::gettext("Uncheck items you don't want to allow."),
+        &heading(&gettext("Grant Permissions to {}?"), name),
+        &gettext("Uncheck items you don't want to allow."),
     );
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::None);
@@ -62,12 +59,10 @@ pub(crate) async fn ask(
     }
 }
 
-/// Asks whether the widget `name` can know who the user is (`OpenID`). Allow and Deny are kept. A
-/// dialog close refuses this request only.
 pub(crate) async fn ask_identity(parent: &impl IsA<gtk::Widget>, name: &str) -> Identity {
     let dialog = alert(
-        &heading(&gettextrs::gettext("Allow {} to See Your User ID?"), name),
-        &gettextrs::gettext(
+        &heading(&gettext("Allow {} to See Your User ID?"), name),
+        &gettext(
             "This widget wants to see your Matrix user ID. Your choice is saved on this device.",
         ),
     );
@@ -80,12 +75,10 @@ pub(crate) async fn ask_identity(parent: &impl IsA<gtk::Widget>, name: &str) -> 
     }
 }
 
-/// Asks whether the sticker picker `name` can send a sticker to the conversation. Allow and Deny
-/// are kept. A dialog close refuses this sticker only.
 pub(crate) async fn ask_sticker(parent: &impl IsA<gtk::Widget>, name: &str) -> Identity {
     let dialog = alert(
-        &heading(&gettextrs::gettext("Allow {} to Send Stickers?"), name),
-        &gettextrs::gettext(
+        &heading(&gettext("Allow {} to Send Stickers?"), name),
+        &gettext(
             "Allow this sticker picker to send stickers you select to the conversation? \
              Your choice is saved on this device.",
         ),
@@ -104,9 +97,9 @@ fn alert(heading: &str, body: &str) -> adw::AlertDialog {
         Some(heading),
         Some(body),
         &[
-            ("deny", &gettextrs::gettext("_Deny")),
-            ("once", &gettextrs::gettext("Allow _Once")),
-            ("allow", &gettextrs::gettext("_Allow")),
+            ("deny", &gettext("_Deny")),
+            ("once", &gettext("Allow _Once")),
+            ("allow", &gettext("_Allow")),
         ],
     );
     dialog.set_response_appearance("allow", adw::ResponseAppearance::Suggested);

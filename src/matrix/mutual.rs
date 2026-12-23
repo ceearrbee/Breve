@@ -1,5 +1,5 @@
-//! Rooms in common with another user (MSC2666, stable in Matrix 1.19), via the typed `v1` endpoint.
-//! ruma sends it only to a homeserver that states v1.19 or the stable flag.
+//! Rooms in common (MSC2666, stable in Matrix 1.19). ruma sends the `v1` endpoint only to a
+//! homeserver that states v1.19 or the stable flag.
 
 use matrix_sdk::ruma::api::client::membership::get_mutual_rooms::v1 as endpoint;
 use matrix_sdk::ruma::api::error::{ErrorBody, IntoHttpError};
@@ -8,7 +8,7 @@ use matrix_sdk::{Client, HttpError};
 
 use super::support::{self, Endpoint, Verdict};
 
-// Page request cap so a misbehaving server can't loop us forever.
+// Page cap so a misbehaving server can't loop us forever.
 const MAX_PAGES: usize = 20;
 
 #[derive(Debug, Clone)]
@@ -18,11 +18,9 @@ pub(crate) struct MutualRoom {
     pub joined: bool,
 }
 
-/// `Unsupported` and `Unknown` are shown as states, not errors.
 #[derive(Debug)]
 pub(crate) enum MutualRooms {
     Unsupported,
-    /// The request failed for a reason other than "not served", so the answer is unknown.
     Unknown,
     Rooms(Vec<MutualRoom>),
 }
@@ -43,7 +41,6 @@ pub(crate) async fn mutual_rooms(client: &Client, user_id: &UserId) -> MutualRoo
         match client.send(request).await {
             Ok(page) => {
                 merge_page(&mut ids, page.joined);
-                // A token seen before would ask for a page already read.
                 match page.next_batch {
                     Some(_) if page_number == MAX_PAGES => {
                         tracing::warn!(MAX_PAGES, "rooms in common reached page cap");
@@ -73,8 +70,8 @@ pub(crate) async fn mutual_rooms(client: &Client, user_id: &UserId) -> MutualRoo
     MutualRooms::Rooms(resolve_names(client, ids))
 }
 
-// `M_UNRECOGNIZED`, or a non-JSON 404 (a proxy's answer for an unknown path). A JSON 404 comes
-// from the homeserver even when ruma can't parse it as a standard error.
+// A non-JSON 404 is a proxy's answer for an unknown path. A JSON 404 comes from the homeserver even
+// when ruma can't parse it.
 fn not_served(error: &HttpError) -> bool {
     support::is_unrecognized(error)
         || error.as_client_api_error().is_some_and(|api| {

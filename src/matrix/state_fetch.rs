@@ -1,5 +1,5 @@
-//! Room state read from the homeserver, which sliding sync's `required_state` omits (server ACL,
-//! guest access, `im.ponies`). A default built from the store could overwrite the server's.
+//! Sliding sync's `required_state` omits some state (server ACL, guest access, `im.ponies`). A
+//! default built from the store could overwrite the server's.
 
 use std::time::Duration;
 
@@ -11,7 +11,6 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::Room;
 use serde::de::DeserializeOwned;
 
-// A large room answers with every member event.
 const ROOM_STATE_TIMEOUT: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +61,7 @@ pub(crate) enum RawReadError {
     Parse(#[from] serde_json::Error),
 }
 
-/// Raw JSON as the homeserver holds it. Keys no ruma type knows survive. `None` if absent.
+/// Raw JSON keeps keys no ruma type knows. `None` if absent.
 pub(crate) async fn raw_key(
     room: &Room,
     event_type: StateEventType,
@@ -83,7 +82,7 @@ pub(crate) async fn raw_key(
 }
 
 /// The only reader of a whole room state, under [`ROOM_STATE_TIMEOUT`]. The answer holds every
-/// member of a large room. Only the requested types stay in memory.
+/// member of a large room, and only the requested types stay in memory.
 pub(crate) async fn room_state_of(
     room: &Room,
     types: &[&str],
@@ -101,7 +100,6 @@ pub(crate) async fn room_state_of(
     Ok(of_types(response.room_state, types))
 }
 
-// Reads the type field first. An irrelevant event is never fully parsed.
 fn of_types<T>(events: Vec<Raw<T>>, types: &[&str]) -> Vec<Raw<T>> {
     events
         .into_iter()

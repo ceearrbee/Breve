@@ -1,6 +1,3 @@
-//! Composer slash commands: the table in [`COMMANDS`] (also read by the command reference and
-//! completion) and the parsers. Each parser returns `None` for a line it doesn't own.
-
 use super::helpers::rainbow_html;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,9 +16,10 @@ pub(super) struct CommandSpec {
     pub usage: &'static str,
     pub help: &'static str,
     pub category: Category,
-    /// True if the name matches in any case. Only text-making commands set it. An input method can
-    /// write `/Me`, but `/Part of the plan` must not leave the room.
+    /// Matches in any case, set only by text-making commands. An input method can write `/Me`, but
+    /// `/Part of the plan` must not leave the room.
     pub any_case: bool,
+    pub advanced: bool,
 }
 
 const fn spec(
@@ -38,6 +36,7 @@ const fn spec(
         help,
         category,
         any_case: false,
+        advanced: false,
     }
 }
 
@@ -48,10 +47,41 @@ impl CommandSpec {
             ..self
         }
     }
+
+    const fn advanced(self) -> Self {
+        Self {
+            advanced: true,
+            ..self
+        }
+    }
+
+    // `/msg`, `/query` and `/joinrule` still work in part under their limits, so they stay listed.
+    fn limit(&self) -> Option<Limit> {
+        match self.name {
+            "join" | "knock" => Some(Limit::Joining),
+            "invite" => Some(Limit::NewConversations),
+            "addwidget" => Some(Limit::Widgets),
+            "search" => Some(Limit::WebSearch),
+            "location" => Some(Limit::Location),
+            "nick" | "myroomnick" | "myavatar" | "myroomavatar" | "roomavatar" => {
+                Some(Limit::Profile)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn is_listed(&self) -> bool {
+        (!self.advanced || crate::support::advanced::shown())
+            && !self
+                .limit()
+                .is_some_and(crate::support::parent_lock::blocks)
+    }
 }
 
+use crate::domain::parental::Limit;
 use crate::matrix::power::UserLevel;
 use crate::support::i18n::N_;
+use gettextrs::gettext;
 use Category::{Moderation, Profile, Room, RoomAdmin, Text, Utility};
 
 #[rustfmt::skip]
@@ -63,7 +93,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     spec("lenny", &[], "/lenny [message]", N_("Append ( ͡° ͜ʖ ͡°)"), Text).any_case(),
     spec("spoiler", &[], "/spoiler <message>", N_("Send as a spoiler"), Text).any_case(),
     spec("plain", &[], "/plain <message>", N_("Send without Markdown"), Text).any_case(),
-    spec("html", &[], "/html <message>", N_("Send raw HTML"), Text).any_case(),
+    spec("html", &[], "/html <message>", N_("Send raw HTML"), Text).any_case().advanced(),
     spec("rainbow", &[], "/rainbow <message>", N_("Send in rainbow colors"), Text).any_case(),
     spec("rainbowme", &[], "/rainbowme <message>", N_("Emote in rainbow colors"), Text).any_case(),
     spec("poll", &[], "/poll <question> | <answer> | <answer> …", N_("Create a poll"), Text),
@@ -71,8 +101,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     spec("ban", &[], "/ban <user> [reason]", N_("Ban a user"), Moderation),
     spec("unban", &[], "/unban <user> [reason]", N_("Unban a user"), Moderation),
     spec("kick", &["remove"], "/kick <user> [reason]", N_("Remove a user"), Moderation),
-    spec("op", &[], "/op <user> [level]", N_("Set the power level of a person (50 by default)"), Moderation),
-    spec("deop", &[], "/deop <user>", N_("Reset a user's power level to the room default"), Moderation),
+    spec("op", &[], "/op <user> [level]", N_("Set the power level of a person (50 by default)"), Moderation).advanced(),
+    spec("deop", &[], "/deop <user>", N_("Reset a user's power level to the room default"), Moderation).advanced(),
     spec("mute", &[], "/mute <user>", N_("Stop a user from sending messages"), Moderation),
     spec("unmute", &[], "/unmute <user>", N_("Let a muted user send messages again"), Moderation),
     spec("ignore", &[], "/ignore <user>", N_("Ignore a user"), Moderation),
@@ -81,16 +111,16 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     spec("part", &[], "/part", N_("Leave the room"), Room),
     spec("topic", &[], "/topic [text]", N_("Show or set the topic"), Room),
     spec("roomname", &[], "/roomname <name>", N_("Set the room name"), Room),
-    spec("converttodm", &[], "/converttodm", N_("Mark this room as a direct message"), Room),
-    spec("converttoroom", &[], "/converttoroom", N_("Mark this direct message as a room"), Room),
-    spec("forget", &[], "/forget", N_("Forget this room"), Room),
-    spec("addwidget", &[], "/addwidget <https://...> [name]", N_("Add a widget to this room"), Room),
+    spec("converttodm", &[], "/converttodm", N_("Mark this room as a direct message"), Room).advanced(),
+    spec("converttoroom", &[], "/converttoroom", N_("Mark this direct message as a room"), Room).advanced(),
+    spec("forget", &[], "/forget", N_("Forget this room"), Room).advanced(),
+    spec("addwidget", &[], "/addwidget <https://...> [name]", N_("Add a widget to this room"), Room).advanced(),
     spec("knock", &[], "/knock <room>", N_("Request to join a room"), Room),
     spec("enableencryption", &[], "/enableencryption", N_("Turn on encryption (permanent)"), Room),
-    spec("alias", &[], "/alias <#alias>", N_("Set the room's main address"), RoomAdmin),
-    spec("joinrule", &[], "/joinrule <public|invite|knock>", N_("Set the join rule"), RoomAdmin),
-    spec("historyvisibility", &[], "/historyvisibility <shared|invited|joined|world_readable>", N_("Set history visibility"), RoomAdmin),
-    spec("directoryvisibility", &[], "/directoryvisibility <public|private>", N_("Set directory visibility"), RoomAdmin),
+    spec("alias", &[], "/alias <#alias>", N_("Set the room's main address"), RoomAdmin).advanced(),
+    spec("joinrule", &[], "/joinrule <public|invite|knock>", N_("Set the join rule"), RoomAdmin).advanced(),
+    spec("historyvisibility", &[], "/historyvisibility <shared|invited|joined|world_readable>", N_("Set history visibility"), RoomAdmin).advanced(),
+    spec("directoryvisibility", &[], "/directoryvisibility <public|private>", N_("Set directory visibility"), RoomAdmin).advanced(),
     spec("nick", &[], "/nick <name>", N_("Set your name in every room"), Profile),
     spec("myroomnick", &["roomnick"], "/myroomnick [name]", N_("Set your name in this room. Leave the name out to remove it"), Profile),
     spec("myavatar", &[], "/myavatar [mxc|file]", N_("Set your picture in every room. Leave the file out to open a file chooser"), Profile),
@@ -100,10 +130,10 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     spec("query", &[], "/query <user>", N_("Open a direct message"), Utility),
     spec("whois", &[], "/whois <user>", N_("Show user info"), Utility),
     spec("verify", &[], "/verify <user>", N_("Verify a user"), Utility),
-    spec("discardsession", &[], "/discardsession", N_("Discard this room's encryption session"), Utility),
+    spec("discardsession", &[], "/discardsession", N_("Discard this room's encryption session"), Utility).advanced(),
     spec("jumptodate", &[], "/jumptodate <YYYY-MM-DD>", N_("Jump to a date"), Utility),
     spec("location", &[], "/location <geo URI, or latitude,longitude>", N_("Share your location"), Utility),
-    spec("upgraderoom", &[], "/upgraderoom <version>", N_("Upgrade the room version"), Utility),
+    spec("upgraderoom", &[], "/upgraderoom <version>", N_("Upgrade the room version"), Utility).advanced(),
     spec("search", &[], "/search <query>", N_("Search the web and insert a result"), Utility),
     spec("help", &[], "/help", N_("List commands"), Utility),
 ];
@@ -112,21 +142,25 @@ const CATEGORY_ORDER: [Category; 6] = [Text, Moderation, Room, RoomAdmin, Profil
 
 pub(super) fn category_title(category: Category) -> String {
     match category {
-        Text => gettextrs::gettext("Text"),
-        Moderation => gettextrs::gettext("Moderation"),
-        Room => gettextrs::gettext("Rooms"),
-        RoomAdmin => gettextrs::gettext("Room admin"),
-        Profile => gettextrs::gettext("Profile"),
-        Utility => gettextrs::gettext("Utility"),
+        Text => gettext("Text"),
+        Moderation => gettext("Moderation"),
+        Room => gettext("Rooms"),
+        RoomAdmin => gettext("Room admin"),
+        Profile => gettext("Profile"),
+        Utility => gettext("Utility"),
     }
 }
 
-pub(super) fn grouped_commands() -> Vec<(Category, Vec<&'static CommandSpec>)> {
+pub(super) fn grouped_commands(
+    listed: impl Fn(&CommandSpec) -> bool,
+) -> Vec<(Category, Vec<&'static CommandSpec>)> {
     CATEGORY_ORDER
         .into_iter()
         .filter_map(|category| {
-            let mut specs: Vec<&CommandSpec> =
-                COMMANDS.iter().filter(|c| c.category == category).collect();
+            let mut specs: Vec<&CommandSpec> = COMMANDS
+                .iter()
+                .filter(|c| c.category == category && listed(c))
+                .collect();
             if specs.is_empty() {
                 return None;
             }
@@ -188,7 +222,6 @@ pub(super) enum SlashAction {
     DirectoryVisibility(String),
     Nick(String),
     MyRoomNick(String),
-    // `source` is None for a command with no argument (open a file chooser).
     Avatar {
         scope: AvatarScope,
         source: Option<String>,
@@ -206,12 +239,109 @@ pub(super) enum SlashAction {
     Search {
         query: String,
     },
-    /// Opens the poll dialog, filled from `/poll <question> | <answer> | …`. Parts can be empty.
     Poll {
         question: String,
         answers: Vec<String>,
     },
     Help,
+}
+
+impl SlashAction {
+    pub(super) fn parental_limit(&self) -> Option<crate::domain::parental::Limit> {
+        match self {
+            Self::Knock(_) => Some(Limit::Joining),
+            Self::Msg { .. } | Self::Invite { .. } => Some(Limit::NewConversations),
+            Self::AddWidget { .. } => Some(Limit::Widgets),
+            Self::SendLocation(_) => Some(Limit::Location),
+            Self::Nick(_) | Self::MyRoomNick(_) | Self::Avatar { .. } => Some(Limit::Profile),
+            _ => super::commands::widen::opens_room(self).then_some(Limit::Joining),
+        }
+    }
+}
+
+#[cfg(test)]
+mod parental_tests {
+    use super::*;
+
+    #[test]
+    fn list_leaves_out_expert_and_blocked() {
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        let _dirs = crate::test_support::isolate_user_dirs();
+        let names = || -> Vec<&str> {
+            grouped_commands(CommandSpec::is_listed)
+                .iter()
+                .flat_map(|(_, specs)| specs.iter().map(|spec| spec.name))
+                .collect()
+        };
+        crate::support::parent_lock::hold(None);
+        crate::settings::ADVANCED_OPTIONS.set(false);
+        let simple = names();
+        assert!(simple.contains(&"join") && simple.contains(&"kick"));
+        assert!(!simple.contains(&"op") && !simple.contains(&"alias"));
+        assert!(spec_for("op").is_some(), "typed in full, it still runs");
+        crate::settings::ADVANCED_OPTIONS.set(true);
+        assert_eq!(names().len(), COMMANDS.len());
+
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        let strict = names();
+        assert!(!strict.contains(&"join") && !strict.contains(&"nick"));
+        assert!(!strict.contains(&"search"));
+        assert!(strict.contains(&"part") && strict.contains(&"msg"));
+        crate::support::parent_lock::hold(None);
+        crate::settings::ADVANCED_OPTIONS.set(false);
+    }
+
+    #[test]
+    fn commands_map_to_limits() {
+        assert_eq!(
+            SlashAction::Knock("#a:example.org".into()).parental_limit(),
+            Some(Limit::Joining)
+        );
+        assert_eq!(
+            SlashAction::SendLocation("geo:1,2".into()).parental_limit(),
+            Some(Limit::Location)
+        );
+        assert_eq!(
+            SlashAction::Nick("x".into()).parental_limit(),
+            Some(Limit::Profile)
+        );
+        // The Search tab refuses it, after the consent question.
+        assert_eq!(
+            SlashAction::Search { query: "x".into() }.parental_limit(),
+            None
+        );
+        for (action, limit) in [
+            (SlashAction::JoinRule("public".into()), Some(Limit::Joining)),
+            (SlashAction::JoinRule("Knock".into()), Some(Limit::Joining)),
+            (SlashAction::JoinRule("invite".into()), None),
+            (
+                SlashAction::DirectoryVisibility("public".into()),
+                Some(Limit::Joining),
+            ),
+            (SlashAction::DirectoryVisibility("private".into()), None),
+        ] {
+            assert_eq!(action.parental_limit(), limit, "{action:?}");
+        }
+        let invite = SlashAction::Invite {
+            invite_args: vec!["@bob:example.org".into()],
+        };
+        assert_eq!(invite.parental_limit(), Some(Limit::NewConversations));
+        assert_eq!(
+            SlashAction::Part.parental_limit(),
+            None,
+            "leaving is always allowed"
+        );
+        assert_eq!(
+            SlashAction::Ignore {
+                user: "@bob:example.org".into()
+            }
+            .parental_limit(),
+            None,
+            "blocking a person is always allowed"
+        );
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -228,8 +358,6 @@ fn is_user_id(s: &str) -> bool {
     matrix_sdk::ruma::UserId::parse(s).is_ok()
 }
 
-// A command that makes text ignores case: an input method can write `/Me` at the start of a
-// sentence. A command that acts needs the exact name; `/Part of the plan` is text.
 fn spec_for(cmd: &str) -> Option<&'static CommandSpec> {
     COMMANDS.iter().find(|c| {
         let same = |name: &str| {
@@ -243,8 +371,7 @@ fn spec_for(cmd: &str) -> Option<&'static CommandSpec> {
     })
 }
 
-/// Name of an unknown command when `body` reads as one: `/` plus a bare word (`/call`,
-/// `/nick bob`). A path or pattern (`/usr/bin`, `/a+b/`) and a known command return `None`.
+/// A path or pattern (`/usr/bin`, `/a+b/`) returns `None`.
 pub(super) fn unknown_command(body: &str) -> Option<&str> {
     let rest = body.strip_prefix('/')?;
     let word = rest.split(char::is_whitespace).next().unwrap_or("");
@@ -252,8 +379,6 @@ pub(super) fn unknown_command(body: &str) -> Option<&str> {
     (bare && spec_for(word).is_none()).then_some(word)
 }
 
-/// True for an action command such as `/rainbowme`, in any case. `/me` returns
-/// [`SlashResult::Emote`] and needs no check.
 pub(super) fn sends_an_action(body: &str) -> bool {
     let word = body
         .strip_prefix('/')
@@ -262,24 +387,16 @@ pub(super) fn sends_an_action(body: &str) -> bool {
     spec_for(word).is_some_and(|spec| spec.name == "rainbowme")
 }
 
-/// Composer message for an unknown command. The text stays for the user to correct, or to send as
-/// text with a leading `//`. A command that exists in lower case gets its own message, as only the
-/// case was wrong.
 pub(super) fn unknown_command_message(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
     if lower != name && spec_for(&lower).is_some() {
-        return gettextrs::gettext(
-            "Commands must be lowercase: type /{name}. Start with // to send as text.",
-        )
-        .replace("{name}", &lower);
+        return gettext("Commands must be lowercase: type /{name}. Start with // to send as text.")
+            .replace("{name}", &lower);
     }
     if name.eq_ignore_ascii_case("call") {
-        return gettextrs::gettext(
-            "Voice and video calls aren't supported. Start with // to send as text.",
-        );
+        return gettext("Voice and video calls aren't supported. Start with // to send as text.");
     }
-    gettextrs::gettext("Unknown command /{name}. Start with // to send as text.")
-        .replace("{name}", name)
+    gettext("Unknown command /{name}. Start with // to send as text.").replace("{name}", name)
 }
 
 struct ParseCtx<'a> {
@@ -301,8 +418,8 @@ impl ParseCtx<'_> {
         ok.then_some(SlashResult::Action(action))
     }
 
-    // Sends the words, then `suffix`. A suffix Markdown would read (the `\_` of the shrug) goes as
-    // plain text, so every client shows it whole.
+    // A suffix Markdown would read (the `\_` of the shrug) goes as plain text, so every client
+    // shows it whole.
     fn kaomoji(&self, suffix: &str) -> SlashResult {
         let text = if self.args.is_empty() {
             suffix.to_owned()
@@ -310,7 +427,6 @@ impl ParseCtx<'_> {
             format!("{} {suffix}", self.args)
         };
         if suffix.contains(['\\', '_', '*', '`']) {
-            // Plain text reads no Markdown, so a pill in the words shows as its name.
             SlashResult::Plain(super::mention_pill::names_only(&text))
         } else {
             SlashResult::Text(text)
@@ -318,8 +434,6 @@ impl ParseCtx<'_> {
     }
 }
 
-/// `body` is trimmed. A leading `//` returns a literal `/…`. An unknown `/word` returns `None`
-/// and the caller sends it as written. A known command with bad arguments returns `Usage`.
 pub(super) fn parse_slash(body: &str) -> Option<SlashResult> {
     if let Some(rest) = body.strip_prefix("//") {
         return Some(SlashResult::Text(format!("/{rest}")));
@@ -354,8 +468,6 @@ pub(super) fn parse_slash(body: &str) -> Option<SlashResult> {
 pub(super) const SPOILER_OPEN: &str = "<span data-mx-spoiler>";
 pub(super) const SPOILER_CLOSE: &str = "</span>";
 
-// Covers `/me`, kaomoji, `/plain`, `/html`, `/spoiler` and `/rainbow*`. They take any argument,
-// which makes a `Some` the final answer.
 fn parse_text_command(name: &str, ctx: &ParseCtx<'_>) -> Option<SlashResult> {
     let args = ctx.args;
     let needs_text = matches!(
@@ -371,7 +483,6 @@ fn parse_text_command(name: &str, ctx: &ParseCtx<'_>) -> Option<SlashResult> {
         "tableflip" => Some(ctx.kaomoji("(╯°□°）╯︵ ┻━┻")),
         "unflip" => Some(ctx.kaomoji("┬─┬ ノ( ゜-゜ノ)")),
         "lenny" => Some(ctx.kaomoji("( ͡° ͜ʖ ͡°)")),
-        // A pill contains a Markdown link, which these don't read, so only the name stays.
         "plain" => Some(SlashResult::Plain(super::mention_pill::names_only(args))),
         "html" => Some(SlashResult::Html {
             plain: args.to_owned(),
@@ -387,7 +498,6 @@ fn parse_text_command(name: &str, ctx: &ParseCtx<'_>) -> Option<SlashResult> {
                 plain: text,
             })
         }
-        // Both make colored HTML. The composer reads the name to send an emote.
         "rainbow" | "rainbowme" => {
             let text = super::mention_pill::names_only(args);
             Some(SlashResult::Html {
@@ -505,7 +615,6 @@ fn parse_room_command(name: &str, ctx: &ParseCtx<'_>) -> Option<SlashResult> {
     let args = ctx.args;
     match name {
         "join" => ParseCtx::require(!args.is_empty(), A::Join(args.to_owned())),
-        // `/part` leaves only this room, so an argument is an error.
         "part" => ParseCtx::require(args.is_empty(), A::Part),
         "topic" => Some(SlashResult::Action(A::Topic(ParseCtx::reason(
             args.to_owned(),
@@ -540,7 +649,6 @@ fn parse_profile_command(name: &str, ctx: &ParseCtx<'_>) -> Option<SlashResult> 
             ParseCtx::require(!args.is_empty(), A::DirectoryVisibility(args.to_owned()))
         }
         "nick" => ParseCtx::require(!args.is_empty(), A::Nick(args.to_owned())),
-        // No argument removes the name for the room. The account name returns.
         "myroomnick" => Some(SlashResult::Action(A::MyRoomNick(args.to_owned()))),
         "myavatar" => Some(SlashResult::Action(A::Avatar {
             scope: AvatarScope::Global,
@@ -600,7 +708,6 @@ fn parse_utility_command(name: &str, ctx: &ParseCtx<'_>) -> Option<SlashResult> 
     }
 }
 
-/// Accepts a `geo:` URI or a pair of numbers; `None` for anything else.
 pub(crate) fn geo_uri(args: &str) -> Option<String> {
     let args = args.trim();
     if args.is_empty() {
@@ -618,7 +725,7 @@ pub(crate) fn geo_uri(args: &str) -> Option<String> {
 }
 
 fn split_pair(text: &str) -> Option<(f64, f64)> {
-    // Remove the parameters after the pair, such as `;u=30`. A map can refuse them.
+    // Strip parameters after the pair, such as `;u=30`. A map can refuse them.
     let head = text.split(';').next()?;
     let (first, second) = head.split_once(',')?;
     let latitude: f64 = first.trim().parse().ok()?;

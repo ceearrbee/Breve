@@ -1,6 +1,5 @@
-//! Widgets for Invite People: result pages, user rows, chips and the invite link group.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::choice::{self, InviteCandidate, Link, Refusal};
 
@@ -15,12 +14,13 @@ pub(super) struct Results {
     pub note: gtk::Label,
     pub failure: adw::StatusPage,
     pub try_again: gtk::Button,
+    share: gtk::Button,
 }
 
 impl Results {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(client: &matrix_sdk::Client) -> Self {
         let hint = gtk::Label::builder()
-            .label(gettextrs::gettext(
+            .label(gettext(
                 "Type a name or a user ID, such as @name:example.org.",
             ))
             .wrap(true)
@@ -36,13 +36,9 @@ impl Results {
             .build();
         spinner
             .upcast_ref::<gtk::Widget>()
-            .update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-                "Searching",
-            ))]);
+            .update_property(&[gtk::accessible::Property::Label(&gettext("Searching"))]);
         let list = crate::support::widgets::boxed_list();
-        list.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Results",
-        ))]);
+        list.update_property(&[gtk::accessible::Property::Label(&gettext("Results"))]);
         let note = gtk::Label::builder()
             .wrap(true)
             .xalign(0.0)
@@ -55,14 +51,16 @@ impl Results {
             .build();
         rows.append(&list);
         rows.append(&note);
+        let share = crate::dialogs::share_link::own_button(client);
+        rows.append(&share);
         let try_again = gtk::Button::builder()
-            .label(gettextrs::gettext("Try Again"))
+            .label(gettext("Try Again"))
             .halign(gtk::Align::Center)
             .css_classes(["pill"])
             .build();
         let failure = adw::StatusPage::builder()
             .icon_name("dialog-warning-symbolic")
-            .title(gettextrs::gettext("The Homeserver Didn't Answer"))
+            .title(gettext("The Homeserver Didn't Answer"))
             .child(&try_again)
             .css_classes(["compact"])
             .build();
@@ -81,6 +79,7 @@ impl Results {
             note,
             failure,
             try_again,
+            share,
         }
     }
 
@@ -88,14 +87,14 @@ impl Results {
         self.list.remove_all();
     }
 
-    pub(super) fn show_rows(&self, note: Option<&str>) {
+    pub(super) fn show_rows(&self, note: Option<&str>, nobody: bool) {
+        self.share.set_visible(nobody);
         self.note.set_label(note.unwrap_or_default());
         self.note.set_visible(note.is_some());
         self.stack.set_visible_child_name(ROWS);
     }
 }
 
-/// A row that can't be selected has an insensitive check box and the reason at the end.
 pub(super) fn user_row(
     person: &InviteCandidate,
     refusal: Option<Refusal>,
@@ -113,7 +112,7 @@ pub(super) fn user_row(
     if let Some(mark) = refusal.and_then(choice::mark) {
         check.set_sensitive(false);
         check.update_property(&[gtk::accessible::Property::Label(
-            &gettextrs::gettext("{name}: {state}")
+            &gettext("{name}: {state}")
                 .replace("{name}", person.label())
                 .replace("{state}", &mark),
         )]);
@@ -125,7 +124,7 @@ pub(super) fn user_row(
     } else {
         row.set_activatable_widget(Some(&check));
         check.update_property(&[gtk::accessible::Property::Label(
-            &gettextrs::gettext("Select {name}").replace("{name}", person.label()),
+            &gettext("Select {name}").replace("{name}", person.label()),
         )]);
     }
     (row, check)
@@ -137,12 +136,12 @@ pub(super) fn chip(person: &InviteCandidate) -> (gtk::Box, gtk::Button) {
 
 pub(super) fn link_group(link: &Link) -> (adw::PreferencesGroup, Option<gtk::Button>) {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Invite link"))
+        .title(gettext("Invite link"))
         .build();
     match link {
         Link::Shown(link) => {
             let copy = gtk::Button::builder()
-                .label(gettextrs::gettext("Copy Link"))
+                .label(gettext("Copy Link"))
                 .valign(gtk::Align::Center)
                 .build();
             let row = adw::ActionRow::builder()

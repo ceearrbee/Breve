@@ -136,8 +136,7 @@ fn cache_answers_get_after_set() {
 #[test]
 fn draft_round_trips_through_store() {
     let found = crate::support::runtime::block_on_worker(async {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .sync_joined_room(&client, matrix_sdk::ruma::room_id!("!store:localhost"))
             .await;
@@ -211,8 +210,7 @@ fn store_client() -> (
     matrix_sdk::Client,
 ) {
     crate::support::runtime::block_on_worker(async {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .sync_joined_room(&client, matrix_sdk::ruma::room_id!("!store:localhost"))
             .await;

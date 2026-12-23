@@ -23,3 +23,19 @@ fn second_invitation_raises_again() {
     assert!(!arrivals.observe(room_id!("!a:example.org"), false, true));
     assert!(arrivals.observe(room_id!("!a:example.org"), true, true));
 }
+
+#[test]
+fn screened_invite_claimed_once() {
+    let mut arrivals = InviteArrivals::default();
+    assert_eq!(arrivals.claim(room_id!("!a:example.org"), true), Some(true));
+    assert_eq!(arrivals.claim(room_id!("!a:example.org"), true), None);
+}
+
+#[test]
+fn early_screened_invite_not_fresh() {
+    let mut arrivals = InviteArrivals::default();
+    assert_eq!(
+        arrivals.claim(room_id!("!a:example.org"), false),
+        Some(false)
+    );
+}

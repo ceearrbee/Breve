@@ -1,5 +1,4 @@
-//! The Draft mark of a buddy row: the room, or one of its threads, has text that wasn't sent.
-
+use gettextrs::gettext;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
@@ -7,10 +6,7 @@ use super::RoomRow;
 
 pub(super) fn announced(words: &str, has_draft: bool) -> String {
     if has_draft {
-        crate::domain::announce::sentences([
-            words.to_owned(),
-            gettextrs::gettext("Has an unsent draft"),
-        ])
+        crate::domain::announce::sentences([words.to_owned(), gettext("Has an unsent draft")])
     } else {
         words.to_owned()
     }
@@ -45,7 +41,6 @@ impl RoomRow {
         for signal in [Signal::Drafts, Signal::DraftChanged] {
             let row = self.downgrade();
             listen(self, signal, move || {
-                // Typing emits this at most every 300 ms. Only a row whose mark changes rebuilds.
                 if let Some(row) = row.upgrade() {
                     row.update_draft_mark();
                 }

@@ -1,7 +1,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// Locks `mutex`, taking the value even if a panic poisoned it. The values here are caches
-/// or tallies that a single write keeps whole. One panic must not repeat at every lock.
+/// The locked values are caches or tallies that a single write keeps whole, so one panic must not
+/// repeat at every lock.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

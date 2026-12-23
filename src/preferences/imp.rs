@@ -1,5 +1,3 @@
-//! Settings window subclass with its template children and construction wiring.
-
 use std::cell::Cell;
 use std::cell::RefCell;
 
@@ -47,8 +45,7 @@ pub struct Preferences {
     pub user_mentions_row: TemplateChild<adw::SwitchRow>,
     #[template_child]
     pub room_mentions_row: TemplateChild<adw::SwitchRow>,
-    /// Set while the rule rows load the account's state, which keeps it from being written back as
-    /// a change.
+    /// Set while the rule rows load the account's state, so it isn't written back as a change.
     pub(crate) seeding_rules: std::cell::Cell<bool>,
     pub(crate) rules_wired: std::cell::Cell<bool>,
     #[template_child]
@@ -56,11 +53,9 @@ pub struct Preferences {
     #[template_child]
     pub keyword_add_button: TemplateChild<gtk::Button>,
     pub(crate) client: RefCell<Option<Client>>,
-    #[cfg(test)]
-    pub(crate) parental: RefCell<Option<gtk::Stack>>,
+    pub(crate) parental: RefCell<Option<super::parental_page::Tab>>,
     pub(crate) keyword_rows: RefCell<Vec<adw::ActionRow>>,
-    /// Bumped on each keyword change. Only the newest answer draws the list, which keeps a late
-    /// answer from dropping a newer keyword.
+    /// Only the newest answer draws the list, so a late answer can't drop a newer keyword.
     pub(crate) keyword_generation: crate::support::generation::Generation,
     #[template_child]
     pub color_scheme_row: TemplateChild<adw::ComboRow>,
@@ -70,7 +65,11 @@ pub struct Preferences {
     pub privacy_page: TemplateChild<adw::PreferencesPage>,
     #[template_child]
     pub notifications_page: TemplateChild<adw::PreferencesPage>,
-    // Built in code (`server_rules.rs`, `proxy_rows.rs`) to keep the template under its size cap.
+    pub roster_layout_row: adw::ComboRow,
+    pub roster_on_right_row: adw::SwitchRow,
+    pub icon_strip_on_right_row: adw::SwitchRow,
+    pub spaces_reorder_row: adw::SwitchRow,
+    pub auto_scale_row: adw::SwitchRow,
     pub server_rules_group: adw::PreferencesGroup,
     pub server_rules_row: adw::ActionRow,
     pub proxy_mode_row: adw::ComboRow,
@@ -121,19 +120,9 @@ pub struct Preferences {
     pub layout_group: TemplateChild<adw::PreferencesGroup>,
     pub(super) layout_choice: RefCell<Option<crate::onboarding::layout_choice::LayoutChoice>>,
     #[template_child]
-    pub roster_layout_row: TemplateChild<adw::ComboRow>,
-    #[template_child]
     pub tabs_group: TemplateChild<adw::PreferencesGroup>,
     #[template_child]
     pub tab_grouping_row: TemplateChild<adw::ComboRow>,
-    #[template_child]
-    pub roster_on_right_row: TemplateChild<adw::SwitchRow>,
-    #[template_child]
-    pub icon_strip_on_right_row: TemplateChild<adw::SwitchRow>,
-    #[template_child]
-    pub spaces_reorder_row: TemplateChild<adw::SwitchRow>,
-    #[template_child]
-    pub auto_scale_row: TemplateChild<adw::SwitchRow>,
     #[template_child]
     pub tab_filter_row: TemplateChild<adw::SwitchRow>,
     #[template_child]
@@ -176,7 +165,6 @@ pub struct Preferences {
     pub notification_content_row: TemplateChild<adw::SwitchRow>,
     #[template_child]
     pub notification_images_row: TemplateChild<adw::SwitchRow>,
-    // Built in code (`notify_layout.rs`).
     pub notify_layout_group: adw::PreferencesGroup,
     pub notification_sender_avatar_row: adw::SwitchRow,
     pub notification_room_name_row: adw::SwitchRow,
@@ -194,7 +182,6 @@ pub struct Preferences {
     pub(crate) homeserver_row: std::cell::RefCell<Option<adw::ExpanderRow>>,
     pub(crate) category_rows:
         std::cell::RefCell<Vec<(crate::matrix::NotificationCategory, adw::SwitchRow)>>,
-    // Built in code (`advanced_rows.rs`) to keep the template under its size cap.
     pub message_source_row: adw::SwitchRow,
     #[template_child]
     pub restore_read_position_row: TemplateChild<adw::SwitchRow>,
@@ -223,8 +210,8 @@ pub struct Preferences {
     #[template_child]
     pub gif_provider_row: TemplateChild<adw::ComboRow>,
     pub(super) gif_provider_shown: Cell<usize>,
-    /// Key the field was filled with. A field that still holds it isn't an edit, even when
-    /// the keyring answered late.
+    /// A field that still holds the key it was filled with isn't an edit, even when the keyring
+    /// answered late.
     pub(super) gif_key_seed: RefCell<String>,
     #[template_child]
     pub gif_key_row: TemplateChild<adw::PasswordEntryRow>,
@@ -248,8 +235,7 @@ pub struct Preferences {
     pub invite_avatars_row: TemplateChild<adw::SwitchRow>,
     #[template_child]
     pub media_group: TemplateChild<adw::PreferencesGroup>,
-    /// Set while the media rows load the account's state, which keeps it from being written back as
-    /// a change.
+    /// Set while the media rows load the account's state, so it isn't written back as a change.
     pub(crate) seeding_media: Cell<bool>,
     pub(crate) media_rows_connected: Cell<bool>,
     #[template_child]
@@ -280,6 +266,8 @@ pub struct Preferences {
     pub support_open_button: gtk::Button,
     #[template_child]
     pub diagnostics_page: TemplateChild<adw::PreferencesPage>,
+    #[template_child]
+    pub buddy_list_page: TemplateChild<adw::PreferencesPage>,
     #[template_child]
     pub account_page: TemplateChild<crate::account_settings::AccountPages>,
     #[template_child]
@@ -335,6 +323,8 @@ impl ObjectImpl for Preferences {
         crate::support::widgets::close_on_escape(&*self.obj());
         self.build_advanced_rows();
         self.build_account_pages();
+        self.build_parental_page();
+        self.obj().lock_parental_on_close();
         self.connect_sidebar();
         crate::onboarding::walks::watch_sidebar(
             crate::onboarding::walks::WalkId::Settings,
@@ -346,6 +336,7 @@ impl ObjectImpl for Preferences {
         self.setup_sample();
         self.build_notify_layout_rows();
         self.setup_page_previews();
+        self.build_buddy_list_page();
         self.setup_layout_page();
         self.setup_appearance_rows();
         self.setup_scale_rows();
@@ -355,7 +346,6 @@ impl ObjectImpl for Preferences {
         self.setup_close_action_row();
         self.setup_proxy_rows();
         self.setup_server_rules_row();
-        // Before sign-in, a group that needs a session is hidden, and set_client shows it.
         self.obj().show_session_groups(false);
         self.hide_update_check();
         self.connect_notify_check();

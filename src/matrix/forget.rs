@@ -1,24 +1,21 @@
-//! Declines an invite with the raw leave request and forgets a left room. `Room::leave` turns a 403
-//! into success, but the caller needs the raw 403 or 404 to drop a stale invite.
+//! `Room::leave` turns a 403 into success, but the caller needs the raw 403 or 404 to drop a stale
+//! invite.
 
 use matrix_sdk::ruma::api::client::membership::leave_room;
 use matrix_sdk::Room;
 
-/// The caller decides which error means the invite is gone.
 pub(crate) async fn decline_invite(room: &Room) -> Result<(), matrix_sdk::Error> {
     let request = leave_room::v3::Request::new(room.room_id().to_owned());
     room.client().send(request).await?;
     Ok(())
 }
 
-/// Forgets on the homeserver, in `m.direct`, the store and the event cache.
-/// SDK 0.20 clears only this room's cache (#7467).
+/// SDK 0.20 clears only this room's event cache (#7467).
 pub(crate) async fn forget_left_room(room: &Room) -> Result<(), matrix_sdk::Error> {
     forgotten(room.forget().await)
 }
 
-// `Room::forget` clears the event cache last. A cache error leaves the forget in effect, and the
-// stale cache clears later.
+// `Room::forget` clears the event cache last, so a cache error leaves the forget in effect.
 fn forgotten(result: Result<(), matrix_sdk::Error>) -> Result<(), matrix_sdk::Error> {
     match result {
         Err(matrix_sdk::Error::EventCache(error)) => {
@@ -81,8 +78,7 @@ mod tests {
     #[test]
     fn decline_leaves_other_cache_alone() {
         on_app_runtime(async {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let cache = cached_room(&server, &client).await;
             let invited = server
                 .sync_room(
@@ -106,8 +102,7 @@ mod tests {
     #[test]
     fn forget_removes_only_that_room() {
         on_app_runtime(async {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let cache = cached_room(&server, &client).await;
             let gone = room_id!("!gone:localhost");
             let left = server.sync_room(&client, LeftRoomBuilder::new(gone)).await;
@@ -127,8 +122,7 @@ mod tests {
     #[test]
     fn refused_forget_is_error() {
         on_app_runtime(async {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let left = server
                 .sync_room(&client, LeftRoomBuilder::new(room_id!("!gone:localhost")))
                 .await;
@@ -152,8 +146,7 @@ mod tests {
     #[test]
     fn sdk_forget_spares_other_caches() {
         on_app_runtime(async {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let cache = cached_room(&server, &client).await;
             client
                 .event_cache()
@@ -168,8 +161,7 @@ mod tests {
     #[test]
     fn refused_decline_is_error() {
         on_app_runtime(async {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let room = server
                 .sync_room(&client, InvitedRoomBuilder::new(room_id!("!a:localhost")))
                 .await;

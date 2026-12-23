@@ -22,15 +22,12 @@ fn own_edit_preserves_unknown_keys() {
 }
 #[matrix_sdk_test::async_test]
 async fn test_synced_join_reaches_member_watcher() {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::JoinedRoomBuilder;
 
     let room_id = matrix_sdk::ruma::room_id!("!room:localhost");
     let carol = user_id!("@carol:localhost");
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
-    let room = server.sync_joined_room(&client, room_id).await;
+    let (server, client, room) = crate::test_support::mock_client_room(room_id).await;
     let (guard, mut changes) = watch_member_events(&room);
     assert!(changes.try_recv().is_err(), "nothing changed yet");
 
@@ -79,20 +76,11 @@ async fn test_synced_join_reaches_member_watcher() {
 }
 
 use super::*;
+use crate::test_support::levels_of as levels;
 
-use matrix_sdk::ruma::events::room::power_levels::{
-    RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-};
+use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
 use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
 use matrix_sdk::ruma::{int, user_id};
-
-fn levels(content: RoomPowerLevelsEventContent) -> RoomPowerLevels {
-    RoomPowerLevels::new(
-        RoomPowerLevelsSource::Original(content),
-        &AuthorizationRules::V11,
-        Vec::new(),
-    )
-}
 
 fn can(caps: &[Capability], label: &str) -> bool {
     caps.iter()

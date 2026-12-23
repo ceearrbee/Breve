@@ -6,7 +6,6 @@ use gtk::{gio, glib};
 use super::catalog::{Step, Surface};
 use super::texts;
 
-// How long a step gets to show its window or popover.
 const SETTLE: Duration = Duration::from_millis(450);
 
 pub(super) async fn open(surface: &Surface) -> Result<Vec<String>, String> {
@@ -19,7 +18,7 @@ pub(super) async fn open(surface: &Surface) -> Result<Vec<String>, String> {
     something_new(before.new_texts())
 }
 
-/// Allows one request at a time: snapshots of two at once would mix.
+/// One request at a time: snapshots of two at once would mix.
 pub(super) struct Busy(());
 
 thread_local! {
@@ -38,8 +37,6 @@ impl Drop for Busy {
     }
 }
 
-// The new texts, or an error when there are none. An action with no session, or a surface
-// that was already open, shows nothing new.
 fn something_new(added: Vec<String>) -> Result<Vec<String>, String> {
     if added.is_empty() {
         Err(
@@ -51,7 +48,6 @@ fn something_new(added: Vec<String>) -> Result<Vec<String>, String> {
     }
 }
 
-/// `windows_before` are the windows present before the surface began to open.
 pub(super) fn run(step: Step, windows_before: &[gtk::Window]) -> Result<(), String> {
     match step {
         Step::App(name) => app_action(name, None),
@@ -94,7 +90,6 @@ fn app_action(name: &str, target: Option<&glib::Variant>) -> Result<(), String> 
     Ok(())
 }
 
-// Windows on screen: a new one first, then the active one, then the rest.
 fn windows_in_front(windows_before: &[gtk::Window]) -> Vec<gtk::Window> {
     let mut windows: Vec<gtk::Window> = texts::toplevels()
         .into_iter()

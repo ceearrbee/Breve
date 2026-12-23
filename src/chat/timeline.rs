@@ -1,4 +1,4 @@
-//! Timeline page selection, scroll, pagination, jump to latest, row factory and typing bar.
+use gettextrs::gettext;
 
 use super::row::ChatRow;
 use super::*;
@@ -18,8 +18,6 @@ impl super::ChatView {
         let regroup = |log: &TimelineLog| {
             log.recompute_tech_groups(imp.show_technical.get(), imp.event_choices.get())
         };
-        // Regroup both parts, the earlier room above the main one. An empty earlier timeline does
-        // nothing.
         let earlier_changed = imp.earlier.log.get().is_some_and(regroup);
         let tech_changed = imp.log.get().is_some_and(regroup) || earlier_changed;
         if let Some((filter, change)) = self
@@ -28,8 +26,8 @@ impl super::ChatView {
             .get()
             .zip(filter_change(shape, tech_changed))
         {
-            // A filter run can briefly reset the scroll. `value-changed` then decides whether to
-            // follow, and the `upper` change follows. Clear the memo: the passing rows can change.
+            // A filter run can briefly reset the scroll, and `value-changed` then decides on
+            // follow. The passing rows can change, so clear the content memo.
             self.invalidate_content_present();
             filter.changed(change);
         }
@@ -66,9 +64,6 @@ impl super::ChatView {
         trigger();
     }
 
-    // Releases decoded media of rows far from the view, to stop a tab open for days from holding a
-    // texture for every image it showed. A shown item keeps its media, and others refetch from the
-    // local media store on their next bind.
     fn sweep_far_media(&self) {
         let Some((low, high)) = self.imp().bound_window.take() else {
             return;
@@ -76,8 +71,7 @@ impl super::ChatView {
         let Some(log) = self.imp().log.get() else {
             return;
         };
-        // Bound positions index the shown list, which the filter makes shorter than the timeline.
-        // Keep rows by identity.
+        // Bound positions index the filtered list, not the timeline, so keep rows by identity.
         let Some(shown) = self.imp().timeline_list.model() else {
             return;
         };
@@ -110,7 +104,6 @@ impl super::ChatView {
             .show_technical_button
             .set_visible(page == "no-content" && self.has_hidden_technical());
         self.imp().stack.set_visible_child_name(page);
-        // The empty page has no scroll that asks for older history.
         if page == "no-content" {
             self.autofill_if_needed();
         }
@@ -128,8 +121,6 @@ impl super::ChatView {
             .any(|item| item.kind() == ItemKind::Technical)
     }
 
-    /// Like [`Self::room_events`], for explicit `open` and `choices`, before the timeline follows a
-    /// change.
     pub(crate) fn room_events_for(
         &self,
         open: bool,
@@ -150,8 +141,6 @@ impl super::ChatView {
         hidden_room_events(rows, open, choices)
     }
 
-    /// Whether the room has a row the user reads. A date divider and the start marker don't count,
-    /// but a `N room events` summary does. Memoized.
     pub(super) fn has_visible_content(&self) -> bool {
         if let Some(known) = self.imp().content_present.get() {
             return known;
@@ -168,27 +157,17 @@ impl super::ChatView {
         self.imp().content_present.set(None);
     }
 
-    pub(super) fn request_older(&self) {
-        self.page_older();
-    }
-
     pub(super) fn at_bottom(&self) -> bool {
         let adj = self.imp().scrolled.vadjustment();
         at_bottom_value(adj.value(), adj.page_size(), adj.upper())
     }
 
     pub(super) fn set_sticky(&self, sticky: bool) {
-        // The end of a view at a message isn't the newest message.
         let sticky = sticky && !self.is_focused();
-        if self.imp().scroll.stick_bottom.get() == sticky {
-            return;
-        }
         self.imp().scroll.stick_bottom.set(sticky);
     }
 
-    /// Handles a change of `upper` or `page-size`. Our own scroll moves `upper` as the list
-    /// estimates its rows. The early return keeps that from looping, and only `value-changed` acts
-    /// while it runs.
+    /// Our own scroll moves `upper`, and the early return keeps that from looping.
     pub(super) fn on_scroll_max_changed(&self) {
         if self.imp().scroll.auto_scrolling.get() {
             return;
@@ -201,15 +180,14 @@ impl super::ChatView {
         self.autofill_if_needed();
     }
 
-    /// Handles viewport movement. Keeps pushing to the end until our scroll arrives; `scroll_to`
-    /// on a partly realized row stops short. Then control returns to the user.
+    /// `scroll_to` on a partly realized row stops short, so keep pushing to the end until it
+    /// arrives.
     pub(super) fn on_scroll_value_changed(&self) {
         let at_bottom = self.at_bottom();
         if self.imp().scroll.follow.user_scrolled() {
             self.imp().scroll.auto_scrolling.set(false);
         }
-        if sticky_next(self.imp().scroll.auto_scrolling.get(), at_bottom) == StickyAction::PushToEnd
-        {
+        if pushes_to_end(self.imp().scroll.auto_scrolling.get(), at_bottom) {
             self.imp()
                 .scrolled
                 .emit_scroll_child(gtk::ScrollType::End, false);
@@ -223,8 +201,6 @@ impl super::ChatView {
         }
         if at_bottom {
             self.imp().new_activity.set(false);
-            // Reaching the bottom after a restore open sends the held fully-read marker, and the
-            // next open then scrolls here.
             if self.imp().read.defer_fully_read.replace(false) {
                 self.request_receipt(true);
             }
@@ -232,7 +208,7 @@ impl super::ChatView {
         self.update_jump_indicators();
         let adj = self.imp().scrolled.vadjustment();
         if should_paginate(false, adj.value(), adj.upper(), adj.page_size()) {
-            self.request_older();
+            self.page_older();
             self.count_page_back();
         }
         self.request_newer_if_needed();
@@ -258,7 +234,7 @@ impl super::ChatView {
             .scroll
             .spend_autofill(|| self.needs_more_history())
         {
-            self.request_older();
+            self.page_older();
         }
     }
 
@@ -274,14 +250,12 @@ impl super::ChatView {
         if new_activity && !was_revealed {
             crate::support::announce::announce(
                 &*imp.new_activity_button,
-                &gettextrs::gettext("New messages"),
+                &gettext("New messages"),
                 gtk::AccessibleAnnouncementPriority::High,
             );
         }
     }
 
-    /// Announces a message that arrived at the bottom; [`Self::update_jump_indicators`] covers a
-    /// scrolled-away user. Uses medium priority and announces only other users' messages.
     pub(super) fn announce_arrival(&self) {
         let imp = self.imp();
         let Some(log) = imp.log.get() else {
@@ -311,17 +285,14 @@ impl super::ChatView {
         no_overflow && !self.history_reached_start()
     }
 
-    /// Follows the newest message by scrolling to the last item. `upper` is an estimate;
-    /// `value-changed` then takes the scroll to the end.
     pub(super) fn scroll_to_bottom(&self) {
         self.set_sticky(true);
-        // Out of sight the adjustment is stale and says "at the end". The next map does the
-        // scroll.
+        // Out of sight the adjustment is stale and says "at the end". The next map does the scroll.
         if !self.is_mapped() {
             self.imp().scroll.follow.repin_on_map.set(true);
             return;
         }
-        // Don't set the guard at the bottom, as a stuck guard ignores the next real `upper` change.
+        // Don't set the guard at the bottom: a stuck guard ignores the next real `upper` change.
         if self.at_bottom() {
             return;
         }
@@ -330,16 +301,15 @@ impl super::ChatView {
             return;
         };
         self.imp().scroll.auto_scrolling.set(true);
-        // Run on idle: the row doesn't exist yet at the size change. Pass no `FOCUS`. Otherwise GTK
-        // scrolls to the focused row each time it realizes again (each send), which stops short of
-        // the end and ends the follow.
+        // Run on idle, as the row doesn't exist yet. No `FOCUS`: GTK would scroll to the focused
+        // row on each realize and end the follow.
         let view = self.downgrade();
         glib::idle_add_local_once(move || {
             let Some(view) = view.upgrade() else {
                 return;
             };
-            // Re-read the count. A reset can empty the store before the idle, and a scroll
-            // past the end is a GTK critical.
+            // Re-read the count: a reset can empty the store before the idle, and scrolling past
+            // the end is a GTK critical.
             let Some(count) = list.model().map(|model| model.n_items()).filter(|n| *n > 0) else {
                 view.imp().scroll.auto_scrolling.set(false);
                 return;
@@ -350,16 +320,14 @@ impl super::ChatView {
         });
     }
 
-    // Drops the guard of a scroll that moved nothing, after the frame of `scroll_to`. Short of the
-    // end a push moves the viewport and the position decides the follow. A hidden view draws no
-    // frame and drops the guard at once.
+    // A hidden view draws no frame, so drop the guard at once.
     fn drop_stalled_guard(&self, before: f64) {
         if !self.is_mapped() {
             self.imp().scroll.auto_scrolling.set(false);
             return;
         }
-        // A tick runs before the layout of its frame, and the scroll applies in that layout. The
-        // first tick therefore still reads the old position.
+        // A tick runs before the layout of its frame, where the scroll applies, so skip the first
+        // tick.
         let first = std::cell::Cell::new(true);
         self.add_tick_callback(move |view, _| {
             if first.replace(false) {
@@ -377,8 +345,6 @@ impl super::ChatView {
         });
     }
 
-    /// Glides to the latest message in 300 ms, ease-in-out, to show the distance. With motion off
-    /// it jumps. Both end with the bottom pin.
     pub(super) fn animate_jump_to_latest(&self) {
         self.stop_walk();
         if let Some(previous) = self.imp().scroll.jump_animation.take() {
@@ -392,7 +358,6 @@ impl super::ChatView {
         }
 
         let target = adw::CallbackAnimationTarget::new(weak!(self as view, move |value| {
-            // No guard: only the glide moves the viewport. `connect_done` starts the follow.
             view.imp().scrolled.vadjustment().set_value(value);
         }));
         let animation = adw::TimedAnimation::new(
@@ -411,12 +376,8 @@ impl super::ChatView {
         self.imp().scroll.jump_animation.replace(Some(animation));
     }
 
-    /// Scrolls to and focuses the loaded row of `event_id` and returns `false` if it isn't loaded.
-    /// The jump leaves the follow: a row that grows afterwards (an image) would pull the timeline
-    /// back to the end. With `leader`, a jump to the leader of a collapsed run expands the run. An
-    /// explicit jump to a message does that, but the unread pill and a way back don't. It first
-    /// runs a filter answer that a hidden view parked, and the jump decides from the current
-    /// settings.
+    /// Returns `false` if not loaded. The jump leaves the follow, else a growing image would pull
+    /// the timeline back to the end.
     pub(crate) fn scroll_to_event(&self, event_id: &str, leader: bool) -> bool {
         self.flush_pending_filter();
         let Some((position, _)) = self.loaded_or_revealed(event_id, leader) else {
@@ -426,7 +387,6 @@ impl super::ChatView {
         true
     }
 
-    /// Runs the filter answer that a hidden view parked, and the others wait for the map.
     pub(crate) fn flush_pending_filter(&self) {
         let (filter, rest) = self.imp().pending_updates.get().take_filter();
         if filter {
@@ -447,9 +407,6 @@ impl super::ChatView {
         self.loaded_event_near(event_id, None)
     }
 
-    /// Like [`Self::loaded_event`], but first expands the collapsed run that holds the row. Without
-    /// that the filter drops the row and a jump walks back for nothing. With `leader`, a collapsed
-    /// leader expands too. Otherwise a jump stops on the summary instead of its line.
     pub(crate) fn loaded_or_revealed(
         &self,
         event_id: &str,
@@ -480,8 +437,6 @@ impl super::ChatView {
         self.loaded_event(event_id)
     }
 
-    /// The room-event kind of the loaded row for `event_id`, if the timeline hides that
-    /// kind. `None` where the row shows or isn't loaded.
     pub(crate) fn hidden_kind(&self, event_id: &str) -> Option<ItemKind> {
         let (_, row) = self.imp().log.get()?.row_of(event_id)?;
         self.loaded_event(event_id).is_none().then(|| row.kind())
@@ -520,8 +475,6 @@ impl super::ChatView {
         false
     }
 
-    /// Starts the 60 s timer that refreshes the relative time and activity of each loaded message.
-    /// It bumps no `revision`, which keeps rows from refreshing in full.
     pub(super) fn start_reage_timer(&self) {
         self.stop_reage_timer();
         let source = glib::timeout_add_seconds_local(
@@ -567,9 +520,8 @@ pub(super) fn jump_target(upper: f64, page_size: f64) -> f64 {
     (upper - page_size).max(0.0)
 }
 
-/// The filter change after a diff batch, or `None`. A tail append and annotation-only `Set`s change
-/// nothing the filter reads. Any other batch runs in full, as a `Set` can change visibility both
-/// ways.
+/// A tail append or annotation-only `Set`s change nothing the filter reads. Other `Set`s can change
+/// visibility both ways.
 pub(super) fn filter_change(
     shape: crate::models::BatchShape,
     tech_changed: bool,
@@ -590,24 +542,12 @@ pub(super) fn counts_as_content(kind: ItemKind) -> bool {
     )
 }
 
-/// Whether the viewport is at the end of the content, exact to float rounding. A
-/// tolerance stops a follow-scroll short of the newest message.
 pub(super) fn at_bottom_value(value: f64, page_size: f64, upper: f64) -> bool {
     (value + page_size - upper).abs() < 0.0001
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum StickyAction {
-    PushToEnd,
-    Settle,
-}
-
-pub(super) fn sticky_next(auto_scrolling: bool, at_bottom: bool) -> StickyAction {
-    if auto_scrolling && !at_bottom {
-        StickyAction::PushToEnd
-    } else {
-        StickyAction::Settle
-    }
+pub(super) fn pushes_to_end(auto_scrolling: bool, at_bottom: bool) -> bool {
+    auto_scrolling && !at_bottom
 }
 
 pub(super) fn scroll_stalled(guarded: bool, before: f64, now: f64) -> bool {
@@ -646,9 +586,6 @@ pub(super) fn media_keep_range(total: u32, low: u32, high: u32) -> std::ops::Ran
     low.saturating_sub(MEDIA_KEEP_MARGIN)..high.saturating_add(MEDIA_KEEP_MARGIN).min(total)
 }
 
-/// The items of `shown` the sweep keeps for rows bound between `low` and `high`. `shown` is the
-/// view's list, which leaves filtered-out rows out of the margin. `None` for a short list, where
-/// every row is near the view.
 pub(super) fn media_keep_items(
     shown: &gio::ListModel,
     low: u32,
@@ -729,7 +666,7 @@ pub(super) fn row_factory(view: &ChatView) -> gtk::SignalListItemFactory {
             item.item().and_downcast::<TimelineItemObject>(),
         ) {
             let room = view.room_of_row(&timeline_item);
-            row.set_in_thread(view.imp().is_thread.get());
+            row.imp().in_thread.set(view.imp().is_thread.get());
             row.bind_item(&timeline_item, room);
             view.mark_landed(&row, &timeline_item);
             view.note_bound_row(item.position());
@@ -749,8 +686,6 @@ pub(super) fn row_factory(view: &ChatView) -> gtk::SignalListItemFactory {
     factory
 }
 
-// Room events in `rows` (kind, class, text, time) that the filter hides for `open` and `choices`,
-// as `(text, time)`. Events the timeline shows aren't listed again.
 fn hidden_room_events(
     rows: impl Iterator<Item = (ItemKind, u8, String, String)>,
     open: bool,
@@ -768,8 +703,8 @@ fn hidden_room_events(
 fn typing_template(count: usize) -> String {
     match count {
         0 => String::new(),
-        1 => gettextrs::gettext("{a} is typing…"),
-        2 => gettextrs::gettext("{a} and {b} are typing…"),
+        1 => gettext("{a} is typing…"),
+        2 => gettext("{a} and {b} are typing…"),
         _ => crate::support::i18n::ngettext(
             "{a}, {b} and {n} other are typing…",
             "{a}, {b} and {n} others are typing…",
@@ -780,18 +715,9 @@ fn typing_template(count: usize) -> String {
 
 pub(super) fn typing_pieces(count: usize) -> (String, String, String) {
     let template = typing_template(count);
-    if template.is_empty() {
-        return (String::new(), String::new(), String::new());
-    }
-    let (head, rest) = template
-        .split_once("{a}")
-        .map_or((String::new(), template.clone()), |(head, rest)| {
-            (head.to_owned(), rest.to_owned())
-        });
-    match rest.split_once("{b}") {
-        Some((middle, tail)) => (head, middle.to_owned(), tail.to_owned()),
-        None => (head, String::new(), rest),
-    }
+    let (head, rest) = template.split_once("{a}").unwrap_or(("", &template));
+    let (middle, tail) = rest.split_once("{b}").unwrap_or(("", rest));
+    (head.to_owned(), middle.to_owned(), tail.to_owned())
 }
 
 pub(super) fn typing_text(names: &[String]) -> String {
@@ -809,8 +735,6 @@ pub(super) fn typing_text(names: &[String]) -> String {
     phrase
 }
 
-/// Screen reader text for an arrived message: sender, then body, or the sender alone with no body.
-/// An `action` reads "* sender action".
 pub(super) fn arrival_wording(sender: &str, body: &str, action: bool) -> String {
     let sender = sender.trim();
     let body = body.trim();

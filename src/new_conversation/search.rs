@@ -1,7 +1,5 @@
-//! Message search dialog and its load-more rows. The homeserver searches readable messages a page
-//! at a time, and the device also searches the encrypted ones it holds.
-
 use crate::support::generation::Generation;
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -16,7 +14,6 @@ use super::{clear_action_rows, form_window, set_page};
 
 const SEARCH_DEBOUNCE_MS: u64 = 400;
 
-/// Searches every room and calls `on_hit` when the user selects a hit or a command in its menu.
 pub(crate) fn present_search(
     parent: &impl IsA<gtk::Widget>,
     client: Client,
@@ -26,7 +23,6 @@ pub(crate) fn present_search(
     window.present(Some(parent));
 }
 
-/// [`present_search`] across all rooms, with `query` already searching.
 pub(crate) fn present_search_for(
     parent: &impl IsA<gtk::Widget>,
     client: Client,
@@ -39,10 +35,10 @@ pub(crate) fn present_search_for(
 
 // Widget handlers hold the search weakly. The search holds the widgets.
 fn build(client: Client, on_hit: search_rows::OnHit, query: &str) -> (adw::Dialog, Rc<Search>) {
-    let window = form_window(&gettextrs::gettext("Search All Rooms"));
+    let window = form_window(&gettext("Search All Rooms"));
     let page = adw::PreferencesPage::new();
     let entry = gtk::SearchEntry::builder()
-        .placeholder_text(gettextrs::gettext("Search all rooms"))
+        .placeholder_text(gettext("Search all rooms"))
         .build();
     let search_row = adw::PreferencesGroup::new();
     search_row.add(&entry);
@@ -114,22 +110,18 @@ struct Search {
     controls: adw::PreferencesGroup,
     senders: gtk::DropDown,
     days: RefCell<Vec<(adw::PreferencesGroup, Vec<adw::ActionRow>)>>,
-    // Reused across pages and filters. Only new hits and hits with changed text get new rows.
     rows: RefCell<std::collections::HashMap<(String, String), (SearchHit, adw::ActionRow)>>,
     results: adw::PreferencesGroup,
     on_hit: search_rows::OnHit,
     term: RefCell<String>,
     // Only the newest round writes to the list. Search is the slowest endpoint and rounds overlap.
     round: Generation,
-    // Task of the newest round. A new round aborts it. A device search reads the cache of every
-    // encrypted room.
     work: RefCell<Option<tokio::task::AbortHandle>>,
     hits: RefCell<Vec<SearchHit>>,
     next_batch: RefCell<Option<String>>,
     server_error: RefCell<Option<SearchError>>,
     order: Cell<SearchOrder>,
     sender_ids: RefCell<Vec<String>>,
-    // Homeserver hits so far. Best matches of a later page sort after those of earlier pages.
     server_seen: Cell<u32>,
 }
 
@@ -154,7 +146,6 @@ impl Search {
         self.term.replace(term.clone());
         self.hits.borrow_mut().clear();
         self.next_batch.replace(None);
-        // A failure for the previous term says nothing about the new one.
         self.server_error.replace(None);
         self.server_seen.set(0);
         self.clear_days();
@@ -204,7 +195,7 @@ impl Search {
         if let Some(older) = self.work.replace(Some(handle)) {
             older.abort();
         }
-        // Hold the search weakly, so closing the dialog frees it and stops the task.
+        // Weak, so closing the dialog frees the search and stops the task.
         let search = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let answer = rx.await;
@@ -214,8 +205,7 @@ impl Search {
             if !search.round.is_current(mine) {
                 return;
             }
-            // No answer from the current round means the work panicked. End the search with an
-            // error instead of Working.
+            // No answer from the current round means the work panicked.
             let (server, device) = answer.unwrap_or_else(|_| stopped_batch());
             let mut found = std::mem::take(&mut *search.hits.borrow_mut());
             let order = search.order.get();
@@ -242,8 +232,6 @@ impl Search {
         });
     }
 
-    // Applies a new order: switching to or from Best Match asks the homeserver to rank again,
-    // and switching between Newest and Oldest reverses the list.
     fn reorder(self: &Rc<Self>, order: SearchOrder) {
         let before = self.order.replace(order);
         if before == order {
@@ -313,7 +301,6 @@ impl Search {
         };
         clear_action_rows(&self.results);
         self.fill_days(&window, &hits);
-        // Only the device answered, so the list is incomplete. Say so under the list.
         if let Some(text) = error.and_then(|error| search_state_text(&SearchOutcome::Failed(error)))
         {
             let row = crate::support::widgets::note_row(&text);
@@ -345,15 +332,13 @@ impl Search {
         self.page.add(&self.results);
         self.days.replace(days);
         if order == SearchOrder::Oldest && self.next_batch.borrow().is_some() {
-            let row = crate::support::widgets::note_row(&gettextrs::gettext(
+            let row = crate::support::widgets::note_row(&gettext(
                 "Results are oldest first among those loaded so far.",
             ));
             self.results.add(&row);
         }
     }
 
-    // Reuses the earlier row if `hit` is unchanged, else builds a new one. Two senders of one
-    // event ID each get a row.
     fn row_for(&self, window: &adw::Dialog, hit: &SearchHit, order: SearchOrder) -> adw::ActionRow {
         let mut rows = self.rows.borrow_mut();
         let key = hit.key();
@@ -371,8 +356,8 @@ impl Search {
         if self.next_batch.borrow().is_some() {
             let search = Rc::downgrade(self);
             self.results.add(&more_row(
-                &gettextrs::gettext("Show more results"),
-                &gettextrs::gettext("The homeserver has more results"),
+                &gettext("Show more results"),
+                &gettext("The homeserver has more results"),
                 move || {
                     if let Some(search) = search.upgrade() {
                         search.more();
@@ -386,24 +371,19 @@ impl Search {
 fn controls() -> (adw::PreferencesGroup, adw::ToggleGroup, gtk::DropDown) {
     let order = adw::ToggleGroup::builder().homogeneous(true).build();
     for (name, label) in [
-        ("newest", gettextrs::gettext("Newest")),
-        ("oldest", gettextrs::gettext("Oldest")),
-        ("best", gettextrs::gettext("Best Match")),
+        ("newest", gettext("Newest")),
+        ("oldest", gettext("Oldest")),
+        ("best", gettext("Best Match")),
     ] {
         order.add(adw::Toggle::builder().name(name).label(label).build());
     }
     order.set_active_name(Some("newest"));
-    // `adw::ToggleGroup` is a widget, but its binding doesn't implement Accessible.
     order
         .upcast_ref::<gtk::Widget>()
-        .update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Sort order",
-        ))]);
-    let senders = gtk::DropDown::from_strings(&[&gettextrs::gettext("Anyone")]);
-    senders.set_tooltip_text(Some(&gettextrs::gettext("Show messages from one person")));
-    senders.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-        "Sender",
-    ))]);
+        .update_property(&[gtk::accessible::Property::Label(&gettext("Sort order"))]);
+    let senders = gtk::DropDown::from_strings(&[&gettext("Anyone")]);
+    senders.set_tooltip_text(Some(&gettext("Show messages from one person")));
+    senders.update_property(&[gtk::accessible::Property::Label(&gettext("Sender"))]);
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     order.set_hexpand(true);
     bar.append(&order);
@@ -433,26 +413,22 @@ pub(super) fn more_row(title: &str, subtitle: &str, go: impl Fn() + 'static) -> 
     row
 }
 
-// Text for the results group with no hits. A timeout and no matches read differently.
 fn search_state_text(outcome: &SearchOutcome) -> Option<String> {
     match outcome {
-        SearchOutcome::Working => Some(gettextrs::gettext("Searching…")),
-        SearchOutcome::Done(hits) if hits.is_empty() => {
-            Some(gettextrs::gettext("No messages found."))
-        }
+        SearchOutcome::Working => Some(gettext("Searching…")),
+        SearchOutcome::Done(hits) if hits.is_empty() => Some(gettext("No messages found.")),
         SearchOutcome::Done(_) => None,
-        SearchOutcome::Failed(error) if error.no_answer => Some(gettextrs::gettext(
+        SearchOutcome::Failed(error) if error.no_answer => Some(gettext(
             "The homeserver didn't answer the search. Try again.",
         )),
         SearchOutcome::Failed(error) => match error.code.as_deref() {
-            Some("M_UNRECOGNIZED" | "M_NOT_FOUND") => Some(gettextrs::gettext(
-                "This homeserver doesn't support message search.",
-            )),
-            Some(code) => Some(
-                gettextrs::gettext("The homeserver refused the search ({code}).")
-                    .replace("{code}", code),
-            ),
-            None => Some(gettextrs::gettext("The search failed.")),
+            Some("M_UNRECOGNIZED" | "M_NOT_FOUND") => {
+                Some(gettext("This homeserver doesn't support message search."))
+            }
+            Some(code) => {
+                Some(gettext("The homeserver refused the search ({code}).").replace("{code}", code))
+            }
+            None => Some(gettext("The search failed.")),
         },
     }
 }

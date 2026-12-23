@@ -1,5 +1,4 @@
-//! Crop button of the confirm dialog, and the swap of the cropped file into the batch.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -7,7 +6,7 @@ use gtk::prelude::*;
 
 use super::staged::{Source, Staged};
 
-/// Local still images only. A crop drops animation frames, and stickers are remote.
+/// A crop drops animation frames, and stickers are remote.
 pub(super) fn crops(file: &Staged) -> bool {
     matches!(file.source, Source::File(_)) && crate::dialogs::crop::can_crop(&file.mime)
 }
@@ -21,7 +20,6 @@ pub(super) fn staged_of(cropped: crate::dialogs::crop::Cropped) -> Staged {
     }
 }
 
-/// Returns `false` if the item with source `old` is gone, for instance after Remove.
 pub(super) fn replace(batch: &mut [Staged], old: &Source, new: Staged) -> bool {
     match batch.iter_mut().find(|file| file.source == *old) {
         Some(slot) => {
@@ -38,7 +36,7 @@ pub(super) fn button(
     compact: bool,
     done: impl Fn(Staged) + 'static,
 ) -> gtk::Button {
-    let label = gettextrs::gettext("Crop");
+    let label = gettext("Crop");
     let button = if compact {
         let button = gtk::Button::from_icon_name("breve-crop-symbolic");
         button.add_css_class("circular");
@@ -49,7 +47,7 @@ pub(super) fn button(
     } else {
         let content = adw::ButtonContent::builder()
             .icon_name("breve-crop-symbolic")
-            .label(gettextrs::gettext("_Crop"))
+            .label(gettext("_Crop"))
             .use_underline(true)
             .build();
         gtk::Button::builder().child(&content).build()

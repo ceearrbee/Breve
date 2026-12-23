@@ -1,5 +1,5 @@
-//! The protocol has no mute, so Breve mutes through power levels. A muted user is below every
-//! `SPOKEN` type. `SPOKEN` is explicit, as `events` can hold state types ruma can't tell apart.
+//! The protocol has no mute, so Breve mutes through power levels. `SPOKEN` is explicit, as `events`
+//! can hold state types ruma can't tell apart.
 
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::events::MessageLikeEventType;
@@ -19,7 +19,6 @@ fn send_level(levels: &RoomPowerLevels, kind: &str) -> i64 {
     levels.for_message(MessageLikeEventType::from(kind)).into()
 }
 
-/// Lowest level that can send a message, plain or encrypted.
 pub(crate) fn talk_level(levels: &RoomPowerLevels) -> i64 {
     send_level(levels, "m.room.message").min(send_level(levels, "m.room.encrypted"))
 }
@@ -29,12 +28,12 @@ pub(crate) fn is_muted(levels: &RoomPowerLevels, level: i64) -> bool {
     muted_at(level, talk_level(levels), levels.users_default.into())
 }
 
-/// [`is_muted`] from plain levels, where `talk` is the lowest level that may send a message.
+/// `talk` is the lowest level that may send a message.
 pub(crate) fn muted_at(level: i64, talk: i64, users_default: i64) -> bool {
     level < talk.min(users_default)
 }
 
-/// Returns a level below every spoken type and the default. A user already lower keeps their level.
+/// A user already lower keeps their level.
 pub(crate) fn mute_level(levels: &RoomPowerLevels, current: i64) -> i64 {
     let lowest = SPOKEN
         .iter()
@@ -47,24 +46,13 @@ pub(crate) fn mute_level(levels: &RoomPowerLevels, current: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
+    use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
     use matrix_sdk::ruma::events::MessageLikeEventType;
-    use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
+
     use matrix_sdk::ruma::{int, Int};
 
     use super::*;
-
-    fn levels(edit: impl FnOnce(&mut RoomPowerLevelsEventContent)) -> RoomPowerLevels {
-        let mut content = RoomPowerLevelsEventContent::new(&AuthorizationRules::V11);
-        edit(&mut content);
-        RoomPowerLevels::new(
-            RoomPowerLevelsSource::Original(content),
-            &AuthorizationRules::V11,
-            Vec::new(),
-        )
-    }
+    use crate::test_support::power_levels as levels;
 
     fn with_event(kind: &str, level: Int) -> RoomPowerLevels {
         levels(|c| {

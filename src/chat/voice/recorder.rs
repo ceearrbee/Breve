@@ -1,5 +1,3 @@
-//! Records the microphone to an Ogg Opus file through `GStreamer`, with a level every 100 ms.
-
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -7,28 +5,23 @@ use std::time::Duration;
 pub(crate) struct Recording {
     pub path: PathBuf,
     pub length: Duration,
-    /// One level per 100 ms, in 0..1.
     pub levels: Vec<f32>,
 }
 
 pub(crate) use desktop::Recorder;
 
-/// Loads `GStreamer` and its plugin registry once, on its own thread. A registry that an
-/// update made stale takes seconds to build, which would otherwise block the GTK thread.
+/// A stale plugin registry takes seconds to rebuild, which would block the GTK thread.
 pub(crate) fn warm() {
-    {
-        static WARM: std::sync::Once = std::sync::Once::new();
-        WARM.call_once(|| {
-            let started = std::thread::Builder::new()
-                .name("gst-init".into())
-                .spawn(|| {
-                    crate::logging::warn_err("GStreamer failed to start", gstreamer::init());
-                    // Trimming a sound needs the registry, so load it here, off the GTK thread.
-                    crate::support::media_trim::available();
-                });
-            crate::logging::warn_err("GStreamer failed to start", started);
-        });
-    }
+    static WARM: std::sync::Once = std::sync::Once::new();
+    WARM.call_once(|| {
+        let started = std::thread::Builder::new()
+            .name("gst-init".into())
+            .spawn(|| {
+                crate::logging::warn_err("GStreamer failed to start", gstreamer::init());
+                crate::support::media_trim::available();
+            });
+        crate::logging::warn_err("GStreamer failed to start", started);
+    });
 }
 
 mod desktop {
@@ -45,13 +38,11 @@ mod desktop {
 
     const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
-    /// Pipeline after the source: mono 48 kHz, a level every 100 ms, Opus at a speech bitrate.
     pub(super) const CHAIN: &str =
         "audioconvert ! audioresample ! audio/x-raw,channels=1,rate=48000 \
         ! level interval=100000000 post-messages=true ! opusenc bitrate=24000 \
         ! oggmux ! filesink name=sink";
 
-    /// A drop stops the microphone, and deletes a recording that wasn't finished.
     pub(crate) struct Recorder {
         pipeline: gst::Element,
         path: PathBuf,
@@ -62,7 +53,6 @@ mod desktop {
     }
 
     impl Recorder {
-        /// `on_level` gets each level; `on_error` runs once if the microphone stops on an error.
         pub(crate) fn start(
             on_level: impl Fn(f32) + 'static,
             on_error: impl Fn() + 'static,
@@ -151,7 +141,6 @@ mod desktop {
     impl Drop for Recorder {
         fn drop(&mut self) {
             let _ = self.pipeline.set_state(gst::State::Null);
-            // `finish` takes `closed`, and any other end leaves no file.
             if self.closed.is_some() {
                 self.discard_file();
             }
@@ -167,7 +156,7 @@ mod desktop {
     ) -> Result<gst::bus::BusWatchGuard, String> {
         let bus = pipeline.bus().ok_or("the pipeline has no bus")?;
         let mut closed = Some(closed);
-        // A failing source posts an error per buffer, but the owner hears only of the first.
+        // A failing source posts an error per buffer. Report only the first.
         let mut told = false;
         bus.add_watch_local(move |_, message| {
             match message.view() {

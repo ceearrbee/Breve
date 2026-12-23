@@ -1,34 +1,27 @@
-//! Text zoom: the app-wide scale sets `gtk-xft-dpi`, and each room's zoom sets a CSS class on its
-//! own provider. The platform text factor, from [`system_scale`], multiplies both.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::providers::{install, Layer};
 
-// Xft DPI in 1/1024 pt at 96 dpi. It's the base when the system value is unset
-// (`gtk-xft-dpi` is `-1`).
+// Xft DPI is in 1/1024 pt. This base applies when `gtk-xft-dpi` is `-1` (unset).
 const DEFAULT_XFT_DPI: i32 = 96 * 1024;
 
-/// Range of the app-wide text size and of its product with the platform scale (1.0 = native).
 pub(crate) const MIN_SCALE: f64 = 0.5;
 pub(crate) const MAX_SCALE: f64 = 3.0;
 pub(crate) const MIN_ROOM_SCALE: f64 = 0.5;
 pub(crate) const MAX_ROOM_SCALE: f64 = 2.0;
 pub(crate) const ZOOM_STEP: f64 = 0.1;
 pub(crate) const ZOOM_SAVE_AFTER_MS: u64 = 400;
-// Wheel notches per zoom step. A touchpad sends many small deltas, which accumulate.
 const SCROLL_ZOOM_THRESHOLD: f64 = 1.0;
 const MAX_NOTCHES: f64 = (MAX_SCALE - MIN_SCALE) / ZOOM_STEP + 1.0;
 const SURFACE_PX_PER_NOTCH: f64 = 50.0;
 
 thread_local! {
-    // System Xft DPI captured before the first scaling. Zoom is relative to it.
     static BASE_DPI: Cell<i32> = const { Cell::new(0) };
     static ROOM_ZOOM: RefCell<HashMap<String, f64>> = RefCell::new(HashMap::new());
-    // Pending app zoom, applied when idle and written when scrolling ends. Setting `gtk-xft-dpi`
-    // lays out the whole app again and must not run inside the scroll callback.
+    // Setting `gtk-xft-dpi` lays out the whole app again and must not run inside the scroll
+    // callback.
     static APP_ZOOM_PENDING: Cell<Option<f64>> = const { Cell::new(None) };
     static APP_ZOOM_TIMER: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
     static APP_ZOOM_PERSIST: Box<dyn Fn()> = Box::new(crate::support::debounce::settle_kept(ZOOM_SAVE_AFTER_MS, || {
@@ -38,8 +31,7 @@ thread_local! {
     }));
 }
 
-/// Adds a scroll `dy` in `unit` to `accum` and calls `step` once per full notch. A positive `dy`
-/// scrolls down and zooms out, and `step` then gets `-ZOOM_STEP`.
+/// A positive `dy` scrolls down and zooms out, so `step` gets `-ZOOM_STEP`.
 pub(crate) fn accumulate_zoom_scroll(
     accum: &Cell<f64>,
     dy: f64,
@@ -53,7 +45,6 @@ pub(crate) fn accumulate_zoom_scroll(
     if !notches.is_finite() {
         return;
     }
-    // More notches than the whole zoom range only spin the loops.
     let mut total = (accum.get() + notches).clamp(-MAX_NOTCHES, MAX_NOTCHES);
     while total <= -SCROLL_ZOOM_THRESHOLD {
         step(ZOOM_STEP);
@@ -85,9 +76,7 @@ pub(crate) struct ZoomActions {
     pub(crate) zoom_in: bool,
 }
 
-/// Disabled at the range limits. Reset is disabled at 1.0.
 pub(crate) fn zoom_actions(zoom: f64) -> ZoomActions {
-    // Half-step tolerance for accumulated float error.
     let slack = ZOOM_STEP / 2.0;
     ZoomActions {
         zoom_out: zoom > MIN_ROOM_SCALE + slack,
@@ -97,14 +86,11 @@ pub(crate) fn zoom_actions(zoom: f64) -> ZoomActions {
 }
 
 pub(crate) fn zoomed(base_px: i32, zoom: f64) -> i32 {
-    // At most twice an avatar size.
     #[expect(clippy::cast_possible_truncation)]
     let size = (f64::from(base_px) * clamp_room_scale(zoom)).round() as i32;
     size.max(1)
 }
 
-// The base is a positive DPI near 100000 and the clamped scale is 5 or less. The rounded product
-// fits in `i32`.
 #[expect(clippy::cast_possible_truncation)]
 fn scaled_dpi(base: i32, scale: f64) -> i32 {
     (f64::from(base) * clamp_scale(scale)).round() as i32
@@ -131,7 +117,6 @@ pub(crate) fn apply_text_scale(scale: f64) {
     super::scale::record_interface_scale(combined);
 }
 
-// Changes the app-wide text scale by `delta`, clamped, and stores it (see `APP_ZOOM_PENDING`).
 fn adjust_app_text_scale(delta: f64) {
     let scale = clamp_scale(app_scale_now() + delta);
     APP_ZOOM_PENDING.with(|pending| pending.set(Some(scale)));
@@ -179,8 +164,6 @@ pub(crate) fn zoom_key(key: gtk::gdk::Key) -> Option<ZoomKey> {
     }
 }
 
-/// Adds a bubble-phase Ctrl+scroll controller for the app zoom to `widget`, plus Ctrl+plus,
-/// Ctrl+minus and Ctrl+0. A conversation has a capture-phase room zoom, which runs first.
 pub(crate) fn install_app_zoom(widget: &impl gtk::prelude::IsA<gtk::Widget>) {
     use gtk::prelude::{EventControllerExt, WidgetExt};
     let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
@@ -213,7 +196,6 @@ pub(crate) fn install_app_zoom(widget: &impl gtk::prelude::IsA<gtk::Widget>) {
     widget.add_controller(keys);
 }
 
-/// CSS class for a room's zoom rule. The room ID is hashed, as `:` and `!` can't be in a class.
 pub(crate) fn room_zoom_class(room_id: &str) -> String {
     format!("room-zoom-{:016x}", fnv1a(room_id))
 }
@@ -232,7 +214,6 @@ pub(crate) fn room_zoom_of(class: &str) -> f64 {
     ROOM_ZOOM.with(|rooms| rooms.borrow().get(class).copied().unwrap_or(1.0))
 }
 
-/// Sets the zoom of `class` and reloads the room zoom provider. A zoom of `1.0` removes the rule.
 pub(crate) fn set_room_zoom(class: &str, scale: f64) {
     let scale = clamp_room_scale(scale);
     let css = ROOM_ZOOM.with(|rooms| {

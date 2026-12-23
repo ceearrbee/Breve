@@ -2,14 +2,14 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use futures_util::StreamExt;
-use matrix_sdk::ruma::OwnedRoomId;
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
 use tokio::sync::mpsc::UnboundedSender;
 use zbus::zvariant::Value;
 use zbus::Connection;
 
 use crate::matrix::notifications::{NoticeKind, Notification};
-use crate::matrix::notify_actions::NotifEvent;
 use crate::matrix::notify_actions::{buttons, parse, typed_reply, INLINE_REPLY};
+use crate::matrix::notify_actions::{NotifEvent, NotifThread};
 
 #[zbus::proxy(
     interface = "org.freedesktop.Notifications",
@@ -17,7 +17,6 @@ use crate::matrix::notify_actions::{buttons, parse, typed_reply, INLINE_REPLY};
     default_path = "/org/freedesktop/Notifications"
 )]
 trait Notifications {
-    // A non-zero `replaces_id` updates that notification in place.
     #[expect(clippy::too_many_arguments)]
     async fn notify(
         &self,
@@ -57,10 +56,6 @@ async fn open_bus() -> zbus::Result<Connection> {
         .await
 }
 
-async fn notice_bus() -> zbus::Result<&'static Connection> {
-    NOTICE_BUS.get_or_try_init(open_bus).await
-}
-
 #[derive(Debug, PartialEq, Eq)]
 enum NoticeSignal {
     Other,
@@ -76,26 +71,23 @@ fn notice_signal(id: u32, signal_id: u32, pressed: bool) -> NoticeSignal {
     }
 }
 
-// Maps live notification IDs to rooms for routing a click back. Shared by `Portal::show` and
-// the action listener.
-type RoomsById = Arc<Mutex<HashMap<u32, OwnedRoomId>>>;
+type RoomsById = Arc<Mutex<HashMap<u32, (OwnedRoomId, Option<NotifThread>)>>>;
 
-// `default` is a click on the body. Without it GNOME Shell starts the launcher, which can open
-// another profile.
+type Bubble = (OwnedRoomId, Option<OwnedEventId>);
+
+// Without `default`, a body click makes GNOME Shell start the launcher, maybe on another profile.
 fn notice_actions(button: &str) -> [&str; 4] {
     ["default", button, "download", button]
 }
 
-/// Posts a roomless notification (new version, verification request) on its own connection;
-/// [`Portal`] needs a session. Its button sends once over `clicked`, which drops on a press, the
-/// notice ending, a dropped receiver or [`NOTICE_WAIT`].
+/// Uses its own connection, as [`Portal`] needs a session.
 pub(crate) async fn show_update(
     summary: String,
     body: String,
     button: String,
     clicked: UnboundedSender<()>,
 ) -> zbus::Result<()> {
-    let connection = notice_bus().await?;
+    let connection = NOTICE_BUS.get_or_try_init(open_bus).await?;
     let proxy = NotificationsProxy::new(connection).await?;
     let mut presses = proxy.receive_action_invoked().await?;
     let mut closes = proxy.receive_notification_closed().await?;
@@ -148,19 +140,18 @@ const MAX_LINES: usize = 5;
 
 pub(crate) struct Portal {
     proxy: NotificationsProxy<'static>,
-    last_id: HashMap<OwnedRoomId, u32>,
-    lines: HashMap<OwnedRoomId, VecDeque<String>>,
+    last_id: HashMap<Bubble, u32>,
+    lines: HashMap<Bubble, VecDeque<String>>,
     by_id: RoomsById,
     inline_reply: bool,
 }
 
 impl Portal {
     pub(crate) async fn connect(events: UnboundedSender<NotifEvent>) -> zbus::Result<Self> {
-        let connection = notice_bus().await?;
+        let connection = NOTICE_BUS.get_or_try_init(open_bus).await?;
         let proxy = NotificationsProxy::new(connection).await?;
         let by_id: RoomsById = Arc::new(Mutex::new(HashMap::new()));
-        // On WSL a server that doesn't answer counts as absent, and the caller shows a Windows
-        // toast instead.
+        // WSL: an `Err` here makes the caller show a Windows toast.
         let capabilities = match proxy.get_capabilities().await {
             Err(error) if crate::support::wsl::is_wsl() => return Err(error),
             other => other,
@@ -179,15 +170,15 @@ impl Portal {
         })
     }
 
-    /// Updates the room's bubble with its recent lines. The app plays the sound: GNOME Shell
-    /// ignores `sound-name`.
+    /// The app plays the sound, as GNOME Shell ignores `sound-name`.
     pub(crate) async fn show(&mut self, notification: &Notification) {
         let room_id = &notification.room_id;
+        let bubble = bubble_of(notification);
         let removal = notification.kind == NoticeKind::Removal;
         let replaces = if removal {
             0
         } else {
-            standing_id(&mut self.last_id, &mut self.lines, &self.by_id, room_id)
+            standing_id(&mut self.last_id, &mut self.lines, &self.by_id, &bubble)
         };
         let (summary, body) = bubble_text(&mut self.lines, notification);
 
@@ -199,9 +190,8 @@ impl Portal {
         if notification.kind == (NoticeKind::Message { mention: true }) {
             hints.insert("urgency", Value::from(2u8));
         }
-        // The main image is the message image, else the sender's avatar, and the app badge is the
-        // room's. The compare and the synced write go to the blocking pool: the runtime has few
-        // workers and sync runs on them.
+        // The compare and the synced write go to the blocking pool, as the runtime has few workers
+        // and sync runs on them.
         let (sender_icon, room_icon, picture) = {
             let room_id = room_id.clone();
             let sender = notification.sender_avatar.clone();
@@ -220,9 +210,7 @@ impl Portal {
         if let Some(path) = picture.as_ref().or(sender_icon.as_ref()) {
             hints.insert("image-path", Value::from(path.clone()));
         }
-        let app_icon = room_icon
-            .or_else(|| sender_icon.clone())
-            .unwrap_or_default();
+        let app_icon = room_icon.or(sender_icon).unwrap_or_default();
 
         let pairs = buttons(
             matches!(notification.kind, NoticeKind::Invite | NoticeKind::Removal),
@@ -242,17 +230,25 @@ impl Portal {
         {
             Ok(id) => {
                 if !removal {
-                    self.last_id.insert(room_id.clone(), id);
+                    self.last_id.insert(bubble, id);
                 }
-                crate::support::locks::lock(&self.by_id).insert(id, room_id.clone());
+                crate::support::locks::lock(&self.by_id)
+                    .insert(id, (room_id.clone(), thread_of(notification)));
             }
             Err(error) => tracing::warn!(%error, "failed to post desktop notification"),
         }
     }
 
     pub(crate) async fn clear(&mut self, room_id: &OwnedRoomId) {
-        self.lines.remove(room_id);
-        if let Some(id) = self.last_id.remove(room_id) {
+        self.lines.retain(|(room, _), _| room != room_id);
+        let ids: Vec<u32> = self
+            .last_id
+            .iter()
+            .filter(|((room, _), _)| room == room_id)
+            .map(|(_, id)| *id)
+            .collect();
+        self.last_id.retain(|(room, _), _| room != room_id);
+        for id in ids {
             crate::logging::warn_err(
                 "failed to close notification",
                 self.proxy.close_notification(id).await,
@@ -261,8 +257,7 @@ impl Portal {
         }
     }
 
-    /// Closes every notification this session showed and drops the lines. A late press can't then
-    /// act on the next account.
+    /// A late press must not act on the next account.
     pub(crate) async fn clear_all(&mut self) {
         let ids = standing_ids(&self.last_id, &self.by_id);
         self.last_id.clear();
@@ -277,16 +272,14 @@ impl Portal {
     }
 }
 
-// A message joins its room's recent lines. A removal keeps its own sentence and adds no line to
-// the messages bubble.
 fn bubble_text(
-    lines: &mut HashMap<OwnedRoomId, VecDeque<String>>,
+    lines: &mut HashMap<Bubble, VecDeque<String>>,
     notification: &Notification,
 ) -> (String, String) {
     if notification.kind == NoticeKind::Removal {
         return (notification.title.clone(), notification.body.clone());
     }
-    let lines = lines.entry(notification.room_id.clone()).or_default();
+    let lines = lines.entry(bubble_of(notification)).or_default();
     lines.push_back(notification.body.clone());
     while lines.len() > MAX_LINES {
         lines.pop_front();
@@ -301,7 +294,21 @@ fn bubble_text(
     (summary, body)
 }
 
-fn standing_ids(last_id: &HashMap<OwnedRoomId, u32>, routes: &RoomsById) -> Vec<u32> {
+fn bubble_of(notification: &Notification) -> Bubble {
+    (
+        notification.room_id.clone(),
+        notification.thread_root.clone(),
+    )
+}
+
+fn thread_of(notification: &Notification) -> Option<NotifThread> {
+    Some(NotifThread {
+        root: notification.thread_root.clone()?,
+        latest: notification.event_id.clone()?,
+    })
+}
+
+fn standing_ids(last_id: &HashMap<Bubble, u32>, routes: &RoomsById) -> Vec<u32> {
     let mut ids: Vec<u32> = last_id.values().copied().collect();
     ids.extend(crate::support::locks::lock(routes).keys().copied());
     ids.sort_unstable();
@@ -309,22 +316,22 @@ fn standing_ids(last_id: &HashMap<OwnedRoomId, u32>, routes: &RoomsById) -> Vec<
     ids
 }
 
-// 0 means a new notification. A dismissed one has no route left, so its ID and lines are dropped
-// and old lines don't come back, including on the lock screen.
+// 0 means a new notification. A dismissed one has no route left, so drop its ID and lines, or old
+// lines come back, including on the lock screen.
 fn standing_id(
-    last_id: &mut HashMap<OwnedRoomId, u32>,
-    lines: &mut HashMap<OwnedRoomId, VecDeque<String>>,
+    last_id: &mut HashMap<Bubble, u32>,
+    lines: &mut HashMap<Bubble, VecDeque<String>>,
     routes: &RoomsById,
-    room_id: &OwnedRoomId,
+    bubble: &Bubble,
 ) -> u32 {
-    let Some(id) = last_id.get(room_id).copied() else {
+    let Some(id) = last_id.get(bubble).copied() else {
         return 0;
     };
     if crate::support::locks::lock(routes).contains_key(&id) {
         return id;
     }
-    last_id.remove(room_id);
-    lines.remove(room_id);
+    last_id.remove(bubble);
+    lines.remove(bubble);
     0
 }
 
@@ -334,7 +341,7 @@ fn forget_stale(routes: &RoomsById, tokens: &mut HashMap<u32, String>) {
     tokens.clear();
 }
 
-// An `ActivationToken` arrives before the press it belongs to, and the press takes it.
+// An `ActivationToken` arrives before the press it belongs to.
 async fn listen(
     proxy: NotificationsProxy<'static>,
     routes: RoomsById,
@@ -350,8 +357,8 @@ async fn listen(
     let mut tokens: HashMap<u32, String> = HashMap::new();
     let mut owners = proxy.inner().receive_owner_changed().await.ok();
     loop {
-        // An old notice from an ended session sends nothing on a press. A closed receiver must
-        // therefore end the loop here, not only on a send.
+        // An old notice from an ended session sends nothing on a press, so a closed receiver must
+        // end the loop here, not only on a send.
         let wake = next_wake(&mut stream, owners.as_mut());
         let Some(wake) = crate::support::runtime::unless_closed(&events, wake).await else {
             break;
@@ -385,7 +392,6 @@ async fn listen(
 enum Wake {
     Signal(Option<zbus::Message>),
     OwnerChanged,
-    // The owners watch ended, but the signals go on.
     OwnersEnded,
 }
 
@@ -403,7 +409,6 @@ where
     }
 }
 
-// The token is taken even when the press routes nowhere.
 fn signal_to_event(
     member: &str,
     body: &zbus::message::Body,
@@ -435,15 +440,16 @@ fn signal_to_event(
         _ => return None,
     };
     let token = tokens.remove(&id);
-    let room = crate::support::locks::lock(routes).get(&id).cloned();
+    let (room_id, thread) = crate::support::locks::lock(routes).get(&id).cloned()?;
     Some(NotifEvent {
-        room_id: room?,
+        room_id,
+        thread,
         action: action?,
         token,
     })
 }
 
-// A readable part plus a hash of the whole room ID, so `!a:b.c` and `!a_b:c` don't share a file.
+// The hash of the whole room ID keeps `!a:b.c` and `!a_b:c` from sharing a file.
 fn cache_stem(room_id: &str) -> String {
     use std::hash::{Hash, Hasher};
 
@@ -457,9 +463,8 @@ fn cache_stem(room_id: &str) -> String {
     format!("{readable}_{:016x}", hasher.finish())
 }
 
-// Writes avatar `bytes` to a cache file per room, `kind` and picture, and returns its `file://`
-// URI, or `None` with no bytes or a failed write. The shell caches icons by path, so a new picture
-// gets a new path. The 0700 dir hides room-derived names from other users.
+// The shell caches icons by path, so a new picture needs a new path. The 0700 dir hides
+// room-derived names from other users.
 fn avatar_uri(room_id: &OwnedRoomId, kind: &str, bytes: Option<&Vec<u8>>) -> Option<String> {
     use std::hash::{Hash, Hasher};
 
@@ -478,7 +483,7 @@ fn avatar_uri(room_id: &OwnedRoomId, kind: &str, bytes: Option<&Vec<u8>>) -> Opt
     file_uri(&path)
 }
 
-// A `file://` URI with the path percent-encoded to keep a space or `#` in the cache path intact.
+// Percent-encodes the path to keep a space or `#` intact.
 fn file_uri(path: &std::path::Path) -> Option<String> {
     match url::Url::from_file_path(path) {
         Ok(uri) => Some(uri.into()),
@@ -486,7 +491,6 @@ fn file_uri(path: &std::path::Path) -> Option<String> {
     }
 }
 
-// Removes files of `prefix` other than `keep`, which the room's bubble now shows.
 fn drop_older(dir: &std::path::Path, prefix: &str, keep: &str) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -495,7 +499,7 @@ fn drop_older(dir: &std::path::Path, prefix: &str, keep: &str) {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
         if name.starts_with(prefix) && name != keep {
-            // Before the deletion, while the real path still resolves.
+            // Unmark before the deletion, while the real path still resolves.
             crate::support::paths::unmark_handed(&entry.path());
             let _ = std::fs::remove_file(entry.path());
         }
@@ -558,15 +562,28 @@ mod tests {
     #[test]
     fn dismissed_notification_clears_lines() {
         let room = matrix_sdk::ruma::room_id!("!room:example.org").to_owned();
-        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([(7, room.clone())])));
-        let mut last_id = HashMap::from([(room.clone(), 7_u32)]);
-        let mut lines = HashMap::from([(room.clone(), VecDeque::from(["old line".to_owned()]))]);
+        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([(7, (room.clone(), None))])));
+        let mut last_id = HashMap::from([((room.clone(), None), 7_u32)]);
+        let mut lines = HashMap::from([(
+            (room.clone(), None),
+            VecDeque::from(["old line".to_owned()]),
+        )]);
 
-        assert_eq!(standing_id(&mut last_id, &mut lines, &routes, &room), 7);
-        assert_eq!(lines[&room].len(), 1, "standing keeps lines");
+        assert_eq!(
+            standing_id(&mut last_id, &mut lines, &routes, &(room.clone(), None)),
+            7
+        );
+        assert_eq!(
+            lines[&(room.clone(), None)].len(),
+            1,
+            "standing keeps lines"
+        );
 
         routes.lock().expect("the routes").remove(&7);
-        assert_eq!(standing_id(&mut last_id, &mut lines, &routes, &room), 0);
+        assert_eq!(
+            standing_id(&mut last_id, &mut lines, &routes, &(room.clone(), None)),
+            0
+        );
         assert!(last_id.is_empty(), "the dead id goes");
         assert!(lines.is_empty(), "old lines gone");
     }
@@ -574,14 +591,17 @@ mod tests {
     #[test]
     fn new_owner_drops_stale_routes() {
         let room = matrix_sdk::ruma::room_id!("!room:example.org").to_owned();
-        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([(7, room.clone())])));
+        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([(7, (room.clone(), None))])));
         let mut tokens = HashMap::from([(7_u32, "token".to_owned())]);
-        let mut last_id = HashMap::from([(room.clone(), 7_u32)]);
-        let mut lines = HashMap::from([(room.clone(), VecDeque::from(["old".to_owned()]))]);
+        let mut last_id = HashMap::from([((room.clone(), None), 7_u32)]);
+        let mut lines = HashMap::from([((room.clone(), None), VecDeque::from(["old".to_owned()]))]);
         forget_stale(&routes, &mut tokens);
         assert!(routes.lock().expect("the routes").is_empty());
         assert!(tokens.is_empty());
-        assert_eq!(standing_id(&mut last_id, &mut lines, &routes, &room), 0);
+        assert_eq!(
+            standing_id(&mut last_id, &mut lines, &routes, &(room.clone(), None)),
+            0
+        );
         assert!(lines.is_empty());
     }
 
@@ -602,6 +622,7 @@ mod tests {
             message_image: None,
             room_avatar: None,
             event_id: None,
+            thread_root: None,
             sender: String::new(),
             sender_id: String::new(),
             timestamp_ms: 0,
@@ -615,7 +636,11 @@ mod tests {
             removal,
             ("Book club".to_owned(), "Bob removed you".to_owned())
         );
-        assert_eq!(lines[&room], ["hello"], "removal adds no line");
+        assert_eq!(
+            lines[&(room.clone(), None)],
+            ["hello"],
+            "removal adds no line"
+        );
         let next = bubble_text(&mut lines, &note("again", false));
         assert_eq!(
             next,
@@ -624,11 +649,56 @@ mod tests {
     }
 
     #[test]
+    fn thread_reply_has_own_bubble() {
+        use matrix_sdk::ruma::{event_id, room_id};
+        let room = room_id!("!room:example.org").to_owned();
+        let thread_root = event_id!("$root:example.org").to_owned();
+        let note = |body: &str, thread_root: Option<OwnedEventId>| Notification {
+            room_id: room.clone(),
+            title: "Book club".to_owned(),
+            room_name: "Book club".to_owned(),
+            body: body.to_owned(),
+            kind: NoticeKind::Message { mention: false },
+            sender_avatar: None,
+            message_image: None,
+            room_avatar: None,
+            event_id: Some(event_id!("$reply:example.org").to_owned()),
+            thread_root,
+            sender: String::new(),
+            sender_id: String::new(),
+            timestamp_ms: 0,
+            content: String::new(),
+            emote: false,
+        };
+        let mut lines = HashMap::new();
+        bubble_text(&mut lines, &note("in the room", None));
+        let reply = note("in the thread", Some(thread_root.clone()));
+        assert_eq!(bubble_text(&mut lines, &reply).1, "in the thread");
+        assert_eq!(lines[&(room.clone(), None)], ["in the room"]);
+        assert_eq!(thread_of(&note("x", None)), None);
+        let thread = thread_of(&reply).expect("a thread");
+        assert_eq!(thread.root, thread_root);
+        assert_eq!(thread.latest.as_str(), "$reply:example.org");
+
+        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([(
+            7,
+            (room.clone(), Some(thread.clone())),
+        )])));
+        let body = signal_body(&(7_u32, "default".to_owned()));
+        let event = signal_to_event("ActionInvoked", &body, &mut HashMap::new(), &routes)
+            .expect("an event");
+        assert_eq!(event.thread, Some(thread));
+    }
+
+    #[test]
     fn sign_out_closes_each_once() {
         let one = matrix_sdk::ruma::room_id!("!one:example.org").to_owned();
         let two = matrix_sdk::ruma::room_id!("!two:example.org").to_owned();
-        let last_id = HashMap::from([(one.clone(), 9_u32), (two.clone(), 4_u32)]);
-        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([(9, one), (12, two)])));
+        let last_id = HashMap::from([((one.clone(), None), 9_u32), ((two.clone(), None), 4_u32)]);
+        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([
+            (9, (one, None)),
+            (12, (two, None)),
+        ])));
         assert_eq!(standing_ids(&last_id, &routes), vec![4, 9, 12]);
         let none: RoomsById = Arc::new(Mutex::new(HashMap::new()));
         assert!(standing_ids(&HashMap::new(), &none).is_empty());
@@ -638,12 +708,18 @@ mod tests {
     fn no_notification_replaces_nothing() {
         let room = matrix_sdk::ruma::room_id!("!quiet:example.org").to_owned();
         let routes: RoomsById = Arc::new(Mutex::new(HashMap::new()));
-        let mut lines = HashMap::from([(room.clone(), VecDeque::from(["a line".to_owned()]))]);
+        let mut lines =
+            HashMap::from([((room.clone(), None), VecDeque::from(["a line".to_owned()]))]);
         assert_eq!(
-            standing_id(&mut HashMap::new(), &mut lines, &routes, &room),
+            standing_id(
+                &mut HashMap::new(),
+                &mut lines,
+                &routes,
+                &(room.clone(), None)
+            ),
             0
         );
-        assert_eq!(lines[&room].len(), 1);
+        assert_eq!(lines[&(room.clone(), None)].len(), 1);
     }
 
     #[test]
@@ -746,7 +822,7 @@ mod tests {
     #[test]
     fn typed_reply_routes_with_token() {
         let room = matrix_sdk::ruma::room_id!("!room:example.org").to_owned();
-        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([(7, room.clone())])));
+        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([(7, (room.clone(), None))])));
         let mut tokens = HashMap::from([(7, "token".to_owned())]);
         let body = signal_body(&(7_u32, "hi".to_owned()));
         let event =
@@ -772,7 +848,7 @@ mod tests {
     #[test]
     fn closed_notice_drops_route_token() {
         let room = matrix_sdk::ruma::room_id!("!room:example.org").to_owned();
-        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([(7, room)])));
+        let routes: RoomsById = Arc::new(Mutex::new(HashMap::from([(7, (room, None))])));
         let mut tokens = HashMap::from([(7, "token".to_owned())]);
         let body = signal_body(&(7_u32, 2_u32));
         assert!(signal_to_event("NotificationClosed", &body, &mut tokens, &routes).is_none());

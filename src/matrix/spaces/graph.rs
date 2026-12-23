@@ -1,5 +1,3 @@
-//! Reads of the `m.space.child` graph: children, descendants, ancestors and bulk-action targets.
-
 use std::collections::{HashMap, HashSet};
 
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
@@ -7,12 +5,11 @@ use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::SyncStateEvent;
 use matrix_sdk::{Room, RoomState};
 
-/// An entry with no `via` is a removed child. Empty on error.
+/// An `m.space.child` entry with no `via` is a removed child. Empty on error.
 pub(crate) async fn child_ids(space: &Room) -> HashSet<String> {
     child_links(space).await.into_keys().collect()
 }
 
-/// Children with their `order` key if valid (ruma drops one the spec forbids). Empty on error.
 pub(super) async fn child_links(space: &Room) -> HashMap<String, Option<String>> {
     read_child_links(space).await.unwrap_or_default()
 }
@@ -46,8 +43,7 @@ pub(super) async fn read_child_links(
         .collect())
 }
 
-/// A cycle of spaces ends at the first space seen twice. Direct messages stay in, and callers that
-/// change rooms filter them out.
+/// Direct messages stay in, and callers that change rooms must filter them out.
 pub(crate) async fn descendant_ids(space: &Room) -> HashSet<String> {
     let client = space.client();
     let mut seen = HashSet::from([space.room_id().to_string()]);
@@ -69,8 +65,7 @@ pub(crate) async fn descendant_ids(space: &Room) -> HashSet<String> {
     out
 }
 
-/// Targets of Mute Space and Mark Space Read: [`descendant_ids`] without direct messages, which
-/// any space admin can list in a space.
+/// Without direct messages, which any space admin can list in a space.
 pub(crate) async fn bulk_room_ids(space: &Room) -> HashSet<String> {
     let client = space.client();
     let mut out = HashSet::new();
@@ -91,8 +86,6 @@ async fn counts_as_direct(room: &Room) -> bool {
     room.is_direct().await.unwrap_or(true)
 }
 
-/// Joined children with the names of the other joined spaces that hold them, for Leave Space.
-/// Sub-spaces and direct messages are left out.
 pub(crate) async fn joined_children_elsewhere(space: &Room) -> Vec<(Room, Vec<String>)> {
     let client = space.client();
     let mut others = Vec::new();
@@ -124,7 +117,6 @@ pub(crate) async fn joined_children_elsewhere(space: &Room) -> Vec<(Room, Vec<St
     out
 }
 
-/// Joined spaces above `space`, where adding one of them to `space` makes a cycle.
 pub(crate) async fn ancestor_ids(space: &Room) -> HashSet<String> {
     let own = space.room_id().to_string();
     let mut out = HashSet::new();

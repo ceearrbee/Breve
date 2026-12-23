@@ -1,6 +1,3 @@
-//! Surfaces the string editor (`just strings-edit`) opens, built only with feature `string-pick`.
-//! `BREVE_SURFACE_SOCKET` names the socket. A connection sends one JSON line (`list` or `open`).
-
 pub(crate) mod catalog;
 mod open;
 mod texts;
@@ -13,8 +10,8 @@ use gtk::{gio, glib};
 const SOCKET_ENV: &str = "BREVE_SURFACE_SOCKET";
 const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-// Whether the listener may take `path`: nothing is there, or a socket left by an
-// earlier run. Never a user's file or directory.
+// The listener may replace only nothing or a socket left by an earlier run, never a user's file or
+// directory.
 fn may_replace(path: &std::path::Path) -> bool {
     use std::os::unix::fs::FileTypeExt;
     match std::fs::symlink_metadata(path) {
@@ -23,7 +20,6 @@ fn may_replace(path: &std::path::Path) -> bool {
     }
 }
 
-/// Listens where the editor asks, for the life of the process. No text goes to the log.
 pub(crate) fn install() {
     let Some(path) = std::env::var_os(SOCKET_ENV).map(PathBuf::from) else {
         return;

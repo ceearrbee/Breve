@@ -1,6 +1,6 @@
-//! Room attachments ([`RoomFile`]) and web links ([`links`]) for the files browser and the export.
 //! A scan pages `/messages` back past the local cache without growing an open timeline.
 
+use gettextrs::gettext;
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::ruma::api::client::filter::{LazyLoadOptions, RoomEventFilter};
 use matrix_sdk::ruma::events::room::message::{MessageType, Relation};
@@ -23,13 +23,10 @@ pub(crate) use links::{
     link_matches_query, sort_links, FoundLinks, LinkIndex, LinkShare, RoomLink, LINK_SORTS,
 };
 
-/// Cap on messages per scan. Load Older continues past it.
 pub(crate) const MAX_FILE_SCAN_MESSAGES: usize = 5_000;
 const SCAN_REQUEST_LIMIT: u32 = 100;
-// Request cap per scan. Filtered pages can be short, so the message cap alone doesn't bound it.
 const MAX_SCAN_PAGES: usize = 100;
 
-/// A GIF has its own kind so the Images tab holds no animations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileKind {
     Image,
@@ -52,15 +49,14 @@ impl FileKind {
 
     pub(crate) fn label(self) -> String {
         match self {
-            Self::Image => gettextrs::gettext("Images"),
-            Self::Gif => gettextrs::gettext("GIFs"),
-            Self::Video => gettextrs::gettext("Video"),
-            Self::Audio => gettextrs::gettext("Audio"),
-            Self::Document => gettextrs::gettext("Files"),
+            Self::Image => gettext("Images"),
+            Self::Gif => gettext("GIFs"),
+            Self::Video => gettext("Video"),
+            Self::Audio => gettext("Audio"),
+            Self::Document => gettext("Files"),
         }
     }
 
-    /// Export id. GIF maps to image: the export has no GIF tab.
     pub(crate) fn export_id(self) -> &'static str {
         match self {
             Self::Gif => Self::Image.id(),
@@ -83,7 +79,6 @@ impl FileKind {
 
     // Classifies by MIME type for `m.file`. Senders often post images and clips as generic files.
     fn from_mime(mime: Option<&str>) -> Self {
-        // MIME types are case-insensitive.
         let kind = mime.map(|mime| {
             mime.trim()
                 .split('/')
@@ -99,8 +94,6 @@ impl FileKind {
         }
     }
 
-    // GIF by MIME type, else by file extension when the message has no type. Animated WebP stays
-    // an image.
     fn picture(mime: Option<&str>, file_name: &str) -> Self {
         let mime = mime.map(str::trim).filter(|mime| !mime.is_empty());
         let gif = match mime {
@@ -127,13 +120,11 @@ pub(crate) struct RoomFile {
     pub(crate) file_name: String,
     pub(crate) mime: Option<String>,
     pub(crate) size: Option<u64>,
-    /// Message body when it differs from the file name.
     pub(crate) caption: Option<String>,
     pub(crate) source: MediaSource,
     pub(crate) thumbnail_source: Option<MediaSource>,
     pub(crate) dimensions: Option<(u32, u32)>,
     pub(crate) duration: Option<std::time::Duration>,
-    /// `m.audio` with the MSC3245 voice mark.
     pub(crate) voice: bool,
     pub(crate) sticker: bool,
 }
@@ -141,13 +132,9 @@ pub(crate) struct RoomFile {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct RoomFiles {
     pub(crate) files: Vec<RoomFile>,
-    /// Link findings, newest first, for a [`LinkIndex`].
     pub(crate) links: Vec<FoundLinks>,
-    /// Token of the older history, or `None` at the start of the room.
     pub(crate) next: Option<String>,
-    /// Events of the scan that this device can't decrypt.
     pub(crate) unreadable: usize,
-    /// Caption edits whose file is older than the scan.
     pub(crate) edits: CaptionEdits,
 }
 
@@ -178,16 +165,15 @@ impl FileSort {
 
     pub(crate) fn label(self) -> String {
         match self {
-            Self::Newest => gettextrs::gettext("Newest first"),
-            Self::Oldest => gettextrs::gettext("Oldest first"),
-            Self::Name => gettextrs::gettext("Name"),
-            Self::Largest => gettextrs::gettext("Largest first"),
-            Self::Sender => gettextrs::gettext("Sender"),
+            Self::Newest => gettext("Newest first"),
+            Self::Oldest => gettext("Oldest first"),
+            Self::Name => gettext("Name"),
+            Self::Largest => gettext("Largest first"),
+            Self::Sender => gettext("Sender"),
         }
     }
 }
 
-/// Every ordering falls back to newest first so equal keys sort stably.
 pub(crate) fn sort_files(files: &mut [RoomFile], sort: FileSort) {
     match sort {
         FileSort::Newest => files.sort_by_key(|file| std::cmp::Reverse(file.timestamp_ms)),
@@ -213,7 +199,6 @@ pub(crate) fn sort_files(files: &mut [RoomFile], sort: FileSort) {
     }
 }
 
-/// Case-insensitive match on name, sender, caption or MIME type. An empty query matches all.
 pub(crate) fn matches_query(file: &RoomFile, query: &str) -> bool {
     let query = crate::support::casefold::key(query);
     let haystacks = [
@@ -229,7 +214,6 @@ pub(crate) fn format_size(bytes: u64) -> String {
     glib::format_size_full(bytes, glib::FormatSizeFlags::IEC_UNITS).into()
 }
 
-/// Scans up to `budget` messages older than `from`, newest first. `None` starts at the newest.
 pub(crate) async fn collect_files(
     room: Room,
     from: Option<String>,
@@ -243,7 +227,6 @@ pub(crate) async fn collect_files(
     for pages in 1..=MAX_SCAN_PAGES {
         let page = match page_back(&room, next.clone(), SCAN_REQUEST_LIMIT, scan_filter()).await {
             Ok(page) => page,
-            // Keep the pages already read. Load Older retries from the failed page.
             Err(error) if pages > 1 => {
                 tracing::warn!(%error, "failed to load page of files");
                 break;
@@ -289,15 +272,12 @@ pub(crate) async fn collect_files(
     })
 }
 
-// Puts the sender's resolved name in `sender`. An ID that doesn't parse leaves it as it is.
 async fn name_sender(names: &mut SenderNames, room: &Room, sender_id: &str, sender: &mut String) {
     if let Ok(id) = matrix_sdk::ruma::UserId::parse(sender_id) {
         *sender = names.name(room, &id).await;
     }
 }
 
-// Selects messages, stickers and encrypted events (which may be either), with the senders'
-// member events.
 fn scan_filter() -> RoomEventFilter {
     let mut filter = RoomEventFilter::default();
     filter.types = Some(vec![
@@ -305,8 +285,7 @@ fn scan_filter() -> RoomEventFilter {
         "m.sticker".to_owned(),
         "m.room.encrypted".to_owned(),
     ]);
-    // Each scan needs its senders afresh. Without redundant members the homeserver omits ones sent
-    // earlier.
+    // Without redundant members the homeserver omits senders sent in an earlier scan.
     filter.lazy_load_options = LazyLoadOptions::Enabled {
         include_redundant_members: true,
     };
@@ -320,7 +299,6 @@ fn message_of(event: &TimelineEvent) -> Option<AnySyncMessageLikeEvent> {
     }
 }
 
-// Edits aren't files.
 fn room_file_of(message: &AnySyncMessageLikeEvent) -> Option<RoomFile> {
     let event_id = Some(message.event_id().to_string());
     let sender_id = message.sender().as_str();
@@ -339,7 +317,6 @@ fn room_file_of(message: &AnySyncMessageLikeEvent) -> Option<RoomFile> {
     }
 }
 
-/// `None` for text-like messages. Shared with the timeline.
 pub(crate) fn message_file(
     event_id: Option<String>,
     sender_id: &str,
@@ -368,7 +345,6 @@ pub(crate) fn sticker_file(
     file
 }
 
-// A zero length counts as unknown.
 fn declared_length(msgtype: &MessageType) -> Option<std::time::Duration> {
     let length = match msgtype {
         MessageType::Audio(content) => content
@@ -382,8 +358,6 @@ fn declared_length(msgtype: &MessageType) -> Option<std::time::Duration> {
     length.filter(|length| !length.is_zero())
 }
 
-/// The `mxc://` URI behind a media source, plain or encrypted. An export records it in
-/// place of the bytes.
 pub(crate) fn source_mxc(source: &MediaSource) -> &matrix_sdk::ruma::MxcUri {
     match source {
         MediaSource::Plain(uri) => uri,
@@ -501,7 +475,6 @@ pub(super) fn attachment_fields(msgtype: &MessageType) -> Option<Fields> {
     }
 }
 
-/// `None` when the caption repeats the file name.
 pub(crate) fn caption(caption: Option<&str>, file_name: &str) -> Option<String> {
     caption
         .map(str::trim)
@@ -512,18 +485,17 @@ pub(crate) fn caption(caption: Option<&str>, file_name: &str) -> Option<String> 
 fn fallback_name(name: String, kind: FileKind) -> String {
     if name.trim().is_empty() {
         match kind {
-            FileKind::Image => gettextrs::gettext("Image"),
-            FileKind::Gif => gettextrs::gettext("GIF"),
-            FileKind::Video => gettextrs::gettext("Video"),
-            FileKind::Audio => gettextrs::gettext("Audio"),
-            FileKind::Document => gettextrs::gettext("File"),
+            FileKind::Image => gettext("Image"),
+            FileKind::Gif => gettext("GIF"),
+            FileKind::Video => gettext("Video"),
+            FileKind::Audio => gettext("Audio"),
+            FileKind::Document => gettext("File"),
         }
     } else {
         name
     }
 }
 
-// `None` unless both dimensions are present.
 fn dimensions(
     width: Option<matrix_sdk::ruma::UInt>,
     height: Option<matrix_sdk::ruma::UInt>,
@@ -550,7 +522,6 @@ mod sdk_tests {
     use super::collect_files;
     use crate::test_support::on_app_runtime;
 
-    // An image, an edit of it, a text and a sticker.
     fn page(room_id: &RoomId) -> RoomMessagesResponseTemplate {
         let f = EventFactory::new().room(room_id).sender(*ALICE);
         let chunk = vec![
@@ -584,8 +555,7 @@ mod sdk_tests {
     fn scan_lists_files_with_sender() {
         on_app_runtime(async {
             let room_id = room_id!("!files:localhost");
-            let server = MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(&server, room_id).await;
+            let (server, room) = crate::test_support::mock_server_room(room_id).await;
             server.mock_room_messages().ok(page(room_id)).mount().await;
 
             let files = collect_files(room, None, super::MAX_FILE_SCAN_MESSAGES)
@@ -603,8 +573,7 @@ mod sdk_tests {
     fn scan_lists_message_links() {
         on_app_runtime(async {
             let room_id = room_id!("!files:localhost");
-            let server = MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(&server, room_id).await;
+            let (server, room) = crate::test_support::mock_server_room(room_id).await;
             let f = EventFactory::new().room(room_id).sender(*ALICE);
             let template = RoomMessagesResponseTemplate {
                 state: page(room_id).state,
@@ -635,8 +604,7 @@ mod sdk_tests {
     fn failed_page_returns_loaded_files() {
         on_app_runtime(async {
             let room_id = room_id!("!files:localhost");
-            let server = MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(&server, room_id).await;
+            let (server, room) = crate::test_support::mock_server_room(room_id).await;
             server
                 .mock_room_messages()
                 .match_from("older")
@@ -661,8 +629,7 @@ mod sdk_tests {
     fn full_scan_returns_next_token() {
         on_app_runtime(async {
             let room_id = room_id!("!files:localhost");
-            let server = MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(&server, room_id).await;
+            let (server, room) = crate::test_support::mock_server_room(room_id).await;
             let f = EventFactory::new().room(room_id).sender(*ALICE);
             let texts: Vec<_> = (0..super::MAX_FILE_SCAN_MESSAGES)
                 .map(|n| f.text_msg(format!("message {n}")).into_raw_timeline())
@@ -732,8 +699,7 @@ mod sdk_tests {
     fn unreadable_count_skips_reactions_edits() {
         on_app_runtime(async {
             let room_id = room_id!("!files:localhost");
-            let server = MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(&server, room_id).await;
+            let (server, room) = crate::test_support::mock_server_room(room_id).await;
             let chunk = vec![
                 sealed("$reaction:localhost", Some("m.annotation")),
                 sealed("$edit:localhost", Some("m.replace")),
@@ -759,8 +725,7 @@ mod sdk_tests {
     fn echoed_token_completes_scan() {
         on_app_runtime(async {
             let room_id = room_id!("!files:localhost");
-            let server = MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(&server, room_id).await;
+            let (server, room) = crate::test_support::mock_server_room(room_id).await;
             server
                 .mock_room_messages()
                 .match_from("start")
@@ -790,8 +755,7 @@ mod sdk_tests {
     fn scan_stops_on_empty_page() {
         on_app_runtime(async {
             let room_id = room_id!("!files:localhost");
-            let server = MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(&server, room_id).await;
+            let (server, room) = crate::test_support::mock_server_room(room_id).await;
             for (from, end) in [("one", "two"), ("two", "one")] {
                 server
                     .mock_room_messages()
@@ -822,8 +786,7 @@ mod sdk_tests {
     fn scan_reads_past_empty_page() {
         on_app_runtime(async {
             let room_id = room_id!("!files:localhost");
-            let server = MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(&server, room_id).await;
+            let (server, room) = crate::test_support::mock_server_room(room_id).await;
             server
                 .mock_room_messages()
                 .match_from("after-empty")

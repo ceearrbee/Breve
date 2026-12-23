@@ -27,22 +27,17 @@ glib::wrapper! {
 #[expect(clippy::struct_excessive_bools)]
 pub(crate) struct PollData {
     pub event_id: String,
-    /// Gates the "End poll" action, which only the creator (or a moderator) sees.
     pub sender_id: String,
     pub question: String,
     pub ended: bool,
-    /// 0 while the poll is open or the end time is unknown.
     pub end_ms: u64,
     pub start_ms: u64,
-    /// Counts show only after the poll ends.
     pub undisclosed: bool,
-    /// At least 1.
     pub max_selections: u64,
     pub answers: Vec<PollAnswer>,
-    /// Set for a stable `m.poll.start`, and votes and ends then go out as stable events too.
     pub stable: bool,
-    /// Set when the start was encrypted. An unencrypted vote or end is then refused.
-    /// Only the homeserver could have added it.
+    /// Set when the start was encrypted. An unencrypted vote or end is then refused, as only the
+    /// homeserver could have added it.
     pub encrypted: bool,
 }
 

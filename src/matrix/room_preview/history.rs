@@ -1,5 +1,4 @@
-//! Reads one backward page of `/messages` from a room the user hasn't joined. Only safe text leaves
-//! this module. `m.bridge` events in the page also name bridge networks (MSC2346).
+//! Only safe text leaves this module.
 
 use matrix_sdk::ruma::api::client::message::get_message_events::v3::Request;
 use matrix_sdk::ruma::{OwnedRoomId, UInt};
@@ -47,7 +46,7 @@ pub(crate) async fn recent_messages(client: &Client, room_id: OwnedRoomId) -> Pr
     }
 }
 
-// Oldest first; `chunk` arrives newest first. Also collects bridges from `chunk` and `state`.
+// Returns lines oldest first; `chunk` arrives newest first.
 fn peek_of(chunk: &[Value], state: &[Value]) -> Peek {
     let mut lines: Vec<PeekLine> = chunk.iter().filter_map(line_of).collect();
     lines.reverse();
@@ -120,7 +119,7 @@ mod tests {
 #[cfg(test)]
 mod sdk_tests {
     use matrix_sdk::ruma::owned_room_id;
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use serde_json::json;
     use wiremock::matchers::{method, path_regex};
@@ -130,8 +129,7 @@ mod sdk_tests {
     use super::recent_messages;
 
     async fn answer(template: ResponseTemplate) -> Preview<super::Peek> {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/messages$"))
             .respond_with(template)

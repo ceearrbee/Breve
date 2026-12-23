@@ -1,6 +1,5 @@
-//! Widgets of Search and History: a 940 px dialog, filters on the left and results on the right.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::filters::Panel;
 use crate::matrix::connection::Connection;
@@ -15,7 +14,7 @@ pub(super) const NOTHING: &str = "nothing";
 pub(super) const BLANK: &str = "blank";
 
 pub(super) struct Ui {
-    /// The reference is weak: the dialog holds the session, which holds the widgets.
+    /// Weak, as the dialog holds the session, which holds the widgets.
     pub(super) dialog: glib::WeakRef<adw::Dialog>,
     pub(super) entry: gtk::SearchEntry,
     pub(super) scope: adw::ToggleGroup,
@@ -41,13 +40,13 @@ pub(super) struct Ui {
 
 impl Ui {
     pub(super) fn new(room_name: &str) -> (Self, adw::Dialog) {
-        let title = gettextrs::gettext("Search and History");
+        let title = gettext("Search and History");
         let dialog = adw::Dialog::builder()
             .title(&title)
             .content_width(crate::support::dialog::BROWSER_WIDTH)
             .content_height(HEIGHT)
             .build();
-        let export = gtk::Button::with_label(&gettextrs::gettext("Export Results…"));
+        let export = gtk::Button::with_label(&gettext("Export Results…"));
         let header = adw::HeaderBar::builder()
             .title_widget(&adw::WindowTitle::new(&title, room_name))
             .build();
@@ -55,37 +54,35 @@ impl Ui {
         let (bar, entry, scope, sort) = search_bar();
         let filters = Panel::new();
         let (status_bar, status, retention, older) = status_bar();
-        // Notes around the results: the encrypted-room note above them, where the list leaves
-        // messages out, and the rebuilt-store note below them, where this history ends.
         let encrypted = crate::support::notice::Notice::default();
         encrypted.add_css_class("notice-line");
-        encrypted.set_title(&gettextrs::gettext(
+        encrypted.set_title(&gettext(
             "The homeserver can't read the text of an encrypted room.",
         ));
-        encrypted.set_link_label(Some(&gettextrs::gettext("Search This Device")));
+        encrypted.set_link_label(Some(&gettext("Search This Device")));
         let rebuilt = crate::support::notice::Notice::default();
         rebuilt.add_css_class("notice-line");
-        rebuilt.set_title(&gettextrs::gettext(
+        rebuilt.set_title(&gettext(
             "An update rebuilt the history store, so this history starts there.",
         ));
-        rebuilt.set_link_label(Some(&gettextrs::gettext("Close")));
+        rebuilt.set_link_label(Some(&gettext("Close")));
         let (stack, list, more, progress, stop) = results_stack();
         let (empty, clear) = state_page(
             "edit-find-symbolic",
-            &gettextrs::gettext("No Results"),
-            &gettextrs::gettext("Clear Filters"),
+            &gettext("No Results"),
+            &gettext("Clear Filters"),
         );
         let (failed, retry) = state_page(
             "dialog-warning-symbolic",
-            &gettextrs::gettext("Search Failed"),
-            &gettextrs::gettext("Try Again"),
+            &gettext("Search Failed"),
+            &gettext("Try Again"),
         );
         let (nothing, nothing_older) = state_page(
             "document-open-recent-symbolic",
-            &gettextrs::gettext("No Messages on This Device"),
-            &gettextrs::gettext("Load Older Messages"),
+            &gettext("No Messages on This Device"),
+            &gettext("Load Older Messages"),
         );
-        nothing.set_description(Some(&gettextrs::gettext(
+        nothing.set_description(Some(&gettext(
             "This device keeps the messages it has received. Get older messages from the homeserver to add more.",
         )));
         stack.add_named(&empty, Some(EMPTY));
@@ -136,8 +133,6 @@ impl Ui {
         (ui, dialog)
     }
 
-    /// The buttons ask the homeserver and act only while no request runs and the connection is
-    /// up. Without a connection, or before sync reports, the tooltip says why.
     pub(super) fn show_older(&self, running: bool, connection: Option<Connection>) {
         let reachable = crate::matrix::connection::reachable(connection);
         for (button, tip) in [
@@ -157,23 +152,23 @@ impl Ui {
 
 fn search_bar() -> (gtk::Box, gtk::SearchEntry, adw::ToggleGroup, gtk::DropDown) {
     let entry = gtk::SearchEntry::builder()
-        .placeholder_text(gettextrs::gettext("Search this conversation"))
+        .placeholder_text(gettext("Search this conversation"))
         .hexpand(true)
         .build();
-    crate::support::widgets::name_control(&entry, &gettextrs::gettext("Search this conversation"));
+    crate::support::widgets::name_control(&entry, &gettext("Search this conversation"));
     let scope = adw::ToggleGroup::new();
     scope.add(
         adw::Toggle::builder()
             .name("all")
-            .label(gettextrs::gettext("All history"))
-            .tooltip(gettextrs::gettext("Search messages on the homeserver"))
+            .label(gettext("All history"))
+            .tooltip(gettext("Search messages on the homeserver"))
             .build(),
     );
     scope.add(
         adw::Toggle::builder()
             .name("device")
-            .label(gettextrs::gettext("This device"))
-            .tooltip(gettextrs::gettext(
+            .label(gettext("This device"))
+            .tooltip(gettext(
                 "Search messages cached on this device, even offline.",
             ))
             .build(),
@@ -181,15 +176,15 @@ fn search_bar() -> (gtk::Box, gtk::SearchEntry, adw::ToggleGroup, gtk::DropDown)
     scope.set_active_name(Some("all"));
     scope
         .upcast_ref::<gtk::Widget>()
-        .update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        .update_property(&[gtk::accessible::Property::Label(&gettext(
             "Where to search",
         ))]);
     let sort = gtk::DropDown::from_strings(&[
-        &gettextrs::gettext("Newest first"),
-        &gettextrs::gettext("Oldest first"),
-        &gettextrs::gettext("Best match"),
+        &gettext("Newest first"),
+        &gettext("Oldest first"),
+        &gettext("Best match"),
     ]);
-    crate::support::widgets::name_control(&sort, &gettextrs::gettext("Sort"));
+    crate::support::widgets::name_control(&sort, &gettext("Sort"));
     let bar = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
@@ -200,12 +195,11 @@ fn search_bar() -> (gtk::Box, gtk::SearchEntry, adw::ToggleGroup, gtk::DropDown)
         .build();
     bar.append(&entry);
     bar.append(&scope);
-    bar.append(&gtk::Label::new(Some(&gettextrs::gettext("Sort"))));
+    bar.append(&gtk::Label::new(Some(&gettext("Sort"))));
     bar.append(&sort);
     (bar, entry, scope, sort)
 }
 
-// Count and filters first, then the retention note and Get Older Messages.
 fn status_bar() -> (gtk::Box, gtk::Label, gtk::Label, gtk::Button) {
     let status = gtk::Label::builder()
         .xalign(0.0)
@@ -220,7 +214,7 @@ fn status_bar() -> (gtk::Box, gtk::Label, gtk::Label, gtk::Button) {
         .css_classes(["caption", "dimmed"])
         .build();
     let older = gtk::Button::builder()
-        .label(gettextrs::gettext("Load Older Messages"))
+        .label(gettext("Load Older Messages"))
         .tooltip_text(older_tip())
         .visible(false)
         .css_classes(["flat"])
@@ -240,22 +234,20 @@ fn status_bar() -> (gtk::Box, gtk::Label, gtk::Label, gtk::Button) {
 }
 
 fn older_tip() -> String {
-    gettextrs::gettext("Load older messages from your homeserver")
+    gettext("Load older messages from your homeserver")
 }
 
 fn offline_tip() -> String {
-    gettextrs::gettext("Not connected to the homeserver")
+    gettext("Not connected to the homeserver")
 }
 
-// `None` is a sync that hasn't reported yet.
 fn waiting_tip(connection: Option<Connection>) -> String {
     match connection {
-        None => gettextrs::gettext("Waiting for the connection to the homeserver"),
+        None => gettext("Waiting for the connection to the homeserver"),
         Some(_) => offline_tip(),
     }
 }
 
-// The spinner, the list with Show More Results, and an empty page for words in an encrypted room.
 fn results_stack() -> (
     gtk::Stack,
     gtk::ListBox,
@@ -269,13 +261,13 @@ fn results_stack() -> (
         .halign(gtk::Align::Center)
         .build();
     let progress = gtk::Label::builder()
-        .label(gettextrs::gettext("Searching…"))
+        .label(gettext("Searching…"))
         .wrap(true)
         .justify(gtk::Justification::Center)
         .css_classes(["dimmed", "numeric"])
         .build();
     let stop = gtk::Button::builder()
-        .label(gettextrs::gettext("Stop"))
+        .label(gettext("Stop"))
         .halign(gtk::Align::Center)
         .css_classes(["pill"])
         .build();
@@ -293,10 +285,10 @@ fn results_stack() -> (
         .selection_mode(gtk::SelectionMode::Browse)
         .css_classes(["boxed-list"])
         .build();
-    crate::support::widgets::name_control(&list, &gettextrs::gettext("Results"));
+    crate::support::widgets::name_control(&list, &gettext("Results"));
     list.set_tooltip_text(None);
     let more = gtk::Button::builder()
-        .label(gettextrs::gettext("Show More Results"))
+        .label(gettext("Show More Results"))
         .halign(gtk::Align::Center)
         .visible(false)
         .build();

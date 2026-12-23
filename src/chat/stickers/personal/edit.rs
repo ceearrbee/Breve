@@ -1,6 +1,3 @@
-//! Editor for the personal pack: one change at a time, reading the pack from the homeserver first
-//! so a change from another client stays. Imports images from a ZIP file and exports the pack.
-
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::Client;
@@ -14,8 +11,6 @@ pub(crate) async fn fetch_personal_pack(
     fetch_personal(client).await
 }
 
-/// `change` returns `false` if it changed nothing, or an error that leaves the pack
-/// unchanged.
 pub(crate) async fn edit_personal(
     client: &Client,
     change: impl FnOnce(&mut AccountImagePackEventContent) -> Result<bool, String>,
@@ -34,7 +29,6 @@ pub(crate) async fn edit_personal(
     Ok(())
 }
 
-/// Uploads each image of the ZIP in `bytes` and adds it as a sticker. Returns the count added.
 pub(crate) async fn import_zip(client: &Client, bytes: Vec<u8>) -> Result<usize, String> {
     let entries =
         tokio::task::spawn_blocking(move || crate::support::pack_zip::read_images(&bytes))
@@ -43,13 +37,11 @@ pub(crate) async fn import_zip(client: &Client, bytes: Vec<u8>) -> Result<usize,
     if entries.is_empty() {
         return Ok(0);
     }
-    // Read first, so a pack that isn't known costs no upload.
     fetch_personal(client).await?;
     let mut uploaded = Vec::new();
     for entry in entries {
         let mime: mime::Mime = entry.mime.parse().unwrap_or(mime::IMAGE_PNG);
         let len = entry.data.len();
-        // An image that fails to upload is skipped, and the others still go.
         let mxc = match crate::matrix::media::upload_bytes(client, &mime, entry.data).await {
             Ok(mxc) => mxc,
             Err(error) => {

@@ -1,6 +1,3 @@
-//! Facts behind an invite's warning (`domain::invite_risk`), from a local-store scan and then a
-//! bounded homeserver query once the user opens it. Nothing here writes. Logs hold counts only.
-
 use futures_util::StreamExt;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, UserId};
@@ -16,7 +13,7 @@ const ASKED_ROOMS_MAX: usize = 20;
 const ASKED_LISTS_MAX: usize = 10;
 const AT_ONCE: usize = 4;
 
-/// Room type of a ban list room (MSC3784).
+/// Ban list room type (MSC3784).
 const LIST_ROOM_TYPE: &str = "support.feline.policy.lists.msc.v1";
 
 #[derive(Debug, Clone)]
@@ -26,7 +23,7 @@ pub(crate) struct Inviter {
     pub has_avatar_url: bool,
 }
 
-/// The member event can be absent. The user ID alone still serves bans and rules. `None` if the
+/// The member event can be absent, and the user ID alone still serves bans and rules. `None` if the
 /// invite isn't in the store.
 pub(crate) async fn inviter_of(room: &Room) -> Option<Inviter> {
     let invite = room.invite_details().await.ok()?;
@@ -38,20 +35,18 @@ pub(crate) async fn inviter_of(room: &Room) -> Option<Inviter> {
     })
 }
 
-// Includes the port. A server rule matches the host or the whole name.
 fn server_of(user: &UserId) -> &str {
     user.server_name().as_str()
 }
 
-/// Inviter-independent store facts (banned accounts, ban-list rules). One scan serves every invite.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Snapshot {
     banned: Vec<Account>,
     lists: Vec<(OwnedRoomId, String, Vec<Value>)>,
 }
 
-/// Scans joined rooms in the store with no request, and `lists` names the ban lists configured in
-/// Moderation. It misses bans this device never saw: sliding sync loads no full member list.
+/// Store only, no request. It misses bans this device never saw, as sliding sync loads no full
+/// member list.
 pub(crate) async fn snapshot(client: &Client, lists: &[String]) -> Snapshot {
     let mut snapshot = Snapshot::default();
     let mut rooms = client.joined_rooms();
@@ -71,7 +66,6 @@ pub(crate) async fn snapshot(client: &Client, lists: &[String]) -> Snapshot {
                 .push((room.room_id().to_owned(), super::room_label(room), events));
         }
     }
-    // A configured ban list past the scan bound is still read on open.
     for id in configured {
         if !snapshot.lists.iter().any(|(listed, _, _)| *listed == id) {
             let name = client
@@ -99,7 +93,6 @@ impl Snapshot {
             .map(|(_, name, _)| name.clone())
     }
 
-    /// Rules of each ban list that name `room_id`, one of its `aliases`, or one of their servers.
     pub(crate) fn room_hits(&self, room_id: &str, aliases: &[String]) -> Vec<ListHit> {
         self.lists
             .iter()
@@ -117,8 +110,7 @@ impl Snapshot {
     }
 }
 
-/// Excludes the shared-room count, which costs a request. [`Stored::risk_with`] adds it where
-/// available.
+/// Excludes the shared-room count, which costs a request.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Stored {
     pub risk: Risk,
@@ -238,7 +230,6 @@ fn is_list_room(room: &Room) -> bool {
         .is_some_and(|kind| kind.to_string() == LIST_ROOM_TYPE)
 }
 
-// Resolves room IDs or aliases against joined rooms and drops unknown names.
 fn configured_lists(client: &Client, texts: &[String]) -> Vec<OwnedRoomId> {
     let joined = client.joined_rooms();
     texts
@@ -266,8 +257,6 @@ pub(crate) struct Asked {
     pub unanswered: usize,
 }
 
-/// Reads the inviter's member event in up to [`ASKED_ROOMS_MAX`] joined rooms (ones where the user
-/// can ban first) and the state of up to [`ASKED_LISTS_MAX`] ban lists.
 pub(crate) async fn asked_risk(client: &Client, inviter: &Inviter, stored: &Stored) -> Asked {
     let mut asked = Asked {
         risk: stored.risk.clone(),
@@ -344,8 +333,6 @@ pub(crate) async fn asked_risk(client: &Client, inviter: &Inviter, stored: &Stor
     asked
 }
 
-// Skips rooms the store answered, and ones where the user can ban come first, capped at
-// `ASKED_ROOMS_MAX`.
 async fn rooms_to_ask(client: &Client, known: &[String]) -> Vec<Room> {
     let mut moderated = Vec::new();
     let mut others = Vec::new();
@@ -371,7 +358,7 @@ async fn rooms_to_ask(client: &Client, known: &[String]) -> Vec<Room> {
     moderated
 }
 
-// `Ok(None)` for no ban or no member event, and `Err` if the homeserver didn't answer.
+// `Ok(None)` for no ban or no member event. `Err` if the homeserver didn't answer.
 async fn asked_ban(room: &Room, user: &UserId) -> Result<Option<Ban>, ()> {
     let content = super::state_fetch::raw_key(room, StateEventType::RoomMember, user.as_str())
         .await

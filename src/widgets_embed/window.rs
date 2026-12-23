@@ -1,6 +1,4 @@
-//! A window of its own for one widget. The page stays in its origin, links elsewhere and new
-//! windows go to the browser, and camera, microphone and location requests are refused.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -15,14 +13,11 @@ use super::host::WidgetHost;
 use super::{gesture, protocol};
 use crate::matrix::RoomWidget;
 
-// A web view has no natural size, so the window opens at the size of a small browser window.
 const WIDTH: i32 = 900;
 const HEIGHT: i32 = 640;
 
 thread_local! {
-    // One network session per account, kept for the run.
     static SESSIONS: RefCell<HashMap<String, webkit6::NetworkSession>> = RefCell::default();
-    // Open widget windows, closed at the end of each session.
     static WINDOWS: RefCell<Vec<glib::WeakRef<adw::Window>>> = RefCell::default();
 }
 
@@ -34,23 +29,19 @@ fn track(window: &adw::Window) {
     });
 }
 
-/// Closes each widget window, and its driver ends with the client.
 pub(super) fn close_windows() {
     // A close runs the close handler at once, so take the list first.
     let open = WINDOWS.with(RefCell::take);
     for window in open.iter().filter_map(glib::WeakRef::upgrade) {
-        window.close();
+        crate::support::one_window::close_with_dialogs(&window);
     }
 }
 
-/// Closes the windows and drops the account's session. Returns the session, whose data the
-/// network process can still write until a clear.
 pub(super) fn forget_account(user_id: &str) -> Option<webkit6::NetworkSession> {
     close_windows();
     SESSIONS.with(|sessions| sessions.borrow_mut().remove(user_id))
 }
 
-/// Persistent session of `user`, whose data stays on disk so a widget login survives a restart.
 pub(super) fn session_for(user: &str) -> webkit6::NetworkSession {
     SESSIONS.with(|sessions| {
         sessions
@@ -63,7 +54,7 @@ pub(super) fn session_for(user: &str) -> webkit6::NetworkSession {
                     &profile_dir(&cache_root()),
                     user,
                 );
-                // A path that isn't UTF-8 gets an ephemeral session. WebKit would otherwise take
+                // A path that isn't UTF-8 gets an ephemeral session. `WebKit` would otherwise take
                 // its shared directories, which another account can read.
                 let (Some(data_dir), Some(cache_dir)) = (data.to_str(), cache.to_str()) else {
                     return crate::support::net::ephemeral_web_session();
@@ -87,8 +78,6 @@ pub(super) fn session_for(user: &str) -> webkit6::NetworkSession {
     })
 }
 
-/// Opens `widget` of `room` at `url` (placeholders filled) in its own window. A view
-/// on another surface moves into the window. `of_account` marks an `m.widgets` widget.
 pub(crate) fn present(
     parent: &impl IsA<gtk::Widget>,
     room: &matrix_sdk::Room,
@@ -106,7 +95,6 @@ pub(crate) fn present(
     }
 }
 
-/// Pops a docked view into its own window. The live page moves. Closing ends it.
 pub(crate) fn host_in_window(host: &Rc<WidgetHost>) {
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&adw::WindowTitle::new(host.title(), host.page_host())));
@@ -120,10 +108,9 @@ pub(crate) fn host_in_window(host: &Rc<WidgetHost>) {
         .default_height(HEIGHT)
         .content(&toolbar)
         .build();
-    // Outside the application, so its accelerators don't take the page's keys, and without a
-    // transient parent, so a window manager can tile it.
+    // Outside the application, so its accelerators don't take page keys. No transient parent, so it
+    // can tile.
     host.show_in(&slot);
-    // A close ends the driver, unless the view moved on.
     let held = Rc::clone(host);
     let shown = slot.clone();
     window.connect_close_request(move |_| {
@@ -148,8 +135,6 @@ pub(crate) fn host_in_window(host: &Rc<WidgetHost>) {
     window.present();
 }
 
-/// The view of the page at `url`. The scripts of a bridge go only into pages that match its pattern
-/// (`protocol::origin_pattern`). A plain page gets no script and no handler.
 pub(super) fn widget_view(
     session: &webkit6::NetworkSession,
     url: &Url,
@@ -168,9 +153,7 @@ pub(super) fn widget_view(
         .vexpand(true)
         .hexpand(true)
         .build();
-    view.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-        "Widget",
-    ))]);
+    view.update_property(&[gtk::accessible::Property::Label(&gettext("Widget"))]);
     let bridge = bridge.map(|(_, bridge)| Rc::clone(bridge));
     if let Some(bridge) = bridge.clone() {
         content.connect_script_message_received(
@@ -182,10 +165,8 @@ pub(super) fn widget_view(
             }),
         );
     }
-    // A main-frame load off the widget's origin stops, a sign-in on another host included. It goes
-    // to the browser only after a user gesture, which keeps a `location` loop from opening
-    // anything. Redirects keep their load's answer. One gesture opens one page, at most one a
-    // second.
+    // Off-origin loads need a user gesture to reach the browser, which keeps a `location` loop from
+    // opening anything.
     let opens = Rc::new(gesture::Opens::default());
     let origin = url.clone();
     view.connect_load_changed(glib::clone!(
@@ -245,7 +226,6 @@ pub(super) fn widget_view(
     view
 }
 
-// The scripts and the handler of a bridge, for pages that match `pattern`. None for a plain page.
 fn content_manager(pattern: Option<&str>) -> webkit6::UserContentManager {
     let content = webkit6::UserContentManager::new();
     if let Some(pattern) = pattern {
@@ -270,8 +250,6 @@ fn content_manager(pattern: Option<&str>) -> webkit6::UserContentManager {
     content
 }
 
-// A link or form to another origin goes to the browser, as does a new window. A load the page
-// starts itself, such as a frame, stays. A download the widget starts stays out of the browser.
 fn decide(
     view: &webkit6::WebView,
     decision: &webkit6::PolicyDecision,

@@ -1,8 +1,6 @@
-//! The ⋮ menu of a member row: a `gio::Menu` over the `member.*` actions of [`install_actions`].
-//! [`member_menu`] rebuilds the model from [`MemberMenuFacts`] at each bind.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
 use super::MemberRow;
@@ -10,16 +8,11 @@ use crate::support::actions::simple_action;
 
 const GROUP: &str = "member";
 
-/// What the row offers about the accounts of one identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Grouping {
     KeptApart,
-    /// One account under an identity. It can leave the group.
     Account,
-    /// An identity that can take another account. A grouped one can come apart.
-    Person {
-        grouped: bool,
-    },
+    Person { grouped: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,31 +25,22 @@ pub(super) struct MemberMenuFacts {
     pub(super) can_change_power: bool,
     pub(super) can_kick: bool,
     pub(super) can_ban: bool,
-    /// The member is banned, and the user can lift it.
     pub(super) can_unban: bool,
     pub(super) grouping: Grouping,
-    /// The room's default level, which Member gives.
     pub(super) default_level: i64,
-    /// The user's level. A role above it isn't offered.
     pub(super) own_level: i64,
     pub(super) muted: bool,
-    /// A member other than the user, who can get an invite to another room.
     pub(super) other: bool,
     pub(super) bot: bool,
-    /// The user can remove, ban or mute the member, so a selection takes them.
     pub(super) selectable: bool,
 }
 
-// Member is the room's default level. A role above `own_level` is hidden, and the guard refuses it.
+// A role above `own_level` is hidden, and the guard refuses it.
 fn roles(default_level: i64, own_level: i64) -> Vec<(String, i64)> {
     [
-        // The menu forms of the role names, each with a letter.
-        (gettextrs::gettext("_Admin"), crate::matrix::power::ADMIN),
-        (
-            gettextrs::gettext("_Moderator"),
-            crate::matrix::power::MODERATOR,
-        ),
-        (gettextrs::gettext("M_ember"), default_level),
+        (gettext("_Admin"), crate::matrix::power::ADMIN),
+        (gettext("_Moderator"), crate::matrix::power::MODERATOR),
+        (gettext("M_ember"), default_level),
     ]
     .into_iter()
     .filter(|(_, level)| *level <= own_level)
@@ -65,33 +49,21 @@ fn roles(default_level: i64, own_level: i64) -> Vec<(String, i64)> {
 
 fn member_section(facts: MemberMenuFacts) -> gio::Menu {
     let person = gio::Menu::new();
-    let profile = gio::MenuItem::new(
-        Some(&gettextrs::gettext("View _Profile")),
-        Some(&action("profile")),
-    );
+    let profile = gio::MenuItem::new(Some(&gettext("View _Profile")), Some(&action("profile")));
     profile.set_attribute_value("accel", Some(&"Return".to_variant()));
     person.append_item(&profile);
     if facts.can_verify {
-        person.append(
-            Some(&gettextrs::gettext("_Verify…")),
-            Some(&action("verify")),
-        );
+        person.append(Some(&gettext("_Verify…")), Some(&action("verify")));
     }
-    person.append(
-        Some(&gettextrs::gettext("_Copy User ID")),
-        Some(&action("copy-id")),
-    );
+    person.append(Some(&gettext("_Copy User ID")), Some(&action("copy-id")));
     if facts.other {
         person.append(
-            Some(&gettextrs::gettext("_Invite to a Room…")),
+            Some(&gettext("_Invite to a Room…")),
             Some(&action("invite")),
         );
     }
     if facts.selectable {
-        person.append(
-            Some(&gettextrs::gettext("_Select")),
-            Some(&action("select")),
-        );
+        person.append(Some(&gettext("_Select")), Some(&action("select")));
     }
     person
 }
@@ -107,24 +79,16 @@ fn role_submenu(default_level: i64, own_level: i64) -> gio::Menu {
         item.set_action_and_target_value(Some(&action("power")), Some(&level.to_variant()));
         role.append_item(&item);
     }
-    role.append(
-        Some(&gettextrs::gettext("_Set a Level…")),
-        Some(&action("set-level")),
-    );
+    role.append(Some(&gettext("_Set a Level…")), Some(&action("set-level")));
     role
 }
 
-// Reads the bot settings from Room Settings at each open and hides items with a disabled action.
 fn bot_submenu(facts: MemberMenuFacts) -> gio::Menu {
     let bot = gio::Menu::new();
     for (can, label, name) in [
-        (facts.can_ban, gettextrs::gettext("_Ban…"), "bot-ban"),
-        (facts.can_kick, gettextrs::gettext("_Remove…"), "bot-kick"),
-        (
-            facts.can_ban,
-            gettextrs::gettext("_Add to Ban List…"),
-            "list-ban",
-        ),
+        (facts.can_ban, gettext("_Ban…"), "bot-ban"),
+        (facts.can_kick, gettext("_Remove…"), "bot-kick"),
+        (facts.can_ban, gettext("_Add to Ban List…"), "list-ban"),
     ] {
         if can {
             let item = gio::MenuItem::new(Some(&label), Some(&action(name)));
@@ -139,21 +103,21 @@ fn accounts_section(grouping: Grouping) -> gio::Menu {
     let accounts = gio::Menu::new();
     match grouping {
         Grouping::KeptApart => accounts.append(
-            Some(&gettextrs::gettext("Allow _Grouping This Account")),
+            Some(&gettext("Allow _Grouping This Account")),
             Some(&action("rejoin")),
         ),
         Grouping::Account => accounts.append(
-            Some(&gettextrs::gettext("_Not the Same Person")),
+            Some(&gettext("_Not the Same Person")),
             Some(&action("apart")),
         ),
         Grouping::Person { grouped } => {
             accounts.append(
-                Some(&gettextrs::gettext("_Link Another Account…")),
+                Some(&gettext("_Link Another Account…")),
                 Some(&action("link")),
             );
             if grouped {
                 accounts.append(
-                    Some(&gettextrs::gettext("_Keep These Accounts Apart")),
+                    Some(&gettext("_Keep These Accounts Apart")),
                     Some(&action("apart")),
                 );
             }
@@ -162,7 +126,6 @@ fn accounts_section(grouping: Grouping) -> gio::Menu {
     accounts
 }
 
-/// The sections: the member, the role and mute, moderation, and the accounts.
 pub(super) fn member_menu(facts: MemberMenuFacts) -> gio::Menu {
     let menu = gio::Menu::new();
     menu.append_section(None, &member_section(facts));
@@ -170,35 +133,26 @@ pub(super) fn member_menu(facts: MemberMenuFacts) -> gio::Menu {
     if facts.can_change_power {
         let power = gio::Menu::new();
         power.append_submenu(
-            Some(&gettextrs::gettext("_Role")),
+            Some(&gettext("_Role")),
             &role_submenu(facts.default_level, facts.own_level),
         );
-        power.append(
-            Some(&gettextrs::gettext("_Mute in Room")),
-            Some(&action("mute")),
-        );
+        power.append(Some(&gettext("_Mute in Room")), Some(&action("mute")));
         menu.append_section(None, &power);
     }
 
     if facts.can_kick || facts.can_ban || facts.can_unban {
         let moderate = gio::Menu::new();
         if facts.can_kick {
-            moderate.append(
-                Some(&gettextrs::gettext("R_emove from Room…")),
-                Some(&action("kick")),
-            );
+            moderate.append(Some(&gettext("R_emove from Room…")), Some(&action("kick")));
         }
         if facts.can_ban {
-            moderate.append(Some(&gettextrs::gettext("_Ban…")), Some(&action("ban")));
+            moderate.append(Some(&gettext("_Ban…")), Some(&action("ban")));
         }
         if facts.can_unban {
-            moderate.append(Some(&gettextrs::gettext("_Unban…")), Some(&action("unban")));
+            moderate.append(Some(&gettext("_Unban…")), Some(&action("unban")));
         }
         if facts.bot {
-            moderate.append_submenu(
-                Some(&gettextrs::gettext("M_oderation Bot")),
-                &bot_submenu(facts),
-            );
+            moderate.append_submenu(Some(&gettext("M_oderation Bot")), &bot_submenu(facts));
         }
         menu.append_section(None, &moderate);
     }
@@ -207,7 +161,7 @@ pub(super) fn member_menu(facts: MemberMenuFacts) -> gio::Menu {
     menu
 }
 
-/// Each action reads the member the row holds when it runs. A list row is recycled.
+/// Each action reads the member the row holds when it runs, as a list row is recycled.
 pub(super) fn install_actions(row: &MemberRow) {
     let group = gio::SimpleActionGroup::new();
     let add = |name: &str, run: fn(&MemberRow)| {
@@ -232,7 +186,6 @@ pub(super) fn install_actions(row: &MemberRow) {
         row.bot_command(crate::moderation::bot::BotAction::Kick);
     });
     add("list-ban", MemberRow::add_to_ban_list);
-    // A check item: the state marks a muted member, and moves after the next list load.
     let mute = gio::SimpleAction::new_stateful("mute", None, &false.to_variant());
     mute.connect_activate(weak!(row, move |action, _| {
         let muted = action
@@ -262,7 +215,6 @@ pub(super) fn install_actions(row: &MemberRow) {
     row.insert_action_group(GROUP, Some(&group));
     row.imp().actions.set(group).ok();
 
-    // The bot items follow the room's settings at each open.
     row.imp()
         .menu_button
         .connect_active_notify(weak!(row, move |button| {

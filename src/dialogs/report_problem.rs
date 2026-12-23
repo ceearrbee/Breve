@@ -1,14 +1,13 @@
-//! Builds a problem report for the issue page. The user copies it, or Breve copies it and opens
-//! the page. Nothing is sent automatically, and diagnostics hold no message text or secrets.
+//! Nothing is sent automatically, and diagnostics hold no message text or secrets.
 
 use adw::prelude::*;
+use gettextrs::gettext;
 
-/// An empty part is left out.
 pub(crate) fn report_text(happened: &str, expected: &str, diagnostics: Option<&str>) -> String {
     let mut parts = Vec::new();
     for (heading, text) in [
-        (gettextrs::gettext("What happened"), happened.trim()),
-        (gettextrs::gettext("What I expected"), expected.trim()),
+        (gettext("What happened"), happened.trim()),
+        (gettext("What I expected"), expected.trim()),
     ] {
         if !text.is_empty() {
             parts.push(format!("### {heading}\n\n{text}"));
@@ -17,7 +16,7 @@ pub(crate) fn report_text(happened: &str, expected: &str, diagnostics: Option<&s
     if let Some(diagnostics) = diagnostics.map(str::trim).filter(|text| !text.is_empty()) {
         parts.push(format!(
             "### {}\n\n```\n{diagnostics}\n```",
-            gettextrs::gettext("Diagnostics")
+            gettext("Diagnostics")
         ));
     }
     parts.join("\n\n")
@@ -57,11 +56,11 @@ fn text_of(view: &gtk::TextView) -> String {
 }
 
 pub(crate) fn present(parent: &impl IsA<gtk::Widget>) {
-    let (happened_box, happened) = text_field(&gettextrs::gettext("What happened"));
-    let (expected_box, expected) = text_field(&gettextrs::gettext("What you expected"));
+    let (happened_box, happened) = text_field(&gettext("What happened"));
+    let (expected_box, expected) = text_field(&gettext("What you expected"));
     let diagnostics = adw::SwitchRow::builder()
-        .title(gettextrs::gettext("Add the diagnostics"))
-        .subtitle(gettextrs::gettext(
+        .title(gettext("Add the diagnostics"))
+        .subtitle(gettext(
             "The version, system information and the last lines of the log. The log contains no messages or secrets.",
         ))
         .active(true)
@@ -69,11 +68,11 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>) {
     let list = gtk::ListBox::builder().css_classes(["boxed-list"]).build();
     list.append(&diagnostics);
     let copy = gtk::Button::builder()
-        .label(gettextrs::gettext("Copy Report"))
+        .label(gettext("Copy Report"))
         .css_classes(["pill"])
         .build();
     let open = gtk::Button::builder()
-        .label(gettextrs::gettext("Copy and Open Issues Page"))
+        .label(gettext("Copy and Open Issues Page"))
         .css_classes(["pill", "suggested-action"])
         .build();
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -89,7 +88,7 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>) {
         .margin_end(12)
         .build();
     content.append(&gtk::Label::builder()
-        .label(gettextrs::gettext("Describe what happened to generate a report you can paste on the issue page. Nothing is sent automatically."))
+        .label(gettext("Describe what happened to generate a report you can paste on the issue page. Nothing is sent automatically."))
         .wrap(true)
         .xalign(0.0)
         .build());
@@ -101,14 +100,12 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>) {
     let group = adw::PreferencesGroup::new();
     group.add(&content);
     page.add(&group);
-    let window = crate::new_conversation::form_window(&gettextrs::gettext("Report a Problem"));
+    let window = crate::new_conversation::form_window(&gettext("Report a Problem"));
     crate::new_conversation::set_page(&window, &page);
     for (button, opens) in [(&copy, false), (&open, true)] {
         let (happened, expected, diagnostics) =
             (happened.clone(), expected.clone(), diagnostics.clone());
         button.connect_clicked(move |button| {
-            // Disable the button until the report is ready. A second click then can't open a second
-            // page.
             button.set_sensitive(false);
             let (happened, expected) = (text_of(&happened), text_of(&expected));
             let with_diagnostics = diagnostics.is_active();
@@ -128,7 +125,7 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>) {
                 button.clipboard().set_text(&text);
                 crate::support::widgets::toast_near(
                     button,
-                    &gettextrs::gettext("Report copied. Paste it on the issue page."),
+                    &gettext("Report copied. Paste it on the issue page."),
                 );
                 if opens {
                     crate::support::uri::open(&format!("{}/new", crate::config::ISSUES));

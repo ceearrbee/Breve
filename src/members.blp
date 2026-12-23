@@ -5,14 +5,14 @@ using Gtk 4.0;
 using Adw 1;
 
 // The members sidebar: a searchable, scrolling list of the open room's joined
-// members. Lives in the chat window's OverlaySplitView sidebar (see
-// chat_window.blp). Shows an empty-state for no members or no match.
+// members. Lives in the room tab's side panel (see
+// room_tab.blp). Shows an empty-state for no members or no match.
 template $MembersView: Adw.Bin {
   Gtk.Box {
     orientation: vertical;
 
     // People who asked to join this room, above the member list. Filled by `requests::KnockBanner`
-    // and hidden while nobody is waiting (see members.rs).
+    // and hidden while nobody is waiting (see members/mod.rs).
     Gtk.Box knock_banner_holder {
       orientation: vertical;
     }

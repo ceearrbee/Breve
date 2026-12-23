@@ -1,6 +1,3 @@
-//! Runs a Matrix widget in a `WebKit` view. A script maps the page's `postMessage` to a script
-//! message handler, and the SDK widget driver talks to the room.
-
 pub(crate) mod consent;
 #[cfg(any(test, feature = "web-embed"))]
 mod gesture;
@@ -23,7 +20,6 @@ pub(crate) use protocol::Picked;
 #[cfg(feature = "web-embed")]
 pub(crate) use window::{host_in_window, present};
 
-/// Closes each widget window at session end. Web data stays, so the same account can return.
 pub(crate) fn close_windows() {
     #[cfg(feature = "web-embed")]
     {
@@ -32,8 +28,6 @@ pub(crate) fn close_windows() {
     }
 }
 
-/// Removes what the widgets of `user_id` keep on this device (windows, web session, its data and
-/// cache, kept answers). Runs at sign-out, on the GTK thread.
 #[cfg(feature = "web-embed")]
 pub(crate) fn forget_account(user_id: &str) {
     use crate::support::paths::{cache_root, data_root, profile_dir};
@@ -49,9 +43,8 @@ pub(crate) fn forget_account(user_id: &str) {
             session::forget(&data, &cache, &user),
         );
     };
-    // Deleted at once, which leaves nothing after a quit before the clear answers. The network
-    // process keeps the cookie file open, which is why the clear runs too, followed by a second
-    // delete.
+    // Delete at once, so nothing is left after a quit before the clear answers. The network process
+    // keeps the cookie file open, hence the clear too.
     let web = window::forget_account(user_id);
     delete();
     let session = crate::matrix::current_session_generation();
@@ -69,5 +62,5 @@ pub(crate) fn forget_account(user_id: &str) {
             },
         );
     }
-    consent::memory::revoke_all();
+    crate::settings::WIDGET_CONSENTS.set(&[]);
 }

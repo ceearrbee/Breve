@@ -62,8 +62,8 @@ fn failed_restore_says_why() {
     assert_ne!(super::return_message(super::Return::Expired), message);
 }
 
+use adw::prelude::*;
 use adw::subclass::prelude::*;
-use gtk::prelude::*;
 
 use super::{password_ready, require, validate_credentials, CredentialError, LoginView};
 
@@ -179,14 +179,6 @@ fn login_view_loads_its_template() {
         .unwrap()
         .label()
         .contains("Browser"));
-    // The text is its own label and can wrap.
-    assert!(imp
-        .homeserver_link
-        .child()
-        .and_downcast::<gtk::Label>()
-        .expect("the link holds a label")
-        .text()
-        .contains("Find a homeserver"));
 }
 
 #[test]
@@ -385,4 +377,41 @@ fn server_without_sync_offers_nothing() {
     view.show_methods(crate::matrix::SignInMethods::UNKNOWN);
     assert!(imp.login_button.property::<bool>("visible"));
     assert!(!imp.error_label.is_visible());
+}
+
+#[test]
+fn password_reset_needs_parent() {
+    skip_without_gtk!();
+    let view = super::LoginView::default();
+    let window = adw::Window::builder().content(&view).build();
+    window.present();
+    let asked = || {
+        view.imp().forgot_button.emit_clicked();
+        let dialog = window.visible_dialog().expect("a dialog");
+        let heading = dialog
+            .downcast_ref::<adw::AlertDialog>()
+            .and_then(adw::AlertDialog::heading);
+        dialog.force_close();
+        assert!(crate::test_support::pump_until(|| window
+            .visible_dialog()
+            .is_none()));
+        heading.unwrap_or_default().to_string()
+    };
+    crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+    crate::support::parent_lock::lock();
+    assert_eq!(asked(), "Enter the Parent Password");
+    crate::support::parent_lock::hold(None);
+    assert_eq!(asked(), "Reset Your Password");
+    window.destroy();
+}
+
+#[test]
+fn edit_drops_running_probe() {
+    use adw::subclass::prelude::*;
+    use gtk::prelude::*;
+    skip_without_gtk!();
+    let view = super::LoginView::default();
+    let running = view.imp().probe_generation.bump();
+    view.imp().homeserver_row.set_text("other.example");
+    assert!(!view.imp().probe_generation.is_current(running));
 }

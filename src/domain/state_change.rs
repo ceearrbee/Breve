@@ -1,19 +1,13 @@
+use gettextrs::gettext;
 use serde_json::Value;
 
 use crate::matrix::power::Role;
 use crate::support::i18n::fill;
 
-/// Line text, plus the event it points to (for a pin).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StateLine {
     pub(crate) text: String,
     pub(crate) target: Option<String>,
-}
-
-impl StateLine {
-    fn from_text(text: String) -> Self {
-        Self { text, target: None }
-    }
 }
 
 fn said(template: &str, name: &str) -> String {
@@ -21,11 +15,8 @@ fn said(template: &str, name: &str) -> String {
 }
 
 const CLIP: usize = 80;
-// Above this many users, a role change line shows only the count.
 const MAX_NAMED_USERS: usize = 3;
 
-/// Builds the line from `content` and the `prev` content. `person` returns the display
-/// name for a user ID.
 pub(crate) fn describe(
     event_type: &str,
     content: &Value,
@@ -59,7 +50,10 @@ pub(crate) fn describe(
         "m.room.server_acl" => servers_line(content, prev?, name)?,
         _ => return None,
     };
-    Some(StateLine::from_text(line))
+    Some(StateLine {
+        text: line,
+        target: None,
+    })
 }
 
 fn text_field<'a>(content: &'a Value, key: &str) -> Option<&'a str> {
@@ -83,8 +77,7 @@ fn list_field(content: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// One line, cut at [`CLIP`] characters with an ellipsis. A name or topic can contain a
-/// text-direction override or a zero-width character, which this removes.
+/// A name or topic can contain a text-direction override or a zero-width character.
 pub(crate) fn clip(text: &str) -> String {
     let text = crate::matrix::clean_topic(text);
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -97,9 +90,9 @@ pub(crate) fn clip(text: &str) -> String {
 
 fn name_line(new: Option<&str>, old: Option<&str>, name: &str) -> String {
     match (new, old) {
-        (None, _) => said(&gettextrs::gettext("{name} removed the room name"), name),
+        (None, _) => said(&gettext("{name} removed the room name"), name),
         (Some(new), Some(old)) if old != new => fill(
-            &gettextrs::gettext("{name} changed the room name from “{old}” to “{new}”"),
+            &gettext("{name} changed the room name from “{old}” to “{new}”"),
             &[
                 ("{name}", name),
                 ("{old}", &clip(old)),
@@ -107,17 +100,98 @@ fn name_line(new: Option<&str>, old: Option<&str>, name: &str) -> String {
             ],
         ),
         (Some(new), _) => fill(
-            &gettextrs::gettext("{name} named the room “{new}”"),
+            &gettext("{name} named the room “{new}”"),
             &[("{name}", name), ("{new}", &clip(new))],
         ),
     }
 }
 
+fn pack_name(content: &Value) -> Option<&str> {
+    text_field(content.get("pack")?, "display_name")
+}
+
+/// An `m.room.image_pack` line, from raw JSON as the SDK keeps none. `{}` removes the pack.
+pub(crate) fn pack_line(
+    content: &Value,
+    prev: Option<&Value>,
+    state_key: &str,
+    name: &str,
+) -> String {
+    let is_pack = |c: &Value| c.get("images").is_some();
+    let shown = |text: &str| Some(clip(text)).filter(|text| !text.is_empty());
+    let pack = pack_name(content)
+        .and_then(shown)
+        .or_else(|| prev.and_then(pack_name).and_then(shown))
+        .or_else(|| shown(state_key));
+    let (named, unnamed) = match (is_pack(content), prev.is_some_and(is_pack)) {
+        (false, _) => (
+            gettext("{name} removed the sticker pack “{pack}”"),
+            gettext("{name} removed a sticker pack"),
+        ),
+        (true, false) => (
+            gettext("{name} added the sticker pack “{pack}”"),
+            gettext("{name} added a sticker pack"),
+        ),
+        _ => (
+            gettext("{name} changed the sticker pack “{pack}”"),
+            gettext("{name} changed a sticker pack"),
+        ),
+    };
+    match pack {
+        Some(pack) => fill(&named, &[("{name}", name), ("{pack}", &pack)]),
+        None => said(&unnamed, name),
+    }
+}
+
+pub(crate) fn general_line(event_type: &str, name: &str) -> String {
+    let sentence = match event_type {
+        "m.room.name" => gettext("{name} changed the room name"),
+        "m.room.topic" => gettext("{name} changed the topic"),
+        "m.room.avatar" => gettext("{name} changed the room picture"),
+        "m.room.canonical_alias" => gettext("{name} changed the room address"),
+        "m.room.create" => gettext("{name} created the room"),
+        "m.room.encryption" => gettext("{name} turned on encryption"),
+        "m.room.tombstone" => gettext("{name} upgraded the room"),
+        "m.room.pinned_events" => gettext("{name} changed the pinned messages"),
+        "m.room.history_visibility" => gettext("{name} changed the history visibility"),
+        "m.room.join_rules" => gettext("{name} changed who can join"),
+        "m.room.guest_access" => gettext("{name} changed the guest access"),
+        "m.room.power_levels" => gettext("{name} changed the permissions"),
+        "m.space.child" => gettext("{name} changed the rooms in this space"),
+        "m.space.parent" => gettext("{name} changed the space of this room"),
+        "m.room.third_party_invite" => gettext("{name} invited someone by email"),
+        "m.room.server_acl" => gettext("{name} changed the server access list"),
+        "m.room.image_pack" => gettext("{name} changed a sticker pack"),
+        "m.policy.rule.user" => gettext("{name} changed a ban rule for users"),
+        "m.policy.rule.room" => gettext("{name} changed a ban rule for rooms"),
+        "m.policy.rule.server" => gettext("{name} changed a ban rule for servers"),
+        _ => return setting_line(event_type, name),
+    };
+    sentence.replace("{name}", name)
+}
+
+pub(crate) fn setting_line(event_type: &str, name: &str) -> String {
+    let setting = clip(
+        &event_type
+            .rsplit('.')
+            .next()
+            .unwrap_or_default()
+            .replace('_', " "),
+    );
+    if setting.is_empty() {
+        return said(&gettext("{name} changed a room setting"), name);
+    }
+    fill(
+        &gettext("{name} changed the room setting “{setting}”"),
+        &[("{name}", name), ("{setting}", &setting)],
+    )
+}
+
 fn topic_line(topic: Option<&str>, name: &str) -> String {
     match topic {
-        None => said(&gettextrs::gettext("{name} removed the topic"), name),
+        None => said(&gettext("{name} removed the topic"), name),
         Some(topic) => fill(
-            &gettextrs::gettext("{name} changed the topic to “{topic}”"),
+            &gettext("{name} changed the topic to “{topic}”"),
             &[("{name}", name), ("{topic}", &clip(topic))],
         ),
     }
@@ -125,9 +199,9 @@ fn topic_line(topic: Option<&str>, name: &str) -> String {
 
 fn avatar_line(now: bool, before: bool) -> String {
     match (now, before) {
-        (false, _) => gettextrs::gettext("{name} removed the room picture"),
-        (true, false) => gettextrs::gettext("{name} added a room picture"),
-        (true, true) => gettextrs::gettext("{name} changed the room picture"),
+        (false, _) => gettext("{name} removed the room picture"),
+        (true, false) => gettext("{name} added a room picture"),
+        (true, true) => gettext("{name} changed the room picture"),
     }
 }
 
@@ -137,10 +211,10 @@ fn alias_line(content: &Value, prev: Option<&Value>, name: &str) -> Option<Strin
     if alias != old_alias {
         return Some(match alias {
             Some(alias) => fill(
-                &gettextrs::gettext("{name} set the main address to {alias}"),
+                &gettext("{name} set the main address to {alias}"),
                 &[("{name}", name), ("{alias}", &clip(alias))],
             ),
-            None => said(&gettextrs::gettext("{name} removed the main address"), name),
+            None => said(&gettext("{name} removed the main address"), name),
         });
     }
     let now = list_field(content, "alt_aliases");
@@ -151,11 +225,11 @@ fn alias_line(content: &Value, prev: Option<&Value>, name: &str) -> Option<Strin
     let removed: Vec<&String> = before.iter().filter(|a| !now.contains(a)).collect();
     match (added.as_slice(), removed.as_slice()) {
         ([one], []) => Some(fill(
-            &gettextrs::gettext("{name} added the address {alias}"),
+            &gettext("{name} added the address {alias}"),
             &[("{name}", name), ("{alias}", &clip(one))],
         )),
         ([], [one]) => Some(fill(
-            &gettextrs::gettext("{name} removed the address {alias}"),
+            &gettext("{name} removed the address {alias}"),
             &[("{name}", name), ("{alias}", &clip(one))],
         )),
         _ => None,
@@ -164,37 +238,34 @@ fn alias_line(content: &Value, prev: Option<&Value>, name: &str) -> Option<Strin
 
 fn join_rule_line(rule: &str) -> Option<String> {
     Some(match rule {
-        "public" => gettextrs::gettext("{name} allowed anyone to join the room"),
-        "invite" => gettextrs::gettext("{name} made the room invite-only"),
-        "knock" => gettextrs::gettext("{name} allowed people to ask to join"),
-        "restricted" => gettextrs::gettext("{name} allowed space members to join"),
-        "knock_restricted" => {
-            gettextrs::gettext("{name} allowed space members to join and others to ask")
-        }
-        "private" => gettextrs::gettext("{name} made the room private"),
+        "public" => gettext("{name} allowed anyone to join the room"),
+        "invite" => gettext("{name} made the room invite-only"),
+        "knock" => gettext("{name} allowed people to ask to join"),
+        "restricted" => gettext("{name} allowed space members to join"),
+        "knock_restricted" => gettext("{name} allowed space members to join and others to ask"),
+        "private" => gettext("{name} made the room private"),
         _ => return None,
     })
 }
 
 fn history_line(visibility: &str) -> Option<String> {
     Some(match visibility {
-        "world_readable" => gettextrs::gettext("{name} made message history public"),
-        "shared" => gettextrs::gettext("{name} made all history visible to members"),
-        "invited" => gettextrs::gettext("{name} made history visible to members from their invite"),
-        "joined" => gettextrs::gettext("{name} restricted history to messages after joining"),
+        "world_readable" => gettext("{name} made message history public"),
+        "shared" => gettext("{name} made all history visible to members"),
+        "invited" => gettext("{name} made history visible to members from their invite"),
+        "joined" => gettext("{name} restricted history to messages after joining"),
         _ => return None,
     })
 }
 
 fn guest_line(access: &str) -> Option<String> {
     Some(match access {
-        "can_join" => gettextrs::gettext("{name} allowed guests to join"),
-        "forbidden" => gettextrs::gettext("{name} disallowed guests from joining"),
+        "can_join" => gettext("{name} allowed guests to join"),
+        "forbidden" => gettext("{name} disallowed guests from joining"),
         _ => return None,
     })
 }
 
-// The line points to the first event it pinned.
 fn pins_line(content: &Value, prev: Option<&Value>, name: &str) -> StateLine {
     let now = list_field(content, "pinned");
     let before = prev.map(|p| list_field(p, "pinned")).unwrap_or_default();
@@ -203,7 +274,7 @@ fn pins_line(content: &Value, prev: Option<&Value>, name: &str) -> StateLine {
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     let (text, target) = match (added.len(), removed.len()) {
         (0, 0) => (
-            gettextrs::gettext("{name} changed the order of the pinned messages"),
+            gettext("{name} changed the order of the pinned messages"),
             None,
         ),
         (n, 0) => (
@@ -222,10 +293,7 @@ fn pins_line(content: &Value, prev: Option<&Value>, name: &str) -> StateLine {
             ),
             removed.first(),
         ),
-        _ => (
-            gettextrs::gettext("{name} changed the pinned messages"),
-            added.first(),
-        ),
+        _ => (gettext("{name} changed the pinned messages"), added.first()),
     };
     StateLine {
         text: said(&text, name),
@@ -245,7 +313,7 @@ fn int_field(content: &Value, key: &str) -> i64 {
     content.get(key).and_then(Value::as_i64).unwrap_or(0)
 }
 
-// Uses the mute rule of the member list ([`crate::matrix::power::mute::muted_at`]).
+// Same mute rule as the member list ([`crate::matrix::power::mute::muted_at`]).
 fn role_at(content: &Value, level: i64) -> Role {
     let send = |kind: &str| {
         content
@@ -263,7 +331,6 @@ fn role_at(content: &Value, level: i64) -> Role {
     )
 }
 
-// A change to the rules alone gives `None`.
 fn roles_line(
     content: &Value,
     prev: &Value,
@@ -307,14 +374,14 @@ fn roles_line(
 
 fn role_change(person: &str, from: Role, to: Role, name: &str) -> String {
     let (text, extra) = match (from, to) {
-        (_, Role::Muted) => (gettextrs::gettext("{name} muted {person}"), None),
-        (Role::Muted, Role::Member) => (gettextrs::gettext("{name} unmuted {person}"), None),
+        (_, Role::Muted) => (gettext("{name} muted {person}"), None),
+        (Role::Muted, Role::Member) => (gettext("{name} unmuted {person}"), None),
         (_, Role::Level(level)) => (
-            gettextrs::gettext("{name} changed {person}'s power level to {level}"),
+            gettext("{name} changed {person}'s power level to {level}"),
             Some(("{level}", level.to_string())),
         ),
         (_, role) => (
-            gettextrs::gettext("{name} changed {person}'s role to {role}"),
+            gettext("{name} changed {person}'s role to {role}"),
             Some(("{role}", crate::domain::roles::label(role))),
         ),
     };
@@ -332,11 +399,11 @@ fn servers_line(content: &Value, prev: &Value, name: &str) -> Option<String> {
     let unblocked: Vec<&String> = before.iter().filter(|s| !now.contains(s)).collect();
     match (blocked.as_slice(), unblocked.as_slice()) {
         ([one], []) => Some(fill(
-            &gettextrs::gettext("{name} blocked the server {server}"),
+            &gettext("{name} blocked the server {server}"),
             &[("{name}", name), ("{server}", &clip(one))],
         )),
         ([], [one]) => Some(fill(
-            &gettextrs::gettext("{name} unblocked the server {server}"),
+            &gettext("{name} unblocked the server {server}"),
             &[("{name}", name), ("{server}", &clip(one))],
         )),
         _ => None,
@@ -389,6 +456,78 @@ mod tests {
         line(event_type, content, prev)
             .map(|line| line.text)
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn pack_cleared_reads_removed() {
+        let before = json!({"images": {"cat": {"url": "mxc://example.org/a"}},
+                            "pack": {"display_name": "Kagi"}});
+        let line = super::pack_line(&json!({}), Some(&before), "kagi", "Alice");
+        assert_eq!(line, "Alice removed the sticker pack “Kagi”");
+        // A homeserver can leave out `prev_content`.
+        let line = super::pack_line(&json!({}), None, "kagi", "Alice");
+        assert_eq!(line, "Alice removed the sticker pack “kagi”");
+    }
+
+    #[test]
+    fn pack_first_images_reads_added() {
+        let now = json!({"images": {"cat": {"url": "mxc://example.org/a"}}});
+        assert_eq!(
+            super::pack_line(&now, None, "cats", "Alice"),
+            "Alice added the sticker pack “cats”"
+        );
+        assert_eq!(
+            super::pack_line(&now, Some(&json!({})), "cats", "Alice"),
+            "Alice added the sticker pack “cats”"
+        );
+    }
+
+    #[test]
+    fn pack_lines_follow_images() {
+        let before = json!({"images": {"cat": {"url": "mxc://example.org/a"}}});
+        let now = json!({"images": {}, "pack": {"display_name": "Kagi"}});
+        assert_eq!(
+            super::pack_line(&now, Some(&json!({})), "kagi", "Alice"),
+            "Alice added the sticker pack “Kagi”"
+        );
+        assert_eq!(
+            super::pack_line(&now, Some(&before), "kagi", "Alice"),
+            "Alice changed the sticker pack “Kagi”"
+        );
+        let both = json!({"images": {"dog": {"url": "mxc://example.org/b"}}});
+        assert_eq!(
+            super::pack_line(&both, Some(&before), "", "Alice"),
+            "Alice changed a sticker pack"
+        );
+    }
+
+    #[test]
+    fn invisible_pack_name_falls_back() {
+        let now = json!({"images": {}, "pack": {"display_name": "\u{200b}"}});
+        assert_eq!(
+            super::pack_line(&now, None, "kagi", "Alice"),
+            "Alice added the sticker pack “kagi”"
+        );
+        assert_eq!(
+            super::pack_line(&now, None, "\u{202e}", "Alice"),
+            "Alice added a sticker pack"
+        );
+    }
+
+    #[test]
+    fn setting_line_names_the_type() {
+        assert_eq!(
+            super::setting_line("m.room.future_thing", "Alice"),
+            "Alice changed the room setting “future thing”"
+        );
+        assert_eq!(
+            super::setting_line("m.", "Alice"),
+            "Alice changed a room setting"
+        );
+        let long = format!("m.room.{}", "x".repeat(200));
+        assert!(super::setting_line(&long, "Alice").chars().count() < 120);
+        let bidi = super::setting_line("m.room.a\u{202e}b", "Alice");
+        assert!(!bidi.contains('\u{202e}'), "got {bidi:?}");
     }
 
     #[test]

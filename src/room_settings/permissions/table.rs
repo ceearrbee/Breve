@@ -1,6 +1,4 @@
-//! The "Who can change each setting" table has a row per action, a column per role and a radio at
-//! the lowest role that can do it. An unmatched level shows "Custom · N". Read-only shows marks.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -19,8 +17,8 @@ pub(super) fn group(
     read_only: bool,
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Who can change each setting"))
-        .description(gettextrs::gettext("Minimum role required"))
+        .title(gettext("Who can change each setting"))
+        .description(gettext("Minimum role required"))
         .build();
     let columns = columns::columns(
         permissions.levels.users_default.into(),
@@ -40,7 +38,7 @@ pub(super) fn group(
         let line = i32::try_from(index + 1).unwrap_or_default();
         let held = columns::held(&levels_of(permissions, action), &columns);
         let row = Row {
-            title: gettextrs::gettext(action.title),
+            title: gettext(action.title),
             rules: action.rules.iter().map(|spec| spec.rule.clone()).collect(),
             held,
             level: columns::level_of(held, &columns),
@@ -62,7 +60,7 @@ struct Row {
 }
 
 fn header(grid: &gtk::Grid, columns: &[(Column, i64)]) {
-    let action = caption(&gettextrs::gettext("Action"));
+    let action = caption(&gettext("Action"));
     action.set_xalign(0.0);
     action.set_hexpand(true);
     grid.attach(&action, 0, 0, 1, 1);
@@ -158,12 +156,12 @@ fn custom_cell(row: &Row, level: i64, own: i64, open: bool, asks: &Asks) -> gtk:
     field.set_valign(gtk::Align::Center);
     crate::support::widgets::name_control(
         &field,
-        &gettextrs::gettext("Power level for {action}").replace("{action}", &row.title),
+        &gettext("Power level for {action}").replace("{action}", &row.title),
     );
     let set_button = gtk::Button::from_icon_name("object-select-symbolic");
     set_button.add_css_class("flat");
     set_button.set_valign(gtk::Align::Center);
-    crate::support::widgets::name_control(&set_button, &gettextrs::gettext("Set level"));
+    crate::support::widgets::name_control(&set_button, &gettext("Set level"));
     let write: Rc<dyn Fn()> = {
         let (field, rules, set) = (field.downgrade(), row.rules.clone(), asks.set.clone());
         Rc::new(move || {
@@ -194,7 +192,6 @@ fn as_level(value: f64) -> i64 {
     value.round() as i64
 }
 
-// The radio is centered in a cell that fills its column, so a click on the cell picks it too.
 fn cell_of(radio: &gtk::CheckButton) -> adw::Bin {
     let cell = adw::Bin::builder().child(radio).build();
     let click = gtk::GestureClick::new();
@@ -234,9 +231,7 @@ fn connect_level_click(cell: &gtk::Box, row: &Row, asks: &Asks) {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
+    use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
     use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
     use matrix_sdk::ruma::{int, owned_user_id};
 
@@ -274,11 +269,7 @@ mod tests {
         );
         content.events.insert("m.room.name".into(), int!(75));
         Permissions {
-            levels: RoomPowerLevels::new(
-                RoomPowerLevelsSource::Original(content),
-                &AuthorizationRules::V11,
-                Vec::new(),
-            ),
+            levels: crate::test_support::levels_of(content),
             own: owned_user_id!("@me:example.org"),
             owners: Vec::new(),
             names: std::collections::HashMap::new(),

@@ -4,7 +4,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-/// Minimum time between two requests from one sender that both get a dialog.
 pub(crate) const COOLDOWN: Duration = Duration::from_secs(10);
 
 pub(crate) const OTHERS_PER_MINUTE: usize = 3;
@@ -13,16 +12,14 @@ const MINUTE: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Default)]
 pub(crate) struct VerificationGate {
-    /// Senders with an open dialog, and whether each is this account.
+    /// The value says whether the sender is this account.
     open: HashMap<String, bool>,
     last: HashMap<String, Instant>,
-    /// When each recent dialog for another user opened.
     others: VecDeque<Instant>,
 }
 
 impl VerificationGate {
-    /// `own` marks a request from this account. A request that gets a dialog stays open
-    /// until [`Self::closed`].
+    /// An admitted request stays open until [`Self::closed`].
     pub(crate) fn admit(&mut self, sender: &str, own: bool, now: Instant) -> bool {
         if self.open.contains_key(sender) {
             return false;

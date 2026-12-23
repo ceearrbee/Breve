@@ -1,13 +1,9 @@
-//! Finds the styled ranges of a code block with a `GtkSourceView` buffer. The buffer applies the
-//! Adwaita scheme as text tags, and each tag change starts a new range.
-
 use gtk::prelude::*;
 use sourceview::prelude::*;
 
 use super::syntax::{Span, Style};
 
-/// `language` is a `GtkSourceView` id. `None` if the language or scheme is unknown, or off the GTK
-/// thread, where the library may not run. The ranges don't overlap.
+/// `None` off the GTK thread, where the `GtkSourceView` library may not run.
 pub(super) fn highlight(language: &str, code: &str, dark: bool) -> Option<Vec<Span>> {
     if !gtk::is_initialized_main_thread() {
         return None;
@@ -29,9 +25,8 @@ pub(super) fn highlight(language: &str, code: &str, dark: bool) -> Option<Vec<Sp
     Some(ranges(&buffer, code))
 }
 
-// Returns byte offsets into `code`. Ranges with the plain style are left out.
+// Ranges are byte offsets into `code`.
 fn ranges(buffer: &sourceview::Buffer, code: &str) -> Vec<Span> {
-    // A character offset in the buffer to a byte offset in the text.
     let bytes: Vec<usize> = code
         .char_indices()
         .map(|(at, _)| at)

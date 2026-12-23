@@ -283,9 +283,6 @@ template $RosterView: Adw.Bin {
           orientation: vertical;
           spacing: 6;
         }
-
-        // Otherwise the icon strip holds filters and spaces only. The roster's actions (new, search,
-        // threads, settings) live in the identity header.
       }
       }
 
@@ -367,7 +364,7 @@ template $RosterView: Adw.Bin {
 
                 // The orb of your own state. Each sliding-sync request sends a `set_presence`
                 // value, and the pill below chooses it. A conversation row still has no orb,
-                // because the app asks for nobody else's presence.
+                // as the app asks for nobody else's presence.
                 [overlay]
                 Gtk.Box presence_orb {
                   halign: end;
@@ -409,7 +406,7 @@ template $RosterView: Adw.Bin {
                       xalign: 0;
                       ellipsize: end;
                       // A width floor so the action cluster can't squeeze the name to nothing.
-                      // Four characters, because six widened the column at twice the text size.
+                      // Four characters, as six widened the column at twice the text size.
                       width-chars: 4;
                       styles ["heading", "identity-name"]
                     }
@@ -579,8 +576,7 @@ template $RosterView: Adw.Bin {
         styles ["notice-card"]
       }
 
-      // Find-as-you-type filter and the section sort order. The compose, search and threads actions
-      // live in the identity header above.
+      // Find-as-you-type filter and the section sort order.
       Gtk.Box search_bar {
         spacing: 4;
 
@@ -666,7 +662,7 @@ template $RosterView: Adw.Bin {
           child: Adw.ButtonContent catch_up_content {
             icon-name: "go-jump-symbolic";
             label: _("Open Next Unread");
-            // The label grows with the unread count ("Open Next Unread · 12 conversations").
+            // The label grows with the unread count ("Open Next Unread · 12").
             // Without shrinking, that width becomes the revealer's minimum and a narrow (or
             // collapsing) roster pane can't allocate it: GTK warns on every measure.
             can-shrink: true;
@@ -809,7 +805,7 @@ template $RosterView: Adw.Bin {
       // (`chat-navigation=roster`, no tab strip): then it's the only list of what you have open.
       // Pinned above the scrolling list (it is a switcher, not part of the roster) and outside
       // `content_stack` so every layout has it. Ignores the space, search and quick filters. See
-      // `Roster::open_model`.
+      // `Roster::open`.
       Gtk.Box open_section {
         visible: false;
         orientation: vertical;

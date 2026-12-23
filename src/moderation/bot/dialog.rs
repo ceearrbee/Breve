@@ -1,5 +1,4 @@
-//! The form for a bot command and the notice for one that can't be sent.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use super::CommandText;
@@ -14,8 +13,6 @@ pub(crate) struct Confirm {
     pub(crate) preview: gtk::Label,
 }
 
-/// The exact text follows the reason as the user types it. `done` gets the text the user saw, and a
-/// cancel doesn't call it.
 pub(crate) fn confirm(
     parent: &impl IsA<gtk::Widget>,
     action: BotAction,
@@ -26,13 +23,13 @@ pub(crate) fn confirm(
     done: impl Fn(String) + 'static,
 ) -> Confirm {
     let to_row = adw::ActionRow::builder()
-        .title(gettextrs::gettext("Sent to"))
+        .title(gettext("Sent to"))
         .subtitle(glib::markup_escape_text(destination))
         .subtitle_selectable(true)
         .build();
     to_row.add_css_class("property");
     let reason_row = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Reason (optional)"))
+        .title(gettext("Reason (optional)"))
         .text(reason)
         .build();
     let list = gtk::ListBox::new();
@@ -41,7 +38,7 @@ pub(crate) fn confirm(
     list.append(&to_row);
     list.append(&reason_row);
 
-    let caption = gtk::Label::new(Some(&gettextrs::gettext("Message")));
+    let caption = gtk::Label::new(Some(&gettext("Message")));
     caption.set_xalign(0.0);
     caption.add_css_class("caption-heading");
     let preview = gtk::Label::builder()
@@ -79,12 +76,11 @@ pub(crate) fn confirm(
     extra.append(&card);
 
     let verb = match action {
-        BotAction::Ban => gettextrs::gettext("_Send Ban"),
-        BotAction::Unban => gettextrs::gettext("_Send Unban"),
-        BotAction::Kick => gettextrs::gettext("_Send Remove"),
+        BotAction::Ban => gettext("_Send Ban"),
+        BotAction::Unban => gettext("_Send Unban"),
+        BotAction::Kick => gettext("_Send Remove"),
     };
-    let form =
-        crate::support::dialog::Form::new(&gettextrs::gettext("Moderation Bot"), name, &verb);
+    let form = crate::support::dialog::Form::new(&gettext("Moderation Bot"), name, &verb);
     form.action.set_sensitive(command(reason).is_ok());
     if action != BotAction::Unban {
         form.set_destructive();
@@ -139,11 +135,11 @@ fn shown_text(command: &Result<String, String>) -> String {
 
 fn heading_body(action: BotAction, name: &str) -> String {
     match action {
-        BotAction::Ban => gettextrs::gettext("Sends the message below so the bot bans {name}."),
-        BotAction::Unban => gettextrs::gettext("Sends the message below so the bot unbans {name}."),
-        BotAction::Kick => gettextrs::gettext(
-            "Sends the message below so the bot removes {name} from the rooms it protects.",
-        ),
+        BotAction::Ban => gettext("Sends the message below so the bot bans {name}."),
+        BotAction::Unban => gettext("Sends the message below so the bot unbans {name}."),
+        BotAction::Kick => {
+            gettext("Sends the message below so the bot removes {name} from the rooms it protects.")
+        }
     }
     .replace("{name}", name)
 }
@@ -156,13 +152,8 @@ pub(crate) fn destination_line(name: &str, address: &str) -> String {
     }
 }
 
-/// A toast would disappear too soon, and the user has something to fix.
 pub(crate) fn refuse(parent: &impl IsA<gtk::Widget>, words: &str) {
-    crate::moderation::report_refusal(
-        parent,
-        &gettextrs::gettext("Breve can't send the command"),
-        words,
-    );
+    crate::moderation::report_refusal(parent, &gettext("Breve can't send the command"), words);
 }
 
 #[cfg(test)]

@@ -232,8 +232,7 @@ async fn test_refused_alias_removes_directory_entry() {
 
 #[async_test]
 async fn test_nick_change_resends_avatar() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let id = room_id!("!room:localhost");
     let f = EventFactory::new().room(id);
@@ -272,8 +271,7 @@ async fn test_cleared_nick_writes_account_name() {
     use wiremock::matchers::{method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let id = room_id!("!room:localhost");
     let f = EventFactory::new().room(id);
@@ -316,8 +314,7 @@ async fn test_failed_read_skips_nick_clear() {
     use wiremock::matchers::{method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let id = room_id!("!room:localhost");
     let f = EventFactory::new().room(id);
@@ -349,8 +346,7 @@ async fn test_null_name_clears_room_name() {
     use wiremock::matchers::{method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let id = room_id!("!room:localhost");
     let f = EventFactory::new().room(id);
@@ -384,8 +380,7 @@ async fn test_empty_name_writes_no_name() {
     use wiremock::matchers::{method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let id = room_id!("!room:localhost");
     let f = EventFactory::new().room(id);
@@ -421,8 +416,7 @@ async fn test_missing_name_clears_room_name() {
     use wiremock::matchers::{method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let id = room_id!("!room:localhost");
     let f = EventFactory::new().room(id);
@@ -521,8 +515,7 @@ async fn refuse_account_picture(server: &MatrixMockServer) {
 
 #[async_test]
 async fn test_room_picture_leaves_account_picture() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let id = room_id!("!room:localhost");
     let f = EventFactory::new().room(id);
@@ -555,8 +548,7 @@ async fn test_room_picture_leaves_account_picture() {
 
 #[async_test]
 async fn test_upload_not_account_avatar() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     mount_upload(&server, "mxc://localhost/file").await;
     refuse_account_picture(&server).await;
     let dir = tempfile::tempdir().expect("a directory");
@@ -679,8 +671,7 @@ async fn test_room_avatar_rate_limit_sets_cooldown() {
 
 #[async_test]
 async fn test_account_avatar_429_starts_cooldown() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     mount_rate_limited_upload(&server).await;
 
     let refused = super::account::set_avatar(&client, "image/png", vec![0; 8]).await;
@@ -776,8 +767,7 @@ async fn test_inviter_falls_back_to_localpart() {
     use matrix_sdk::ruma::user_id;
     use matrix_sdk_test::InvitedRoomBuilder;
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let bob = user_id!("@bob:localhost");
 

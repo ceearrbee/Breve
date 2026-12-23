@@ -1,10 +1,7 @@
-//! Confirmation question before a command that opens the room to more users.
-
 use super::super::slash::SlashAction;
 use super::{parse_directory, parse_history, parse_join_rule};
 use crate::domain::widen::{Widening, Words};
 
-/// `None` for commands that don't widen access.
 pub(in crate::chat) fn words(action: &SlashAction) -> Option<Words> {
     let widening = match action {
         SlashAction::JoinRule(rule) => Widening::of_join(&parse_join_rule(rule).ok()?),
@@ -15,6 +12,12 @@ pub(in crate::chat) fn words(action: &SlashAction) -> Option<Words> {
         _ => None,
     }?;
     Some(crate::domain::widen::words(widening))
+}
+
+pub(in crate::chat) fn opens_room(action: &SlashAction) -> bool {
+    let requests = matches!(action, SlashAction::JoinRule(rule)
+        if parse_join_rule(rule) == Ok(matrix_sdk::ruma::events::room::join_rules::JoinRule::Knock));
+    requests || words(action).is_some()
 }
 
 #[cfg(test)]

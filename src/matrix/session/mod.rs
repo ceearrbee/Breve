@@ -1,5 +1,4 @@
-//! Session login, storage and restore. Session, store path and passphrase go to the OS keyring
-//! through [`oo7`], never plain to disk. A soft logout keeps the session for relogin.
+//! Session, store path and passphrase go to the OS keyring through [`oo7`], never plain to disk.
 
 #[cfg(windows)]
 use crate::support::windows_keyring as oo7;
@@ -32,7 +31,7 @@ use url::Url;
 
 use crate::config::APP_ID;
 
-// Logout and a rejected token clear it. Late tasks then send no request with a dead token.
+// Logout and a rejected token clear the flag. Late tasks then send no request with a dead token.
 static SESSION_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 mod cache_backup;
@@ -58,7 +57,7 @@ pub(crate) use profile::{account_profile, AccountProfile};
 pub(crate) use tokens::*;
 
 pub(crate) fn set_session_active(active: bool) {
-    // A new session advances the generation. Tasks begun between sessions then lose their writes.
+    // A new session advances the generation, so tasks begun between sessions lose their writes.
     if active && !session_active() {
         crate::support::session_scope::advance();
     }
@@ -70,7 +69,6 @@ pub(crate) fn session_active() -> bool {
 }
 
 const KEYRING_ATTR_TYPE: &str = "matrix-session";
-// Device display name at login, which other clients show in their session lists.
 const DEVICE_NAME: &str = "Breve";
 const PASSPHRASE_LEN: usize = 48;
 
@@ -98,14 +96,13 @@ pub(crate) enum SessionError {
     NoBrowser,
     #[error("a saved session is on this device")]
     SavedSessionPresent,
-    /// The proxy setting gives no client, and nothing goes out direct in its place.
+    /// A bad proxy setting gives no client, so nothing goes out direct in its place.
     #[error("the proxy setting is not usable: {0}")]
     Proxy(String),
 }
 
 from_panicked!(SessionError, |panicked| Self::Sdk(panicked.into()));
 
-// `OAuthSession` is not `Serialize`. This keeps the client ID and user session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoredOAuth {
     client_id: String,
@@ -118,7 +115,7 @@ enum StoredAuth {
     OAuth(StoredOAuth),
 }
 
-// Kept in the keyring; `Debug` never prints the passphrase or tokens.
+// Kept in the keyring. `Debug` must never print the passphrase or tokens.
 #[derive(Clone, Serialize, Deserialize)]
 struct StoredSession {
     homeserver: String,
@@ -143,16 +140,13 @@ impl std::fmt::Debug for StoredSession {
     }
 }
 
-// `persist` writes it with the session so the next restore opens the same stores.
 static CACHE_STORE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
-// The stored path, or this home's for a session saved before the path was kept.
 fn cache_store(stored: Option<&str>) -> PathBuf {
     stored.map_or_else(|| cache_dir().join("store"), PathBuf::from)
 }
 
-// An absolute path named `store` or `store-<hex>` with an app ID component, as the cache stores
-// are. `.` or `..` segments are refused: the keyring item could be altered.
+// The keyring item could be altered, so `.` or `..` segments are refused.
 fn is_breve_cache_store(path: &std::path::Path) -> bool {
     let named = path
         .file_name()
@@ -163,7 +157,7 @@ fn is_breve_cache_store(path: &std::path::Path) -> bool {
                     !hex.is_empty() && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
                 })
         });
-    // `components` drops a `.` inside a path. The segments come from the text.
+    // `components` drops a `.` inside a path, so the segments come from the text.
     let plain = !path
         .to_string_lossy()
         .split('/')
@@ -186,7 +180,7 @@ fn keyring_attributes() -> HashMap<&'static str, &'static str> {
     HashMap::from([("application", APP_ID), ("type", KEYRING_ATTR_TYPE)])
 }
 
-// Shown by Passwords and Keys. Lookup goes by the attributes, never by this name.
+// Lookup goes by the attributes, never by this name.
 fn keyring_label(user_id: Option<&str>) -> String {
     user_id.map_or_else(|| "Breve".to_owned(), |user| format!("Breve ({user})"))
 }
@@ -215,8 +209,8 @@ fn random_passphrase() -> String {
     Alphanumeric.sample_string(&mut rand::rng(), PASSPHRASE_LEN)
 }
 
-// Use `Client::session`, never `matrix_auth().session()`, which returns a `MatrixSession` even for
-// OAuth. The refresh would hit the legacy endpoint and fail.
+// Never `matrix_auth().session()`: it returns a `MatrixSession` even for OAuth, and the refresh
+// would hit the legacy endpoint.
 fn stored_auth(client: &Client) -> Result<StoredAuth, SessionError> {
     match client.session() {
         Some(AuthSession::Matrix(session)) => Ok(StoredAuth::Matrix(session)),
@@ -290,8 +284,8 @@ async fn stored_in(
 
 pub(crate) struct SavedSession(StoredSession);
 
-/// `None` on first start or with stores gone or half gone. The entry stays for the next sign-in to
-/// replace. Opening it would give the old device an empty crypto store.
+/// `None` on first start or with stores gone or half gone. The keyring entry stays for the next
+/// sign-in to replace. Opening it would give the old device an empty crypto store.
 pub(crate) async fn read_saved_session() -> Result<Option<SavedSession>, SessionError> {
     let keyring = crate::profile::keyring::open().await?;
     saved_in(&keyring, parked::own_tag(), &session_dir()).await
@@ -312,13 +306,13 @@ async fn saved_in(
     Ok(Some(SavedSession(stored)))
 }
 
-// Only a store of this home counts. Another home sharing the keyring keeps its stores elsewhere.
+// Another home sharing the keyring keeps its stores elsewhere.
 fn is_own_store_gone(db_path: &std::path::Path, session_dir: &std::path::Path) -> bool {
     db_path.starts_with(session_dir) && stores_are_gone(db_path)
 }
 
 // A half-wiped store would open with a new crypto account under the old device ID. An unreadable
-// store is not gone, and the open says why.
+// store is not gone.
 fn stores_are_gone(db_path: &std::path::Path) -> bool {
     match std::fs::metadata(db_path.join(store_key::CRYPTO_DB)) {
         Ok(_) => false,
@@ -326,8 +320,8 @@ fn stores_are_gone(db_path: &std::path::Path) -> bool {
     }
 }
 
-/// Not the application's session until [`OpenedSession::keep`]. A late start attempt therefore
-/// takes no session generation and rotates no token.
+/// Not the application's session until [`OpenedSession::keep`], so a late start attempt takes no
+/// session generation and rotates no token.
 pub(crate) struct OpenedSession {
     client: Client,
     db_path: String,
@@ -354,8 +348,7 @@ pub(crate) async fn open_saved_session(saved: SavedSession) -> Result<OpenedSess
     })
 }
 
-// Builds the client of a stored session and restores its auth. Neither step sends a request, so a
-// start with no network opens the session.
+// Neither step sends a request, so a start with no network opens the session.
 async fn open_stored(stored: StoredSession) -> Result<Client, SessionError> {
     let client = build_client(
         Homeserver::Known(&stored.homeserver),
@@ -386,9 +379,8 @@ async fn open_stored(stored: StoredSession) -> Result<Client, SessionError> {
     Ok(client)
 }
 
-// Used for a token the server rejected, where the revoke in `logout` fails. It sends no request.
+// For a token the server rejected. It sends no request.
 async fn forget_keyring() -> Result<(), SessionError> {
-    // The parked session holds the passphrase of the same stores.
     if let Err(error) = parked::discard().await {
         tracing::warn!(%error, "failed to delete parked session");
     }
@@ -404,11 +396,8 @@ async fn forget_keyring() -> Result<(), SessionError> {
     Ok(())
 }
 
-// Removes the encrypted stores on disk so the next login can't collide with them.
-// `fresh_client` removes old stores too.
 fn wipe_local_stores() -> std::io::Result<()> {
-    // The cache store can be in the other home, so this removes only paths shaped like a Breve
-    // store.
+    // The cache store can be in the other home, so remove only paths shaped like a Breve store.
     let remembered = remembered_cache_store()
         .map(PathBuf::from)
         .filter(|path| is_breve_cache_store(path));
@@ -436,7 +425,6 @@ pub(crate) struct LoggedOut {
 }
 
 impl LoggedOut {
-    /// The sign-out task panicked. Neither step is known to have finished.
     pub(crate) fn stopped(panicked: crate::support::runtime::Panicked) -> Self {
         Self {
             server: Err(panicked.into()),
@@ -445,8 +433,8 @@ impl LoggedOut {
     }
 }
 
-// Uses the OAuth server if the session came from one. A token the homeserver doesn't know means
-// the session is already gone, and that answer is not a failure.
+// A token the homeserver doesn't know means the session is already gone, and that answer is not a
+// failure.
 async fn revoke_on_server(client: &Client) -> Result<(), SessionError> {
     if client.oauth().full_session().is_some() {
         return client.oauth().logout().await.map_err(Into::into);
@@ -463,8 +451,7 @@ fn refreshes_before_revoke(client: &Client) -> bool {
     client.oauth().full_session().is_some() && session_can_refresh(client.session_tokens())
 }
 
-// A session the refresh finds gone is already revoked. Another refresh failure (no network, server
-// error) still tries the revoke with the token at hand.
+// A session the refresh finds gone is already revoked. Other refresh failures still try the revoke.
 async fn revoke_live(client: &Client) -> Result<(), SessionError> {
     if refreshes_before_revoke(client) {
         match client.oauth().refresh_access_token().await {
@@ -478,8 +465,7 @@ async fn revoke_live(client: &Client) -> Result<(), SessionError> {
     revoke_on_server(client).await
 }
 
-// This matches `M_UNKNOWN_TOKEN` for a gone session. A soft logout keeps the device and doesn't
-// count.
+// A soft logout keeps the device, so it doesn't count as a gone session.
 fn is_unknown_token(error: &matrix_sdk::HttpError) -> bool {
     matches!(
         error.client_api_error_kind(),
@@ -487,8 +473,8 @@ fn is_unknown_token(error: &matrix_sdk::HttpError) -> bool {
     )
 }
 
-// Deleted before and after `revoke`. A quit during it then leaves nothing to restore, even if a
-// refresh saves the session again. The second result counts.
+// Deleted before and after `revoke`: a quit during it leaves nothing to restore, even if a refresh
+// saves the session again.
 async fn revoke_between_forgets<S, F, Fut>(
     revoke: impl std::future::Future<Output = S>,
     forget: F,
@@ -518,11 +504,10 @@ pub(crate) async fn forget_saved_session() {
 
 const FORGET_LIMIT: Duration = Duration::from_secs(5);
 
-/// The local part runs whatever the server answers, and a failed step doesn't stop the next.
 pub(crate) async fn logout(client: &Client) -> LoggedOut {
     let (server, saved) = revoke_between_forgets(revoke_live(client), forget_keyring).await;
 
-    // A manager token outlives the session on the manager. It goes with it.
+    // A manager token outlives the session on the manager, so it is deleted with the session.
     if let Some(user) = client.user_id() {
         crate::logging::warn_err(
             "failed to delete integration manager tokens",

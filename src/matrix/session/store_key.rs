@@ -1,5 +1,5 @@
-//! Key of the SQLite stores. The random passphrase is also unpadded base64 of 36 bytes, which
-//! lets the SDK skip PBKDF2 (`high_entropy_passphrase`).
+//! The random passphrase is also unpadded base64 of 36 bytes, which lets the SDK skip PBKDF2
+//! (`high_entropy_passphrase`).
 
 use std::path::Path;
 
@@ -7,20 +7,17 @@ use matrix_sdk::SqliteStoreConfig;
 use matrix_sdk_base::crypto::vodozemac::{base64_decode, base64_encode};
 use matrix_sdk_sqlite::Base64Variant;
 
-// Present in the state store directory once every store opened with the key. Until then a store
-// that fails with the key falls back to the passphrase, and nothing is deleted. The SDK re-wraps an
-// older store's cipher on first open. An older Breve can't open a converted store.
+// `MARKER` is present once every store opened with the key. Until then a store that fails with the
+// key falls back to the passphrase, and nothing is deleted. The SDK re-wraps an older store's
+// cipher on first open. An older Breve can't open a converted store.
 pub(super) const MARKER: &str = "breve-store-key";
-/// A store without it has lost its device keys.
 pub(super) const CRYPTO_DB: &str = "matrix-sdk-crypto.sqlite3";
 const MIN_KEY_BYTES: usize = 24;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum KeyPlan {
     Passphrase,
-    /// New or marked store: key only, no fallback.
     Key,
-    /// Older store: try the key, fall back to the passphrase.
     Convert,
 }
 
@@ -31,15 +28,13 @@ pub(super) enum Step {
     Fail,
 }
 
-/// `Some` if `passphrase` is canonical unpadded base64 of at least [`MIN_KEY_BYTES`]. The SDK
-/// re-encodes the bytes to read an older store, so a passphrase that doesn't round-trip is not a
-/// key.
+/// The SDK re-encodes the bytes to read an older store, so a passphrase that doesn't round-trip is
+/// not a key.
 pub(super) fn key_bytes(passphrase: &str) -> Option<Vec<u8>> {
     let bytes = base64_decode(passphrase).ok()?;
     (bytes.len() >= MIN_KEY_BYTES && base64_encode(&bytes) == passphrase).then_some(bytes)
 }
 
-/// `exists` means a state or crypto database is there, `marked` that the marker is.
 pub(super) fn plan(passphrase: &str, exists: bool, marked: bool) -> KeyPlan {
     if key_bytes(passphrase).is_none() {
         KeyPlan::Passphrase
@@ -80,7 +75,6 @@ pub(super) fn with_secret(
     }
 }
 
-/// A failed write only costs one more conversion check at the next start.
 pub(super) fn mark(db_path: &Path) {
     if let Err(error) = crate::support::paths::write_private(&db_path.join(MARKER), b"key\n") {
         tracing::warn!(%error, "failed to mark store as opened with its key");

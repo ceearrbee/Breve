@@ -1,47 +1,36 @@
-//! Non-widget state of a timeline view: read position, focus, scroll, notices, picker, completion.
-
 use std::cell::{Cell, RefCell};
 
 use super::super::*;
 
 #[derive(Default)]
 pub(crate) struct ReadPosition {
-    /// Set when an unread room opens with "restore read position" on. Batches scroll to
-    /// the "New messages" divider until it shows or the grace period ends.
     pub(crate) pending_restore: std::cell::Cell<bool>,
-    /// Saved scroll anchor (event ID, top offset). Batches retry until it shows or grace expires.
+    /// Saved scroll anchor: (event ID, top offset).
     pub(crate) pending_place: RefCell<Option<(String, f64)>>,
-    /// Bumped per armed open, so a fallback from an earlier open leaves a later one alone.
     pub(crate) place_round: std::cell::Cell<u32>,
-    /// First unread event of this open, captured before the divider moves. See `unread_jump`.
     pub(crate) first_unread: RefCell<Option<String>>,
-    /// Index where `first_unread` was last found, which avoids a timeline walk on each scroll
-    /// frame.
     pub(crate) first_unread_at: std::cell::Cell<Option<u32>>,
     pub(crate) unread_capture: std::cell::Cell<u8>,
     /// Fully-read marker at open. If no batch shows the divider, the unread start is older than the
-    /// loaded page and the pill walks back to this event.
+    /// loaded page.
     pub(crate) fully_read: RefCell<Option<String>>,
     pub(crate) divider_seen: std::cell::Cell<bool>,
-    /// Generation of the newest pill arming. Markers and timers from older armings do nothing.
     pub(crate) unread_arm: crate::support::generation::Generation,
     pub(crate) wants_marker: std::cell::Cell<bool>,
-    /// The user marked the room unread this open, so no receipt is sent until the next open.
     pub(crate) hold_receipts: std::cell::Cell<bool>,
-    /// Set on a restore open. The fully-read marker waits for the bottom to keep the divider.
+    /// On a restore open the fully-read marker waits for the bottom, to keep the divider.
     pub(crate) defer_fully_read: std::cell::Cell<bool>,
     pub(crate) pending_receipt: std::cell::Cell<super::receipt::Queued>,
     pub(crate) rollback: super::receipt::Rollback,
 }
 
 impl ReadPosition {
-    /// Receipt levels only go up.
     pub(crate) fn queue_receipt(&self, advance_fully_read: bool) {
         let queued = self.pending_receipt.get().merge(advance_fully_read);
         self.pending_receipt.set(queued);
     }
 
-    /// Takes the queued receipt: `Some(true)` also moves the fully-read marker.
+    /// `Some(true)` also moves the fully-read marker.
     pub(crate) fn take_receipt(&self) -> Option<bool> {
         match self.pending_receipt.take() {
             super::receipt::Queued::Nothing => None,
@@ -63,7 +52,6 @@ impl ReadPosition {
         self.rollback.reset();
     }
 
-    /// Returns whether a position is waiting.
     pub(crate) fn arm_place(&self, place: Option<(String, f64)>) -> bool {
         let found = place.is_some();
         self.place_round.set(self.place_round.get().wrapping_add(1));
@@ -71,16 +59,10 @@ impl ReadPosition {
         found
     }
 
-    pub(crate) fn place_round(&self) -> u32 {
-        self.place_round.get()
-    }
-
-    /// Returns whether a position armed in `round` was still waiting.
     pub(crate) fn drop_place(&self, round: u32) -> bool {
         self.place_round.get() == round && self.pending_place.take().is_some()
     }
 
-    /// Resets the pill, so the next `capture` batches look for the divider.
     pub(crate) fn arm_unread(&self, capture: u8) {
         self.first_unread.replace(None);
         self.fully_read.replace(None);
@@ -119,18 +101,13 @@ impl ReadPosition {
 #[derive(Default)]
 pub(crate) struct CompletionData {
     pub(crate) members: RefCell<Vec<(String, String)>>,
-    /// Wall-clock ms of the member snapshot, 0 if none. An old one makes `@` refetch.
+    /// Wall-clock ms of the member snapshot, 0 if none.
     pub(crate) members_loaded_at: Cell<i64>,
     pub(crate) members_loading: Cell<bool>,
-    /// True when the power level allows `@room`, and `@` completion then offers it.
     pub(crate) can_notify_room: Cell<bool>,
-    /// Avatars shown by completion (size-bounded), so a rebuild fetches each avatar only once.
-    /// `None` is no avatar.
     pub(crate) member_avatars: RefCell<std::collections::HashMap<String, Option<gdk::Paintable>>>,
-    /// `im.ponies` sticker packs of this room, set on open. The sticker button needs a pack.
     pub(crate) stickers: RefCell<Vec<crate::chat::stickers::StickerPack>>,
     pub(crate) emoticons: RefCell<Vec<crate::chat::stickers::Emoticon>>,
-    /// When the packs last arrived. Only stale packs reload, which keeps an open picker's grid.
     pub(crate) stickers_fetched: std::cell::Cell<Option<(std::time::Instant, u64)>>,
     pub(crate) rooms: RefCell<Vec<(String, String)>>,
     pub(crate) rooms_loaded_at: Cell<i64>,
@@ -140,8 +117,8 @@ pub(crate) struct CompletionData {
 }
 
 impl CompletionData {
-    /// Clears members, avatars and packs of the room being left. Otherwise a `:shortcode:` could send an
-    /// image from the previous room before the next packs arrive.
+    /// Must clear on leave, else a `:shortcode:` could send an image from the previous room before
+    /// the next packs arrive.
     pub(crate) fn leave_room(&self) {
         self.members.replace(Vec::new());
         self.members_loaded_at.set(0);
@@ -154,19 +131,15 @@ impl CompletionData {
     }
 }
 
-/// View opened at one event instead of the live timeline (`chat/focus.rs`).
 #[derive(Default)]
 pub(crate) struct FocusState {
-    /// `None` for the live timeline.
     pub(crate) target: RefCell<Option<String>>,
     pub(crate) at_end: Cell<bool>,
     pub(crate) ticket: crate::support::generation::Generation,
     pub(crate) stamp: Cell<u64>,
     pub(crate) pending: RefCell<Option<String>>,
-    /// Commands posted from a focused view, held until the live timeline opens.
     pub(crate) posts: RefCell<Vec<crate::matrix::TimelineCommand>>,
     pub(crate) posts_room: RefCell<Option<String>>,
-    /// The next open goes to the newest message, unread or not.
     pub(crate) force_bottom: Cell<bool>,
 }
 
@@ -175,7 +148,7 @@ impl FocusState {
         self.target.borrow().is_some()
     }
 
-    /// Returns the request's ticket, or `None` if `event_id` is already loading.
+    /// `None` if `event_id` is already loading.
     pub(crate) fn start(&self, event_id: &str) -> Option<u64> {
         if self.pending.borrow().as_deref() == Some(event_id) {
             return None;
@@ -184,7 +157,6 @@ impl FocusState {
         Some(self.ticket.bump())
     }
 
-    /// Whether `ticket` is still current. A current answer ends the request.
     pub(crate) fn finish_request(&self, ticket: u64) -> bool {
         let current = self.ticket.is_current(ticket);
         if current {
@@ -193,7 +165,6 @@ impl FocusState {
         current
     }
 
-    /// Cancels a loading request and returns to the live timeline.
     pub(crate) fn forget(&self) {
         self.ticket.bump();
         self.pending.replace(None);
@@ -201,7 +172,6 @@ impl FocusState {
         self.at_end.set(false);
     }
 
-    /// True for the first held post, whose room becomes the room of the batch.
     pub(crate) fn hold(&self, post: crate::matrix::TimelineCommand, room: Option<String>) -> bool {
         let first = self.posts.borrow().is_empty();
         if first {
@@ -218,24 +188,16 @@ impl FocusState {
 
 #[derive(Default)]
 pub(crate) struct ScrollState {
-    /// Pins the view to the bottom as content grows. A row lands after `scroll_to_bottom`, and
-    /// `changed` re-pins until the layout settles.
+    /// A row lands after `scroll_to_bottom`, so `changed` re-pins until the layout settles.
     pub(crate) stick_bottom: Cell<bool>,
-    /// What releases the pin, and a follow that waits for map. See `follow.rs`.
     pub(crate) follow: crate::chat::follow::Follow,
     pub(crate) jump_animation: RefCell<Option<adw::TimedAnimation>>,
-    /// Pages auto-fill may still request. This caps history loading in a room of mostly hidden
-    /// events.
     pub(crate) autofill_budget: Cell<u32>,
-    /// Running walk back through older history. A second request for the same event reuses it.
     pub(crate) event_walk: RefCell<Option<crate::chat::jump::Walk>>,
     pub(crate) walk_serial: crate::support::generation::Generation,
     pub(in crate::chat) return_trip: RefCell<crate::chat::place::return_place::Trip>,
     pub(in crate::chat) landing: RefCell<crate::chat::place::return_place::Landing>,
-    /// Pages of older history the user scrolled for. Past a limit, a tip suggests Jump to a date.
     pub(crate) pages_back: Cell<u32>,
-    /// Set during our follow-scrolls, so the `upper` and `page-size` changes they cause are
-    /// ignored.
     pub(crate) auto_scrolling: Cell<bool>,
 }
 
@@ -250,7 +212,6 @@ impl ScrollState {
         self.autofill_budget.set(AUTOFILL_MAX_PAGES);
     }
 
-    /// Returns the new count, or `None` while pinned to the bottom.
     pub(crate) fn count_page_back(&self) -> Option<u32> {
         if self.stick_bottom.get() {
             return None;
@@ -270,7 +231,6 @@ impl ScrollState {
     }
 }
 
-/// Predecessor room whose timeline shows above this one after an upgrade. See `earlier_room.rs`.
 #[derive(Default)]
 pub(crate) struct EarlierState {
     pub(crate) log: std::cell::OnceCell<TimelineLog>,
@@ -285,12 +245,10 @@ impl EarlierState {
         self.state.get() == crate::chat::earlier_room::EarlierRoom::Shown
     }
 
-    /// True when the earlier timeline reached its start, or isn't shown.
     pub(crate) fn reached_start(&self) -> bool {
         !self.is_shown() || self.log.get().is_some_and(TimelineLog::reached_start)
     }
 
-    /// Asks for a page of the earlier room and returns `false` when it isn't shown.
     pub(crate) fn request_page(&self) -> bool {
         if !self.is_shown() {
             return false;
@@ -322,26 +280,21 @@ impl EarlierState {
     }
 }
 
-/// Watchers and state for the notices above the composer: successor, removal, identity change.
 #[derive(Default)]
 pub(crate) struct NoticeState {
     pub(crate) successor_watch: RefCell<Option<glib::JoinHandle<()>>>,
     pub(crate) removal_watch: RefCell<Option<glib::JoinHandle<()>>>,
-    /// Another user removed or banned this user, so drop, paste and the confirm dialog send
-    /// nothing.
+    pub(crate) partner_invite_watch: RefCell<Option<glib::JoinHandle<()>>>,
     pub(crate) removed: Cell<bool>,
-    /// Room has the `m.server_notice` tag, so the user can't post.
     pub(crate) server_notice: Cell<bool>,
     pub(crate) server_notice_watch: RefCell<Option<(glib::Object, glib::SignalHandlerId)>>,
     pub(crate) identity_watch: RefCell<Option<glib::JoinHandle<()>>>,
     pub(crate) identity_changes: RefCell<crate::domain::identity_change::ChangeList>,
-    /// Change the notice shows and when it last changed. A click waits for the notice to settle.
     pub(crate) identity_shown: RefCell<Option<crate::domain::identity_change::IdentityChange>>,
     pub(crate) identity_changed_at: Cell<Option<std::time::Instant>>,
 }
 
 impl NoticeState {
-    /// A new change restarts the click wait from `now`.
     pub(crate) fn shown_change(
         &self,
         now: std::time::Instant,
@@ -354,7 +307,6 @@ impl NoticeState {
     }
 }
 
-/// Puts `handle` in `slot` and aborts the watcher it replaces.
 pub(crate) fn rewatch(slot: &RefCell<Option<glib::JoinHandle<()>>>, handle: glib::JoinHandle<()>) {
     if let Some(previous) = slot.replace(Some(handle)) {
         previous.abort();
@@ -367,26 +319,20 @@ pub(crate) struct PickerState {
     /// Generation of the last close, so a fill that waited on consent can tell it from a new fill.
     pub(crate) gif_retired: Cell<u64>,
     pub(crate) search_generation: crate::support::generation::Generation,
-    /// This is bumped on close. A pack answer from before the close fills the cache, not the grid.
     pub(crate) sticker_generation: crate::support::generation::Generation,
-    /// Bumped per pack refresh so an older answer can't replace a newer one.
     pub(crate) pack_refresh: crate::support::generation::Generation,
-    /// What the next pick does. It's set each time the picker is shown.
     pub(crate) target: RefCell<PickTarget>,
     pub(in crate::chat) shell: RefCell<Option<crate::chat::expression_shell::PickerShell>>,
     pub(crate) search_opener: RefCell<Option<SearchOpener>>,
 }
 
 impl PickerState {
-    /// Called on close so late answers don't fill a grid nobody sees.
     pub(crate) fn retire_requests(&self) {
         self.gif_retired.set(self.gif_generation.bump());
         self.search_generation.bump();
         self.sticker_generation.bump();
     }
 
-    /// The stamp for a GIF fill that waited on consent: `asked` if still current, else a new
-    /// one, unless a newer fill started meanwhile.
     pub(crate) fn consent_stamp(&self, asked: u64) -> u64 {
         if self.gif_retired.get() == self.gif_generation.current() {
             self.gif_generation.bump()
@@ -536,13 +482,13 @@ mod read_tests {
     fn later_place_survives_earlier_fallback() {
         let read = ReadPosition::default();
         assert!(read.arm_place(Some(("$a".into(), 4.0))));
-        let first = read.place_round();
+        let first = read.place_round.get();
         assert!(!read.arm_place(None));
         assert!(read.arm_place(Some(("$b".into(), 2.0))));
         assert!(!read.drop_place(first));
         assert!(read.pending_place.borrow().is_some());
-        assert!(read.drop_place(read.place_round()));
-        assert!(!read.drop_place(read.place_round()));
+        assert!(read.drop_place(read.place_round.get()));
+        assert!(!read.drop_place(read.place_round.get()));
     }
 
     #[test]

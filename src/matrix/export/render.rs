@@ -1,5 +1,3 @@
-//! Renders an [`Export`] to each output format, and each renderer is pure.
-
 use glib::markup_escape_text as escape;
 use std::fmt::Write as _;
 
@@ -32,7 +30,6 @@ pub(super) fn markdown(export: &Export) -> String {
     let mut out = format!(
         "# {}\n\n`{}` - {}\n",
         markdown_name(&export.room_name),
-        // A code span ends at a backtick.
         one_line(&export.room_id).replace('`', "'"),
         export.coverage()
     );
@@ -42,15 +39,11 @@ pub(super) fn markdown(export: &Export) -> String {
             day.clone_from(&message.date);
             let _ = write!(out, "\n## {day}\n\n");
         }
-        // Blockquote the body so multi-line messages and their Markdown stay inside the message.
-        // Raw HTML doesn't render, but `![...](...)` loads an image from its URL (see
-        // `escape_angles`).
         let mut body: Vec<String> = lines_of(&message.body)
             .iter()
             .map(|line| escape_angles(line))
             .collect();
         if message.action {
-            // Backslash-escape the asterisk, else Markdown makes a list of the line.
             let first = body.first().map_or("", String::as_str);
             let lead = action_line(&markdown_name(&message.sender), first);
             body = std::iter::once(format!("\\{lead}"))
@@ -75,15 +68,11 @@ pub(super) fn markdown(export: &Export) -> String {
     out
 }
 
-// Escapes each `<` and `![` so no raw HTML starts and no image loads. A run of backslashes
-// before either gets an odd count. An even count leaves the `<` live. Every other
-// backslash stays, so a path in a code span or fence keeps its text.
 fn escape_angles(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut run = 0_usize;
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
-        // An even run of backslashes escapes nothing, so `<` and `![` stay live.
         let picture = c == '!' && chars.peek() == Some(&'[');
         if (c == '<' || picture) && run.is_multiple_of(2) {
             out.push('\\');
@@ -94,7 +83,7 @@ fn escape_angles(line: &str) -> String {
     out
 }
 
-// Whether `c` breaks a line in some reader, while `str::lines` sees only `\n`.
+// Some readers break a line where `str::lines` doesn't.
 fn breaks_line(c: char) -> bool {
     matches!(
         c,
@@ -109,15 +98,12 @@ fn lines_of(body: &str) -> Vec<String> {
         .collect()
 }
 
-// Replaces each control character except tab with a space. An escape sequence in a body then
-// can't move the cursor of a terminal showing the file.
 fn no_controls(line: &str) -> String {
     line.chars()
         .map(|c| if c.is_control() && c != '\t' { ' ' } else { c })
         .collect()
 }
 
-// Puts a remote name on one line so it can't start a forged entry.
 fn one_line(name: &str) -> String {
     let flat: String = name
         .chars()
@@ -129,7 +115,6 @@ fn one_line(name: &str) -> String {
             }
         })
         .collect();
-    // A right-to-left override turns the rest of the line around.
     crate::support::chars::visible(&flat)
 }
 
@@ -163,8 +148,7 @@ pub(super) fn json(export: &Export) -> String {
 const SENDER_HUES: [&str; 8] = crate::domain::space_color::SENDER_LIGHT;
 const SENDER_HUES_DARK: [&str; 8] = crate::domain::space_color::SENDER_DARK;
 
-/// A web page with one inline stylesheet, no scripts and no requests. A file with a
-/// local copy links to it, and other files are named by their `mxc://` URI.
+/// The page has no scripts and makes no requests.
 pub(super) fn html(export: &Export) -> String {
     let mut out = String::with_capacity(export.messages.len() * 160 + STYLE.len());
     let _ = write!(
@@ -205,7 +189,6 @@ fn write_message(out: &mut String, message: &ExportedMessage) {
         sender_id = escape(&message.sender_id),
         time = escape(&message.time),
     );
-    // An action names its sender, and it has a line even with no text.
     if message.action || !message.body.trim().is_empty() {
         let (class, text) = if message.action {
             (
@@ -251,8 +234,6 @@ fn write_attachment(out: &mut String, attachment: &ExportedAttachment) {
         return;
     };
     let (href, name) = (escape(local), escape(&one_line(&attachment.file_name)));
-    // No link around an image. The sender names the file, and a page or SVG opened by a click
-    // would run its script. An `<img>` runs none.
     let shown = match attachment.kind.as_str() {
         "images" => format!("<img src=\"{href}\" alt=\"{name}\" loading=\"lazy\">"),
         "video" => format!("<video controls preload=\"metadata\" src=\"{href}\"></video>"),
@@ -271,8 +252,6 @@ fn write_attachment(out: &mut String, attachment: &ExportedAttachment) {
     );
 }
 
-// Whether the link would copy data that the image, video or audio element already holds in the
-// page.
 fn embeds_twice(local: &str, kind: &str) -> bool {
     local.starts_with("data:") && matches!(kind, "images" | "video" | "audio")
 }

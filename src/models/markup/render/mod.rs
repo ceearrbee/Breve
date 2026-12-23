@@ -1,6 +1,3 @@
-//! Writes Pango markup from a sanitized Matrix `formatted_body`. Pango has no block model, so
-//! block elements become line breaks. Text and attribute values are escaped.
-
 use ruma_html::{NodeData, NodeRef};
 
 mod code_colors;
@@ -42,15 +39,12 @@ fn breaks_line(name: &str) -> bool {
     )
 }
 
-/// Whitespace at this edge is invisible in HTML (the sibling ends the line or the parent is a
-/// block). HTML collapses it, Pango doesn't.
+/// HTML collapses whitespace at this edge. Pango doesn't.
 pub(super) fn at_line_edge(sibling: Option<NodeRef>, parent: Option<NodeRef>) -> bool {
     match sibling {
         Some(sibling) => sibling
             .as_element()
             .is_some_and(|element| breaks_line(element.name.local.as_ref())),
-        // With no sibling, the document root and a block parent are both edges. An inline
-        // parent (`<b>`, `<a>`) is not.
         None => parent.is_none_or(|parent| {
             parent
                 .as_element()
@@ -81,8 +75,7 @@ pub(super) fn collapse_whitespace(text: &str, trim_start: bool, trim_end: bool) 
             in_whitespace = true;
             continue;
         }
-        // One space replaces each run, even at an edge. The space in `<b>bold</b> text` belongs to
-        // the author.
+        // One space replaces each run, even at an edge, so the space in `<b>bold</b> text` stays.
         if in_whitespace {
             out.push(' ');
         }
@@ -101,21 +94,19 @@ pub(super) fn collapse_whitespace(text: &str, trim_start: bool, trim_end: bool) 
     kept.to_owned()
 }
 
-/// Desktop state the render's colors depend on. Default is the light scheme, normal contrast.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Look {
     pub(crate) high_contrast: bool,
     pub(crate) dark: bool,
 }
 
-// Set by the UI. This layer never reads widget state.
+// Set by the UI, as this layer never reads widget state.
 static LOOK_SOURCE: std::sync::OnceLock<fn() -> Look> = std::sync::OnceLock::new();
 
 pub(crate) fn set_look_source(source: fn() -> Look) {
     let _ = LOOK_SOURCE.set(source);
 }
 
-/// Default if no source is set, as in tests.
 pub(super) fn current_look() -> Look {
     LOOK_SOURCE
         .get()
@@ -125,11 +116,8 @@ pub(super) fn current_look() -> Look {
 #[derive(Debug, Default)]
 pub(super) struct Render {
     pub(super) revealed: bool,
-    /// Marks each user mention with an avatar sentinel ([`super::mention_avatars::SENTINEL`])
-    /// and collects the user IDs in order. `None` marks nothing.
     pub(super) mention_avatars: Option<std::cell::RefCell<Vec<String>>>,
     pub(super) look: Look,
-    /// Looked up before a render off the GTK thread. `None` looks them up during the render.
     pub(super) links: Option<std::sync::Arc<LinkNames>>,
     pub(super) code: CodeColors,
 }
@@ -145,7 +133,6 @@ impl Render {
         }
     }
 
-    /// Same look and links, marks no avatars.
     pub(super) fn plain_in(&self, revealed: bool) -> Self {
         Self {
             links: self.links.clone(),
@@ -179,7 +166,6 @@ pub(super) fn render_node(node: &NodeRef, ctx: &Render, out: &mut String) {
     match node.data() {
         NodeData::Text(text) => {
             let raw = text.borrow();
-            // In a `<pre>` the author's whitespace is the content.
             if has_ancestor(node, &["pre"]) {
                 push_escaped(out, &raw);
                 return;
@@ -189,7 +175,6 @@ pub(super) fn render_node(node: &NodeRef, ctx: &Render, out: &mut String) {
                 at_line_edge(node.prev_sibling(), node.parent()),
                 at_line_edge(node.next_sibling(), node.parent()),
             );
-            // Don't linkify inside links or code. A link can't hold a link and code is literal.
             if has_ancestor(node, &["a", "code", "tt"]) {
                 push_escaped(out, &text);
             } else {
@@ -205,10 +190,8 @@ pub(super) fn render_node(node: &NodeRef, ctx: &Render, out: &mut String) {
     }
 }
 
-// An unknown or block tag passes its children through.
 fn render_element(node: &NodeRef, name: &str, ctx: &Render, out: &mut String) {
     match name {
-        // The reply fallback is shown separately as a quote. Drop it here.
         "mx-reply" => {}
         "br" => out.push('\n'),
         "b" | "strong" => wrap(node, "b", ctx, out),
@@ -216,7 +199,6 @@ fn render_element(node: &NodeRef, name: &str, ctx: &Render, out: &mut String) {
         "s" | "del" | "strike" => wrap(node, "s", ctx, out),
         "u" | "sup" | "sub" => wrap(node, name, ctx, out),
         "code" | "tt" => wrap(node, "tt", ctx, out),
-        // A fenced block is monospace and on its own lines. It keeps its breaks.
         "pre" => {
             out.push('\n');
             match colored_code(node, ctx) {
@@ -230,8 +212,6 @@ fn render_element(node: &NodeRef, name: &str, ctx: &Render, out: &mut String) {
             out.push('\n');
         }
         "a" => render_anchor(node, ctx, out),
-        // Pango can't embed an image, so show its text. A custom emoji shows its shortcode, and an
-        // image with no text shows nothing.
         "img" => {
             let text = ["alt", "title"]
                 .into_iter()
@@ -241,8 +221,8 @@ fn render_element(node: &NodeRef, name: &str, ctx: &Render, out: &mut String) {
                 push_escaped(out, &collapse_whitespace(&text, true, true));
             }
         }
-        // A spoiler span (MSC2010) is hidden behind a clickable bar until revealed. Other spans can
-        // carry the author's colors. A spoiler attribute with no value means an empty reason.
+        // A spoiler span (MSC2010) is hidden until revealed. A spoiler attribute with no value
+        // means an empty reason.
         "span" => match attribute(node, "data-mx-spoiler") {
             Some(reason) => render_spoiler(node, &reason, ctx, out),
             None if attribute(node, "data-mx-maths").is_some() => {
@@ -258,14 +238,12 @@ fn render_element(node: &NodeRef, name: &str, ctx: &Render, out: &mut String) {
             out.push('\n');
         }
         "table" => table::render_table(node, ctx, out),
-        // `<font>` is the spec's other way to carry a color.
         "font" => render_colored(node, ctx, out),
         "li" => {
             out.push_str("• ");
             render_children(node, ctx, out);
             out.push('\n');
         }
-        // The shared `li` arm can't know an item's position. `ol` renders its own items.
         "ol" => render_ordered_list(node, ctx, out),
         "blockquote" => {
             let mut inner = String::new();
@@ -279,7 +257,6 @@ fn render_element(node: &NodeRef, name: &str, ctx: &Render, out: &mut String) {
         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
             let mut inner = String::new();
             render_children(node, ctx, &mut inner);
-            // Skip the tag for an empty heading. The plain body can show instead.
             if !inner.trim().is_empty() {
                 out.push_str("<b>");
                 out.push_str(&inner);
@@ -295,8 +272,6 @@ fn render_element(node: &NodeRef, name: &str, ctx: &Render, out: &mut String) {
     }
 }
 
-// A fenced block is a `<pre>` with only text and at most one `<code>`, which names the language
-// in a `language-xxx` class.
 fn fenced_code(node: &NodeRef) -> Option<(String, String)> {
     let mut text = String::new();
     let mut language =
@@ -321,8 +296,6 @@ fn fenced_code(node: &NodeRef) -> Option<(String, String)> {
     Some((text, language?))
 }
 
-// `None` for plain monospace: no language, a big block, high contrast, or a language the
-// library doesn't know.
 fn colored_code(node: &NodeRef, ctx: &Render) -> Option<String> {
     if ctx.look.high_contrast || matches!(ctx.code, CodeColors::Off) {
         return None;
@@ -335,7 +308,6 @@ fn colored_code(node: &NodeRef, ctx: &Render) -> Option<String> {
     }
 }
 
-// `None` off the GTK thread or for an unknown language.
 fn color_block(language: &str, code: &str, look: Look) -> Option<String> {
     let spans = super::highlight::highlight(language, code, look.dark)?;
     Some(super::syntax::colored_markup(code, &spans, |color| {
@@ -343,7 +315,6 @@ fn color_block(language: &str, code: &str, look: Look) -> Option<String> {
     }))
 }
 
-// Numbers the direct `li` children from 1. Anything between them passes through.
 fn render_ordered_list(node: &NodeRef, ctx: &Render, out: &mut String) {
     let mut index = 0u32;
     for child in node.children() {
@@ -373,8 +344,7 @@ pub(super) fn attribute(node: &NodeRef, name: &str) -> Option<String> {
     })
 }
 
-// Reads `data-mx-color` and `data-mx-bg-color`, or `color` and `bgcolor`. Both are validated.
-// A message can't break out of the markup.
+// Both colors are validated, so a message can't break out of the markup.
 fn author_colors(node: &NodeRef) -> (Option<String>, Option<String>) {
     let pick = |names: [&str; 2]| {
         names
@@ -389,8 +359,8 @@ fn author_colors(node: &NodeRef) -> (Option<String>, Option<String>) {
     )
 }
 
-// Only Pango's hex forms and known color names pass. A bad value would make the markup of the
-// whole label fail.
+// Only Pango's hex forms and known color names pass. A bad value would make the whole label's
+// markup fail.
 fn safe_color(value: &str) -> Option<String> {
     let value = value.trim();
     let body = value.strip_prefix('#').unwrap_or(value);
@@ -403,8 +373,6 @@ fn safe_color(value: &str) -> Option<String> {
     ((hex || named) && gtk::pango::Color::parse(value).is_ok()).then(|| value.to_owned())
 }
 
-// High contrast removes the author's colors. A text color with no background is made readable
-// here.
 fn render_colored(node: &NodeRef, ctx: &Render, out: &mut String) {
     let (foreground, background) = if ctx.look.high_contrast {
         (None, None)
@@ -435,8 +403,6 @@ fn render_colored(node: &NodeRef, ctx: &Render, out: &mut String) {
     out.push_str("</span>");
 }
 
-// Unrevealed, renders a `breve-spoiler` link with the text on a bar of the same color. A reason
-// shows in parentheses before the bar.
 fn render_spoiler(node: &NodeRef, reason: &str, ctx: &Render, out: &mut String) {
     if ctx.revealed {
         render_children(node, ctx, out);
@@ -448,7 +414,6 @@ fn render_spoiler(node: &NodeRef, reason: &str, ctx: &Render, out: &mut String) 
         push_escaped(out, reason);
         out.push_str(") ");
     }
-    // A hidden spoiler is a bar. A mention inside it gets no avatar.
     let mut inner = String::new();
     render_children(node, &ctx.plain_in(false), &mut inner);
     let bar = spoiler_bar_color(ctx.look);
@@ -461,7 +426,7 @@ fn render_spoiler(node: &NodeRef, reason: &str, ctx: &Render, out: &mut String) 
     out.push_str("</span></a>");
 }
 
-// CSS can't style label markup. High contrast is handled here with a pure black or white bar.
+// CSS can't style label markup, so high contrast is handled here.
 fn spoiler_bar_color(look: Look) -> &'static str {
     match (look.high_contrast, look.dark) {
         (true, false) => "#000000",
@@ -480,7 +445,6 @@ fn wrap(node: &NodeRef, tag: &str, ctx: &Render, out: &mut String) {
     out.push('>');
 }
 
-// With the setting on, a `matrix.to` user or room link is a name chip with the URL on hover.
 fn render_anchor(node: &NodeRef, ctx: &Render, out: &mut String) {
     let Some(href) = attribute(node, "href").filter(|href| href_allowed(href)) else {
         render_children(node, ctx, out);
@@ -526,7 +490,7 @@ fn render_anchor(node: &NodeRef, ctx: &Render, out: &mut String) {
     }
 }
 
-// The host of a web link whose text doesn't name it. `url` gives a non-ASCII host as punycode.
+// `url` gives a non-ASCII host as punycode.
 fn hidden_host(href: &str, inner: &str) -> Option<String> {
     let Ok(url) = url::Url::parse(href) else {
         return None;
@@ -541,8 +505,8 @@ fn hidden_host(href: &str, inner: &str) -> Option<String> {
     (web && !named).then(|| host.to_owned())
 }
 
-/// The spec list plus `matrix`. The `ruma-html` 0.9 sanitizer can let another scheme through when
-/// an attribute that sorts before `href` is on the same `<a>`, so the renderer checks again.
+/// The `ruma-html` 0.9 sanitizer can let another scheme through when an attribute that sorts before
+/// `href` is on the same `<a>`, so the renderer checks again.
 const LINK_SCHEMES: [&str; 6] = ["http", "https", "ftp", "mailto", "magnet", "matrix"];
 
 pub(super) fn href_allowed(href: &str) -> bool {
@@ -557,8 +521,6 @@ fn write_link(out: &mut String, href: &str, inner: &str) {
     out.push_str("</a>");
 }
 
-// Bold name chip, an `<a>` titled `address` with the escaped `label_markup`. A user chip starts
-// with the avatar mark if `mention_avatar` is set, else with `@`.
 fn write_chip(
     out: &mut String,
     href: &str,
@@ -571,7 +533,6 @@ fn write_chip(
     out.push_str(&glib::markup_escape_text(href));
     out.push_str("\" title=\"");
     out.push_str(&glib::markup_escape_text(address));
-    // The mark is in the span. The avatar space has no underline.
     out.push_str("\"><span underline=\"none\" weight=\"bold\">");
     let label = label_markup.trim_start();
     if mention_avatar {
@@ -590,7 +551,6 @@ fn write_chip(
     out.push_str("</span></a>");
 }
 
-// The resolved display name (escaped) if known, else the original inner markup.
 fn mention_label(name: Option<String>, inner: &str) -> String {
     name.map_or_else(
         || inner.to_owned(),
@@ -602,9 +562,7 @@ fn mention_label(name: Option<String>, inner: &str) -> String {
     )
 }
 
-// Percent-decoded `!id`, `#alias` or `@user` target of a `matrix.to` link, without trailing path
-// or query. `None` for any other href, including `matrix.to/#/` on another host. A chip
-// must not stand for a foreign link.
+// `None` for `matrix.to/#/` on another host, as a chip must not stand for a foreign link.
 fn matrix_to_target(href: &str) -> Option<String> {
     let url = url::Url::parse(href).ok()?;
     if url.scheme() != "https" || url.host_str() != Some("matrix.to") {

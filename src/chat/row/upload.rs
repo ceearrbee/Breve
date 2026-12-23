@@ -1,5 +1,4 @@
-//! Upload line of a media echo, with a thin bar, the percent and Cancel (which discards the echo).
-//! Shown while the send queue reports an upload, and built on first use so text rows pay nothing.
+use gettextrs::gettext;
 
 use super::*;
 use crate::models::{is_showing_bar, upload_fraction, upload_label};
@@ -14,8 +13,6 @@ pub(in crate::chat) struct UploadLine {
 }
 
 impl ChatRow {
-    /// Rows are recycled, so every branch sets the line. A stalled send shows the failed-send line,
-    /// and this one steps aside.
     pub(crate) fn refresh_upload(&self, item: &TimelineItemObject) {
         let permille = item.upload_permille();
         let show = is_showing_bar(item.send_status(), permille) && !item.send_stalled();
@@ -43,20 +40,18 @@ impl ChatRow {
         bar.add_css_class("upload-bar");
         bar.set_valign(gtk::Align::Center);
         bar.set_width_request(BAR_WIDTH);
-        bar.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        bar.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Upload progress",
         ))]);
         let label = gtk::Label::new(None);
         label.add_css_class("dimmed");
         label.add_css_class("caption");
         label.add_css_class("numeric");
-        let cancel = gtk::Button::with_label(&gettextrs::gettext("Cancel"));
+        let cancel = gtk::Button::with_label(&gettext("Cancel"));
         cancel.add_css_class("flat");
         cancel.add_css_class("caption");
         cancel.add_css_class("upload-cancel");
-        cancel.set_tooltip_text(Some(&gettextrs::gettext(
-            "Cancel upload without sending the message.",
-        )));
+        cancel.set_tooltip_text(Some(&gettext("Cancel upload without sending the message.")));
         cancel.connect_clicked(weak!(self as row, move |_| row.fire_discard_send()));
         line.append(&bar);
         line.append(&label);

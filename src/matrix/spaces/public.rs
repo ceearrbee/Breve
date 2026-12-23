@@ -1,5 +1,4 @@
-//! Reads one page of `/hierarchy` (MSC2946) for a space the user hasn't joined. The SDK's
-//! `SpaceRoomList` needs a joined space.
+//! The SDK's `SpaceRoomList` needs a joined space.
 
 use matrix_sdk::ruma::api::client::space::get_hierarchy;
 use matrix_sdk::ruma::room::{JoinRuleSummary, RoomSummary, RoomType};
@@ -13,10 +12,8 @@ const PAGE: u32 = 50;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HierarchyPage {
-    /// Each room with its suggested flag, and suggested rooms lead.
     pub rooms: Vec<(PublicRoom, bool)>,
     pub next_batch: Option<String>,
-    /// `via` of each room's `m.space.child` event, by room ID.
     pub routes: std::collections::HashMap<String, Vec<matrix_sdk::ruma::OwnedServerName>>,
 }
 
@@ -155,7 +152,7 @@ mod tests {
 #[cfg(test)]
 mod sdk_tests {
     use matrix_sdk::ruma::owned_room_id;
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use serde_json::json;
     use wiremock::matchers::{method, path_regex};
@@ -172,8 +169,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_suggested_leads_space_not_child() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let mut space = room("!space:example.org", "Space");
         space["room_type"] = json!("m.space");
         space["children_state"] = json!([
@@ -207,8 +203,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_refusal_is_error() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/hierarchy$"))
             .respond_with(

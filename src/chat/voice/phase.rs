@@ -1,5 +1,4 @@
-//! What the recording bar does for each press, in each phase. A press while the file closes does
-//! nothing. Send during a recording only stops it, which makes every recording reviewed.
+//! Send during a recording only stops it, so every recording is reviewed before it goes out.
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Phase {
@@ -7,7 +6,6 @@ pub(crate) enum Phase {
     Idle,
     Recording,
     Finishing,
-    /// Stopped, waiting for Play, Send or Delete.
     Ready,
 }
 
@@ -16,8 +14,6 @@ impl Phase {
         self != Phase::Idle
     }
 
-    /// Opening a conversation deletes a held recording. A reopen of the same room and thread
-    /// keeps a stopped one, but a running microphone or a finish in flight can't be kept.
     pub(crate) fn lost_on_open(self, same_conversation: bool) -> bool {
         self.has_recording() && !(same_conversation && self == Phase::Ready)
     }

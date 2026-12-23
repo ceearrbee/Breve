@@ -1,5 +1,5 @@
-//! Room image packs (MSC2545). The store holds the stable `m.room.image_pack`s from the room list.
-//! `im.ponies.room_emotes` isn't in `required_state`, so reads come from the homeserver, cached.
+//! Room image packs (MSC2545). `im.ponies.room_emotes` isn't in `required_state`, so those reads
+//! come from the homeserver.
 
 use crate::support::generation::SharedGeneration;
 use std::collections::{BTreeMap, HashMap};
@@ -116,7 +116,7 @@ async fn stored(room: &Room) -> Vec<(PackKey, Pack)> {
     out
 }
 
-// `stored` wins on a shared key. Sync wrote it after the read.
+// `stored` wins on a shared key, as sync wrote it after the read.
 fn merge(stored: Vec<(PackKey, Pack)>, read: Vec<(PackKey, Pack)>) -> Vec<RoomPack> {
     let mut by_key: BTreeMap<PackKey, Pack> = read.into_iter().collect();
     by_key.extend(stored);
@@ -130,7 +130,7 @@ fn merge(stored: Vec<(PackKey, Pack)>, read: Vec<(PackKey, Pack)>) -> Vec<RoomPa
         .collect()
 }
 
-// Answers per pack key with the read time. `None` means no pack. Failed reads aren't stored.
+// Read time and answer per pack key. `None` means no pack. Failed reads aren't stored.
 type PackResponses = HashMap<(OwnedRoomId, &'static str, String), (Instant, Option<Pack>)>;
 
 const RESPONSE_TTL: Duration = Duration::from_mins(10);
@@ -139,19 +139,16 @@ fn fresh(at: Instant, now: Instant) -> bool {
     now.saturating_duration_since(at) < RESPONSE_TTL
 }
 
-// Bumped by `forget`, so a read that started before a bump isn't memoized.
 static FORGOTTEN: SharedGeneration = SharedGeneration::new();
 
 fn response_still_fresh(started: u64) -> bool {
     FORGOTTEN.is_current(started)
 }
 
-// Memoizes answers so opening a room asks once per run.
 static PACK_RESPONSES: Mutex<Option<PackResponses>> = Mutex::new(None);
 
 const RESPONSE_LIMIT: usize = 4096;
 
-// `None` for no pack and for a failed read.
 async fn read_key<C>(room: &Room, key: &str, to_pack: fn(&C) -> Pack) -> Option<Pack>
 where
     C: StaticEventContent + serde::de::DeserializeOwned,
@@ -172,7 +169,7 @@ where
         Fetched::Absent => None,
         Fetched::Unknown => return None,
     };
-    // A `forget` ran during the read. This answer may predate the change.
+    // A `forget` ran during the read, so this answer may predate the change.
     if !response_still_fresh(started) {
         return answer;
     }
@@ -187,7 +184,7 @@ where
     answer
 }
 
-/// Called after our own import, while other changes show after the next start.
+/// Called after our own import. Other changes show after the next start.
 pub(crate) fn forget(room_id: &RoomId) {
     FORGOTTEN.bump();
     if let Some(memo) = crate::support::locks::lock(&PACK_RESPONSES).as_mut() {
@@ -195,14 +192,13 @@ pub(crate) fn forget(room_id: &RoomId) {
     }
 }
 
-/// Called at session end so the next account doesn't read this one's packs.
+/// Call at session end, or the next account reads this one's packs.
 pub(crate) fn forget_all() {
     FORGOTTEN.bump();
     crate::support::locks::lock(&PACK_RESPONSES).take();
 }
 
-/// Packs in the store plus the `im.ponies.room_emotes` pack under the empty key, read from the
-/// homeserver. A ponies pack under another key that never changed during a sync is in neither, and
+/// A ponies pack under a non-empty key that never changed during a sync is missed here.
 /// [`all_room_packs`] reads those.
 pub(crate) async fn room_packs(room: &Room) -> Vec<RoomPack> {
     let mut read = Vec::new();
@@ -212,7 +208,6 @@ pub(crate) async fn room_packs(room: &Room) -> Vec<RoomPack> {
     merge(stored(room).await, read)
 }
 
-/// Reads from the store, and a ponies pack falls back to the homeserver.
 pub(crate) async fn pack_at(room: &Room, event_type: &str, key: &str) -> Option<Pack> {
     let from_store = stored(room)
         .await
@@ -227,8 +222,8 @@ pub(crate) async fn pack_at(room: &Room, event_type: &str, key: &str) -> Option<
     }
 }
 
-/// Fetches the room's whole state from the homeserver, which is large in a big room, so only a
-/// user-requested import calls it.
+/// Fetches the room's whole state, which is large in a big room, so only a user-requested import
+/// calls it.
 pub(crate) async fn all_room_packs(room: &Room) -> Result<Vec<RoomPack>, String> {
     let events = super::state_fetch::room_state_of(room, &PACK_TYPES)
         .await
@@ -331,8 +326,7 @@ mod tests {
     // Sliding sync doesn't request ponies packs. The empty-key pack comes from the homeserver.
     #[async_test]
     async fn test_homeserver_pack_read_on_open() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room_id = matrix_sdk::ruma::room_id!("!packs:localhost");
         let room = server.sync_joined_room(&client, room_id).await;
         forget(room_id);
@@ -353,8 +347,7 @@ mod tests {
 
     #[async_test]
     async fn test_failed_read_is_not_held() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room_id = matrix_sdk::ruma::room_id!("!fails:localhost");
         let room = server.sync_joined_room(&client, room_id).await;
         forget(room_id);
@@ -375,8 +368,7 @@ mod tests {
 
     #[async_test]
     async fn test_import_reads_every_pack() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room_id = matrix_sdk::ruma::room_id!("!import:localhost");
         let room = server.sync_joined_room(&client, room_id).await;
         Mock::given(method("GET"))
@@ -418,12 +410,9 @@ mod tests {
 
     #[async_test]
     async fn test_unreadable_state_fails_import() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!nostate:localhost"),
-        )
-        .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!nostate:localhost"))
+                .await;
         Mock::given(method("GET"))
             .and(path_regex(r"/rooms/[^/]+/state/?$"))
             .respond_with(ResponseTemplate::new(500))
@@ -444,8 +433,7 @@ mod tests {
     // The room list syncs every `m.room.image_pack`. Opening a room requests none.
     #[async_test]
     async fn test_stable_pack_is_not_requested() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room_id = matrix_sdk::ruma::room_id!("!stable:localhost");
         let room = server.sync_joined_room(&client, room_id).await;
         forget(room_id);
@@ -470,8 +458,7 @@ mod tests {
         use matrix_sdk::ruma::serde::Raw;
         use matrix_sdk_test::JoinedRoomBuilder;
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room_id = matrix_sdk::ruma::room_id!("!synced:localhost");
         let event = json!({
             "type": "m.room.image_pack", "state_key": "cats",

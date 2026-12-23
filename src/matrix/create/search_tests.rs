@@ -1,5 +1,4 @@
 use matrix_sdk::ruma::{room_id, user_id};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 use serde_json::json;
@@ -8,8 +7,7 @@ use wiremock::{Mock, ResponseTemplate};
 
 #[async_test]
 async fn test_id_search_downloads_no_picture() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     Mock::given(method("GET"))
         .and(path_regex(r"/profile/"))
         .respond_with(
@@ -39,8 +37,7 @@ async fn test_id_search_downloads_no_picture() {
 
 #[async_test]
 async fn test_existing_direct_message_is_reused() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let bo = user_id!("@bob:localhost");
     let dm = room_id!("!dm:localhost");
     let f = EventFactory::new().sender(user_id!("@example:localhost"));
@@ -62,8 +59,7 @@ async fn test_existing_direct_message_is_reused() {
 
 #[async_test]
 async fn test_bad_user_id_creates_nothing() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_create_room().ok().never().mount().await;
     let error = super::open_or_create_dm(&client, "bo")
         .await

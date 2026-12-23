@@ -1,7 +1,5 @@
-//! Users who asked to join *this* room, shown over the member list above the role banners
-//! of `crate::domain::member_sections` (a knocker isn't a member). Hidden while nobody waits.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use gtk::subclass::prelude::*;
 use matrix_sdk::Room;
 
@@ -15,7 +13,6 @@ mod imp {
     #[derive(Default)]
     pub struct KnockBanner {
         pub room: RefCell<Option<Room>>,
-        // An older load that arrives late shows nothing.
         pub(crate) load: crate::support::generation::Generation,
     }
 
@@ -34,7 +31,6 @@ mod imp {
             obj.set_spacing(2);
             obj.add_css_class("knock-banner");
             obj.set_visible(false);
-            // A knock that arrives or is answered elsewhere updates here too.
             let weak = obj.downgrade();
             crate::application::listen(&*obj, crate::application::Signal::Knocks, move || {
                 if let Some(banner) = weak.upgrade() {
@@ -66,7 +62,6 @@ impl Default for KnockBanner {
 }
 
 impl KnockBanner {
-    /// With no knock, the banner stays hidden.
     pub(crate) fn load(&self, room: &Room) {
         self.imp().room.replace(Some(room.clone()));
         let stamp = self.imp().load.bump();
@@ -78,7 +73,6 @@ impl KnockBanner {
         );
     }
 
-    // A newer load owns the newer answer, so a stale answer isn't shown.
     fn show_if_current(&self, stamp: u64, knocks: &[Knock]) {
         if self.imp().load.is_current(stamp) {
             self.show_knocks(knocks);
@@ -94,10 +88,7 @@ impl KnockBanner {
 
     fn show_knocks(&self, knocks: &[Knock]) {
         let imp = self.imp();
-        // The banner contains only the heading and the rows.
-        while let Some(child) = self.first_child() {
-            self.remove(&child);
-        }
+        crate::support::widgets::empty_box(self.upcast_ref());
         if knocks.is_empty() {
             self.set_visible(false);
             return;
@@ -113,9 +104,8 @@ impl KnockBanner {
             .build();
         self.append(&heading);
 
-        // Knocks can come from anyone, so this shows a page at a time in a list of bounded height,
-        // which keeps the member list under it in view. The "more" row is a list row, and only a
-        // list box activates one.
+        // Knocks can come from anyone, so the list is paged and height-bounded. Only a list box
+        // activates the "more" list row.
         let list = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["knock-list"])
@@ -132,13 +122,12 @@ impl KnockBanner {
         crate::support::paged::append_paged(
             &list,
             std::rc::Rc::new(knocks.to_vec()),
-            &gettextrs::gettext("Show More People"),
+            &gettext("Show More People"),
             std::rc::Rc::new(move |knock: &Knock| {
                 let child = weak.upgrade().map_or_else(
                     || gtk::Label::new(None).upcast(),
                     |banner| banner.knock_row(knock, room.as_ref()),
                 );
-                // The buttons in the row take focus, not the row.
                 gtk::ListBoxRow::builder()
                     .activatable(false)
                     .focusable(false)
@@ -190,7 +179,7 @@ impl KnockBanner {
             .child(&column)
             .hexpand(true)
             .css_classes(["flat", "knock-profile"])
-            .tooltip_text(gettextrs::gettext("View profile"))
+            .tooltip_text(gettext("View profile"))
             .build();
         profile.update_property(&[
             gtk::accessible::Property::Label(crate::support::chars::prefix(&name, NAME_CHARS)),
@@ -218,16 +207,15 @@ impl KnockBanner {
         row.upcast()
     }
 
-    // Only the buttons this user has the power to use.
     fn add_response_buttons(&self, row: &gtk::Box, knock: &Knock, room: &Room) {
         for (invite, offered) in [(true, knock.can_accept), (false, knock.can_decline)] {
             if !offered {
                 continue;
             }
             let label = if invite {
-                gettextrs::gettext("Invite")
+                gettext("Invite")
             } else {
-                gettextrs::gettext("Decline")
+                gettext("Decline")
             };
             let button = gtk::Button::with_label(&label);
             button.add_css_class("flat");
@@ -235,7 +223,6 @@ impl KnockBanner {
             if !invite {
                 button.add_css_class("destructive-action");
             }
-            // The banner reloads the room's knocks after an answer removes the user.
             super::knock::connect_knock_response(
                 &button,
                 self,
@@ -257,18 +244,14 @@ fn banner_heading(waiting: usize) -> String {
     )
 }
 
-// Maximum list height, before interface scaling.
 const MAX_LIST_PX: i32 = 220;
 
-// Maximum characters of a remote name in a row's accessible label.
 const NAME_CHARS: usize = 80;
 
-// Maximum characters of a reason that a screen reader reads with the name.
 const REASON_CHARS: usize = 200;
 
-// Accessible label for a user who gave no reason.
 fn asked_to_join_label() -> String {
-    gettextrs::gettext("No reason given")
+    gettext("No reason given")
 }
 
 #[cfg(test)]

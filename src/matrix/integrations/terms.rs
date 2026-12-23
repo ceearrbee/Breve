@@ -1,5 +1,4 @@
-//! Manager terms (MSC2140). Accepted URLs are kept in account data `m.accepted_terms`, as Element
-//! does, so acceptance on one client counts on all.
+//! Manager terms (MSC2140). Accepted URLs go in account data `m.accepted_terms`, as in Element.
 
 use matrix_sdk::ruma::events::{AnyGlobalAccountDataEventContent, GlobalAccountDataEventType};
 use matrix_sdk::ruma::serde::Raw;
@@ -17,17 +16,13 @@ const FALLBACK_LANGUAGE: &str = "en";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Policy {
-    /// Key in the terms document, such as `terms_of_service`.
     pub(crate) id: String,
     pub(crate) version: String,
     pub(crate) name: String,
     pub(crate) url: String,
-    /// One URL per language, and accepting one counts for all.
     pub(crate) all_urls: Vec<String>,
 }
 
-/// Ordered by key. Text language falls back from `language` to English to the first one, and a
-/// policy with no `https` document is dropped.
 pub(crate) fn parse_terms(document: &Value, language: &str) -> Vec<Policy> {
     let Some(policies) = document.get("policies").and_then(Value::as_object) else {
         return Vec::new();
@@ -76,7 +71,6 @@ pub(crate) fn pending(policies: &[Policy], accepted: &[String]) -> Vec<Policy> {
         .collect()
 }
 
-/// Malformed content accepts nothing.
 pub(crate) fn parse_accepted(content: &Value) -> Vec<String> {
     content
         .get("accepted")
@@ -88,7 +82,6 @@ pub(crate) fn parse_accepted(content: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Keeps other URLs and keys, and no URL appears twice.
 pub(crate) fn merge_accepted(content: &Value, urls: &[String]) -> Value {
     let mut object = content.as_object().cloned().unwrap_or_default();
     let mut accepted = parse_accepted(content);
@@ -134,7 +127,7 @@ pub(crate) async fn accepted_terms(client: &Client) -> Result<Vec<String>, Error
     Ok(parse_accepted(&accepted_content(client).await?))
 }
 
-/// The manager goes first, so account data never records an acceptance the manager refused.
+/// Manager first, so account data never records a refused acceptance.
 pub(crate) async fn accept(
     client: &Client,
     manager: &Manager,

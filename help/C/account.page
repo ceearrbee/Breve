@@ -19,6 +19,8 @@
     <title>Account</title>
     <p>Update your display name, picture, and time zone (<gui>Share my time
     zone</gui>). Breve tells you where it will show before you save.
+    <gui>Share your link</gui> shows a link and QR code that people with a
+    Matrix account can use to message you.
     <gui>Per-Room Profiles</gui> lists rooms where you use a per-room name
     or picture, with <gui>Use Account Profile</gui> to revert. You can also
     manage <gui>Blocked users</gui> (<gui>Block…</gui> by user ID, or

@@ -1,22 +1,14 @@
-//! Memory and responsiveness measurements for the diagnostic log. A memory line goes out every
-//! [`LOG_EVERY`], and a watchdog logs a main-loop tick that is late by [`STALL_FLOOR`] or more.
-
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 const LOG_EVERY: Duration = Duration::from_mins(15);
-// Watchdog tick. A tick sees only a stall that covers its due time, and a coarser tick misses
-// most short stalls. The cost is two wakes a second.
 const TICK: Duration = Duration::from_millis(500);
 const STALL_FLOOR: Duration = Duration::from_millis(200);
-// Main-loop work at or over this gets a log line. One frame is 16 ms.
 const REPORT_FLOOR: Duration = Duration::from_millis(20);
 
 static TIMELINE_ITEMS: AtomicI64 = AtomicI64::new(0);
-// Each animated paintable holds a whole decoded animation.
 static ANIMATIONS: AtomicI64 = AtomicI64::new(0);
-// Textures decoded since start. Only counts up. Drops aren't observed.
 static TEXTURE_DECODES: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn track_timeline_item(delta: i64) {
@@ -31,18 +23,13 @@ pub(crate) fn note_texture_decode() {
     TEXTURE_DECODES.fetch_add(1, Ordering::Relaxed);
 }
 
-/// A start point, timed from the first line of `run`. Each is recorded once. Process exec and
-/// library loading come earlier and aren't counted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mark {
     AppStart,
     SessionRestored,
     FirstSync,
-    /// First frame after the roster model got its first rows.
     RosterPainted,
-    /// The first room the app opens, from a click or the replay of the last run.
     RoomOpened,
-    /// The first frame after a timeline got its first rows.
     TimelinePainted,
 }
 
@@ -68,8 +55,6 @@ impl Mark {
     }
 }
 
-/// Times of the [`Mark`]s. A slot holds nanoseconds plus one, and 0 means not recorded. That
-/// needs no lock, and the first record wins.
 pub(crate) struct Marks {
     at: [AtomicU64; Mark::ALL.len()],
 }
@@ -81,7 +66,6 @@ impl Marks {
         }
     }
 
-    // Stores `at` for `mark` unless it has a time. Returns whether this call stored it.
     fn record(&self, mark: Mark, at: Duration) -> bool {
         let nanos = u64::try_from(at.as_nanos())
             .unwrap_or(u64::MAX)
@@ -99,7 +83,6 @@ impl Marks {
         }
     }
 
-    // The time from `from` to `to`, or `None` if either is missing or `to` came first.
     fn between(&self, from: Mark, to: Mark) -> Option<Duration> {
         self.at(to)?.checked_sub(self.at(from)?)
     }
@@ -110,8 +93,6 @@ impl Marks {
             .filter_map(|mark| Some((mark, self.at(mark)?)))
     }
 
-    // One line: each recorded mark in ms since the app started, then the wait from the first
-    // room open to its first timeline frame.
     fn line(&self) -> String {
         let mut parts: Vec<String> = self
             .recorded()
@@ -125,13 +106,10 @@ impl Marks {
 }
 
 static STARTUP: Marks = Marks::new();
-// The first call fixes the origin, which makes [`Mark::AppStart`] read 0.
 static ORIGIN: OnceLock<Instant> = OnceLock::new();
 static STARTUP_LOGGED: AtomicBool = AtomicBool::new(false);
-// The line goes out this long after start even if no room opened.
 const STARTUP_LOG_AFTER: Duration = Duration::from_secs(60);
 
-/// Records `mark` once, on the first call. The last mark logs the line.
 pub(crate) fn reach(mark: Mark) {
     let origin = *ORIGIN.get_or_init(Instant::now);
     if STARTUP.record(mark, origin.elapsed()) && mark == Mark::TimelinePainted {
@@ -143,10 +121,9 @@ pub(crate) fn reached(mark: Mark) -> bool {
     STARTUP.at(mark).is_some()
 }
 
-// One bit per [`Mark`] that waits for a paint. A burst of batches adds one wait.
+// One bit per [`Mark`] that waits for a paint, so a burst of batches adds one wait.
 static ARMED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-// Whether this call starts the wait for `mark`. False while a wait runs or once reached.
 fn arm(mark: Mark) -> bool {
     let bit = 1u8 << (mark as u8);
     !reached(mark) && ARMED.fetch_or(bit, Ordering::Relaxed) & bit == 0
@@ -156,8 +133,7 @@ fn disarm(mark: Mark) {
     ARMED.fetch_and(!(1u8 << (mark as u8)), Ordering::Relaxed);
 }
 
-/// Records `mark` after the next frame of `widget` paints, which includes the layout that
-/// builds list rows. An unmapped widget has no frame clock. A later call tries again.
+/// An unmapped widget has no frame clock, so a later call tries again.
 pub(crate) fn reach_after_paint(widget: &impl gtk::prelude::IsA<gtk::Widget>, mark: Mark) {
     use gtk::prelude::*;
     if !arm(mark) {
@@ -180,7 +156,6 @@ pub(crate) fn reach_after_paint(widget: &impl gtk::prelude::IsA<gtk::Widget>, ma
     widget.queue_draw();
 }
 
-/// The start times, for the Diagnostics text.
 pub(crate) fn startup_line() -> String {
     let line = STARTUP.line();
     if line.is_empty() {
@@ -190,18 +165,13 @@ pub(crate) fn startup_line() -> String {
     }
 }
 
-// Debug line of times only, with no message content or IDs. Logged once.
 fn log_startup_once() {
     if tracing::enabled!(tracing::Level::DEBUG) && !STARTUP_LOGGED.swap(true, Ordering::Relaxed) {
         tracing::debug!(startup = %STARTUP.line(), "start times");
     }
 }
 
-/// Starts the two timers on the GTK main context: the memory line every
-/// [`LOG_EVERY`] and at start, and the stall watchdog every [`TICK`]. The watchdog
-/// writes only a debug line and doesn't run when the log drops debug lines.
 pub(crate) fn start() {
-    // The stack of the GTK thread bounds how deep a parse there can go.
     if let Some(bytes) = stack_bytes() {
         tracing::info!(kib = bytes / 1024, "stack of GTK thread");
     } else {
@@ -220,7 +190,6 @@ pub(crate) fn start() {
     glib::timeout_add_local(TICK, move || {
         let now = std::time::Instant::now();
         if let Some(late) = stall(TICK, now - last.get()) {
-            // A system sleep also takes this path, but the length tells the two apart.
             let ms = u64::try_from(late.as_millis()).unwrap_or(u64::MAX);
             tracing::debug!(ms, "main loop stalled");
         }
@@ -255,7 +224,6 @@ fn stack_bytes() -> Option<usize> {
     None
 }
 
-/// The memory line, for the Help page's diagnostics blurb.
 pub(crate) fn diagnostics_line() -> String {
     line(&sample())
 }
@@ -289,7 +257,6 @@ fn sample() -> Sample {
     }
 }
 
-/// Hands pages the allocator holds but doesn't use back to the system.
 pub(crate) fn hand_back_memory() {
     // SAFETY: `malloc_trim` only walks the allocator's own bookkeeping.
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -309,7 +276,6 @@ fn log_memory_off_main() {
 }
 
 fn log_memory() {
-    // Hand back the free pages first. The line then reports what the process needs.
     hand_back_memory();
     if !tracing::enabled!(tracing::Level::DEBUG) {
         return;
@@ -347,7 +313,6 @@ fn line(sample: &Sample) -> String {
     )
 }
 
-// A `kB` field of `/proc/self/status`, such as `VmRSS:  1234 kB`.
 fn kib_field(status: &str, field: &str) -> Option<u64> {
     status.lines().find_map(|line| {
         let value = line.strip_prefix(field)?.strip_prefix(':')?;
@@ -355,7 +320,6 @@ fn kib_field(status: &str, field: &str) -> Option<u64> {
     })
 }
 
-// A count field of `/proc/self/status`, such as `Threads:  84`.
 fn count_field(status: &str, field: &str) -> Option<u64> {
     status.lines().find_map(|line| {
         line.strip_prefix(field)?
@@ -366,12 +330,10 @@ fn count_field(status: &str, field: &str) -> Option<u64> {
     })
 }
 
-// KiB as whole MiB, to compare against `free`.
 fn mib(kib: u64) -> u64 {
     kib / 1024
 }
 
-// How late a tick of period `expected` was, or `None` below [`STALL_FLOOR`].
 fn stall(expected: Duration, elapsed: Duration) -> Option<Duration> {
     let late = elapsed.checked_sub(expected)?;
     (late >= STALL_FLOOR).then_some(late)
@@ -381,8 +343,7 @@ fn worth_a_line(elapsed: Duration) -> bool {
     elapsed >= REPORT_FLOOR
 }
 
-/// Runs `work` and logs its time if at or over [`REPORT_FLOOR`]. `what` must be a label or
-/// settings key, never message content or a credential.
+/// `what` must be a label or settings key, never message content or a credential.
 pub(crate) fn timed<T>(what: &str, work: impl FnOnce() -> T) -> T {
     let started = std::time::Instant::now();
     let out = work();

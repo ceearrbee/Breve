@@ -14,7 +14,8 @@
   <section id="sign-in">
     <title>Sign in</title>
     <p>You can sign in to a Matrix homeserver that supports simplified sliding
-    sync, as current Synapse does. The homeserver field starts
+    sync, as current Synapse does. Select
+    <gui>I Have an Account</gui>. The homeserver field starts
     empty: enter its address, such as <code>matrix.org</code>, or enter your
     full user ID (like <code>@you:example.org</code>) in either field and Breve
     will pick up the homeserver from the part after the colon. After you sign
@@ -36,15 +37,18 @@
     your account has an email address on file. Otherwise, ask your homeserver's
     administrators.</p>
 
-    <p>To register a new account, select <gui>Create Account</gui> (shown when
-    your homeserver supports registration on its web page). If you don't have an
-    account or homeserver yet, select <gui>New to Matrix? Find a homeserver.</gui></p>
+    <p>If you don't have an account, select <gui>Create an Account</gui>, then
+    choose matrix.org or mozilla.org. Your browser opens a page of that
+    homeserver, where you make the account or sign in. For any other homeserver, select <gui>Other Homeserver…</gui>
+    and enter its address. <gui>Create Account</gui> shows if it lets you sign up
+    from Breve. <gui>Find a Homeserver</gui> opens a public list of homeservers
+    in your browser. That list is kept by a volunteer at joinmatrix.org.</p>
 
-    <p>The sign-in window's menu gives you quick access to <gui>Profiles…</gui>, <gui>Settings</gui>, <gui>Help</gui>, <gui>Report a
+    <p>The sign-in window's menu has <gui>Profiles…</gui>, <gui>Settings</gui>, <gui>Help</gui>, <gui>Report a
     Problem…</gui>, <gui>About Breve</gui>, and <gui>Quit</gui>.</p>
 
-    <p>Breve keeps your session token in your desktop's keyring and never
-    writes credentials to a plain text file.</p>
+    <p>Breve keeps your sign-in in your desktop's keyring, never in a plain text
+    file.</p>
   </section>
 
   <section id="roster">
@@ -55,7 +59,7 @@
 
     <p>Click any row to open it. You can drag the divider beside the list to
     shrink it down to names only, then pictures only, or collapse it completely
-    and bring it back whenever you need it.</p>
+    and bring it back.</p>
   </section>
 
   <section id="first-message">
@@ -76,7 +80,11 @@
     <p>Press <gui>+</gui> in the buddy list and choose <gui>New Direct
     Message…</gui>. Search by name or enter the person's full user ID (for
     example <code>@friend:example.org</code>), which always finds them even if
-    your homeserver's directory doesn't list them.</p>
+    your homeserver's directory doesn't list them. If nobody is found, select
+    <gui>Share Your Link</gui> to send your friend a link or QR code to you.</p>
+
+    <p>Until the other person accepts your invite, a note above the messages
+    says so. If they decline it, the note offers <gui>Invite Again</gui>.</p>
 
     <p>To join a room, press <gui>+</gui> and choose <gui>Join a Room…</gui>.
     You can search by topic, enter a room address like

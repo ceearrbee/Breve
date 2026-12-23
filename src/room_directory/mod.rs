@@ -1,6 +1,3 @@
-//! Join a Room shows a homeserver's public rooms and the details of the selected room.
-//! A room's history stays covered until the user asks. Callers use [`RoomDirectoryDialog::open`].
-
 use crate::support::session_scope::LocalScopedKey;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
@@ -34,31 +31,21 @@ const KEY: &str = "join-room";
 
 const DEBOUNCE_MS: u64 = 350;
 
-/// What Breve knows about rooms besides what the directory says.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Known {
     pub joined: HashSet<String>,
-    /// A tombstone in the store, or a preview.
     pub replaced: HashSet<String>,
-    /// Rooms that a ban list names by an alternative alias, which only the room state lists.
     pub flagged: HashSet<String>,
-    /// From one scan of the store.
     pub snapshot: Option<Arc<Snapshot>>,
 }
 
 impl Known {
-    fn aliases(room: &PublicRoom) -> Vec<String> {
-        room.alias.iter().map(ToString::to_string).collect()
-    }
-
-    /// Rules of a ban list that name `room` by its ID, its alias or one of the `other_aliases`
-    /// its state names.
     pub(crate) fn hits(
         &self,
         room: &PublicRoom,
         other_aliases: &[String],
     ) -> Vec<crate::domain::invite_risk::ListHit> {
-        let mut aliases = Self::aliases(room);
+        let mut aliases: Vec<String> = room.alias.iter().map(ToString::to_string).collect();
         aliases.extend(other_aliases.iter().cloned());
         self.snapshot.as_ref().map_or_else(Vec::new, |snapshot| {
             snapshot.room_hits(room.room_id.as_str(), &aliases)
@@ -133,26 +120,20 @@ mod imp {
         pub(crate) selection: OnceCell<gtk::SingleSelection>,
         pub(crate) state: RefCell<list::ListState>,
         pub(crate) known: RefCell<Known>,
-        // An answer to an older request shows nothing.
         pub(crate) generation: crate::support::generation::Generation,
-        // A late answer for another room shows nothing.
         pub(crate) details_generation: crate::support::generation::Generation,
         pub(crate) selected: RefCell<Option<details::Selected>>,
         pub(crate) sections_asked: Cell<bool>,
         pub(crate) again: OnceCell<std::rc::Rc<dyn Fn()>>,
-        // Enter pressed for an alias or ID that is still loading. Holds the field text at the
-        // press. The answer runs the main button only if the field still holds it.
+        // Field text when Enter was pressed on an alias or ID still loading. The answer runs the
+        // main button only if the field still holds it.
         pub(crate) pending_enter: RefCell<Option<String>>,
-        // A join waiting for the ban list scan: the details generation of its selection, and which
-        // join.
         pub(crate) pending_join: Cell<Option<(u64, actions::Waiting)>>,
-        // The ban list scan stopped on a panic. The next join runs it again.
         pub(crate) scan_stopped: Cell<bool>,
-        // Text set in code on the field. Its search-changed signal sends no request for it.
         pub(crate) quiet_text: RefCell<Option<String>>,
         pub(crate) menu_actions: OnceCell<gio::SimpleActionGroup>,
         pub(crate) networks: RefCell<Vec<crate::matrix::DirectoryNetwork>>,
-        // The window that opened it. Not the transient parent, so a window manager can tile it.
+        // Not the transient parent, so a window manager can tile it.
         pub(crate) opener: glib::WeakRef<gtk::Window>,
     }
 
@@ -208,7 +189,6 @@ impl Default for RoomDirectoryDialog {
 }
 
 impl RoomDirectoryDialog {
-    /// A second open raises the window that is open.
     pub(crate) fn open(parent: &impl IsA<gtk::Window>, client: Client) -> Self {
         use crate::support::one_window;
         if let Some(open) = one_window::raise::<Self>(KEY) {
@@ -235,7 +215,6 @@ impl RoomDirectoryDialog {
         self.fill_from_clipboard();
     }
 
-    // A room link, alias or ID on the clipboard fills the empty field.
     fn fill_from_clipboard(&self) {
         let clipboard = gtk::prelude::WidgetExt::clipboard(self);
         let weak = self.downgrade();
@@ -249,7 +228,6 @@ impl RoomDirectoryDialog {
             let Some(address) = crate::domain::directory::query_kind::from_clipboard(&text) else {
                 return;
             };
-            // The same copy fills the field once. After that it is stale.
             let fresh = LAST_FILLED.with_borrow(|last| last.as_deref() != Some(&*address));
             let field = &dialog.imp().field;
             if fresh && field.text().is_empty() {
@@ -288,7 +266,6 @@ impl RoomDirectoryDialog {
         self.imp().generation.is_current(generation)
     }
 
-    /// Runs once, without a request, and then marks the rows.
     pub(crate) fn scan_ban_lists(&self) {
         let Some(client) = self.client() else {
             return;
@@ -298,8 +275,8 @@ impl RoomDirectoryDialog {
             self,
             async move { crate::matrix::invite_risk::snapshot(&client, &lists).await },
             |dialog, snapshot| {
-                // A failed scan drops the waiting join. The next join scans again, as a list
-                // can name the room.
+                // A failed scan drops the waiting join. The next join scans again, as a list can
+                // name the room.
                 let Ok(snapshot) = snapshot else {
                     dialog.imp().pending_join.set(None);
                     dialog.imp().scan_stopped.set(true);

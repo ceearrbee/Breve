@@ -1,6 +1,3 @@
-//! Avatar beside each mention in a row's body. The label reserves space with a Pango shape before
-//! the name, and on each allocation a pooled avatar is placed over it and follows rewraps.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gdk, pango};
@@ -14,7 +11,7 @@ pub(crate) fn mention_avatar_size(line: i32) -> i32 {
     (line * 9 / 10).max(12)
 }
 
-/// `room` is the `(x, y, height)` rectangle in pixels that Pango reports for the shape.
+/// `room` is the `(x, y, height)` rectangle in px that Pango reports for the shape.
 pub(crate) fn avatar_rect(room: (i32, i32, i32), mention_avatar: i32) -> (i32, i32) {
     let (x, y, height) = room;
     (x + PAD, y + (height - mention_avatar) / 2)
@@ -34,7 +31,6 @@ impl super::imp::ChatRow {
 }
 
 impl ChatRow {
-    /// No-op for a row that had no avatars and has none now.
     pub(super) fn place_mention_avatars(&self, mention_avatars: Vec<MentionAvatar>) {
         let imp = self.imp();
         if mention_avatars.is_empty() && imp.mention_avatars.borrow().is_empty() {
@@ -89,7 +85,6 @@ impl ChatRow {
         }
     }
 
-    // Over the space the avatar's shape reserves in the body label; `None` for other children.
     fn avatar_rectangle(
         &self,
         overlay: &gtk::Overlay,
@@ -128,8 +123,6 @@ impl ChatRow {
     }
 }
 
-/// Shows the name now and the image once it arrives, if `avatar` still shows `user_id`.
-/// An avatar already showing that user keeps its image.
 pub(crate) fn show_mention_avatar(
     avatar: &adw::Avatar,
     user_id: &str,
@@ -161,7 +154,6 @@ pub(crate) fn show_mention_avatar(
     });
 }
 
-// Stored as the avatar's widget name.
 fn avatar_key(user_id: &str, room: Option<&matrix_sdk::Room>) -> String {
     match room {
         Some(room) => format!("{} {user_id}", room.room_id()),
@@ -179,7 +171,6 @@ pub(crate) fn pooled_avatar(size: i32) -> adw::Avatar {
         .build()
 }
 
-/// Ascent and descent in Pango units. Zoom and text scale are in the font, so avatars follow them.
 pub(crate) fn line_metrics(widget: &impl IsA<gtk::Widget>) -> (i32, i32) {
     let metrics = widget.pango_context().metrics(None, None);
     (metrics.ascent(), metrics.descent())
@@ -192,11 +183,9 @@ mod tests {
     #[test]
     fn avatar_key_holds_room() {
         let rooms = glib::MainContext::new().block_on(crate::test_support::on_runtime(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
-            let one = server
-                .sync_joined_room(&client, matrix_sdk::ruma::room_id!("!one:localhost"))
-                .await;
+            let (server, client, one) =
+                crate::test_support::mock_client_room(matrix_sdk::ruma::room_id!("!one:localhost"))
+                    .await;
             let two = server
                 .sync_joined_room(&client, matrix_sdk::ruma::room_id!("!two:localhost"))
                 .await;

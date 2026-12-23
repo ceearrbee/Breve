@@ -138,11 +138,9 @@ fn ended_session_round_not_saved() {
 
 #[matrix_sdk_test::async_test]
 async fn test_only_unknown_token_stands() {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
     let generation = begin_session_generation();
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_who_am_i().ok().mock_once().mount().await;
     assert!(
         !super::refusal_stands(&client, generation, Duration::ZERO).await,
@@ -150,8 +148,7 @@ async fn test_only_unknown_token_stands() {
     );
 
     for soft_logout in [false, true] {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_who_am_i()
             .error_unknown_token(soft_logout)
@@ -165,14 +162,12 @@ async fn test_only_unknown_token_stands() {
     }
 
     // An answer about something else shows nothing about the token.
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_who_am_i().error_unrecognized().mount().await;
     assert!(!super::refusal_stands(&client, generation, Duration::ZERO).await);
 
     // No answer at all, as with no network: the session stays.
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (_server, client) = crate::test_support::mock_client().await;
     assert!(!super::refusal_stands(&client, generation, Duration::ZERO).await);
 }
 
@@ -288,9 +283,7 @@ fn only_final_answer_confirms_refusal() {
 
 #[matrix_sdk_test::async_test]
 async fn test_ended_session_refusal_ignored() {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (_server, client) = crate::test_support::mock_client().await;
     let generation = begin_session_generation();
     retire_session_generation();
     assert!(!super::refusal_stands(&client, generation, Duration::ZERO).await);
@@ -458,9 +451,7 @@ fn watch_and_listen(
 
 #[matrix_sdk_test::async_test]
 async fn test_confirmed_rejection_parks_then_ends() {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server
         .mock_who_am_i()
         .error_unknown_token(false)
@@ -481,9 +472,7 @@ async fn test_confirmed_rejection_parks_then_ends() {
 
 #[matrix_sdk_test::async_test]
 async fn test_soft_logout_ends_without_parking() {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server
         .mock_who_am_i()
         .error_unknown_token(true)
@@ -503,9 +492,7 @@ async fn test_soft_logout_ends_without_parking() {
 
 #[matrix_sdk_test::async_test]
 async fn test_unconfirmed_rejection_ends_nothing() {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     // The first request is rejected, as by a lagging worker, and the check that follows works.
     server
         .mock_who_am_i()

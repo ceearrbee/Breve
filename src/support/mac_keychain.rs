@@ -1,16 +1,12 @@
-//! The password of Breve's keyring file on macOS: one item of the login keychain.
-
 use security_framework::os::macos::keychain::SecKeychain;
 
 const ACCOUNT: &str = "keyring file";
-// `errSecDuplicateItem` and `errSecItemNotFound`.
 const DUPLICATE: i32 = -25299;
 const NOT_FOUND: i32 = -25300;
 
 // Held while the keychain asks the user, so a retry waits and doesn't open a second prompt.
 static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-// Reads the password, or makes one on first use.
 pub(crate) async fn password() -> std::io::Result<oo7::Secret> {
     let asking = ASKING.lock().await;
     super::runtime::spawn_blocking_tokio(move || {

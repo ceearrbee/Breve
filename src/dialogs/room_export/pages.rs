@@ -1,6 +1,5 @@
-//! Progress and result pages of the export dialog.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::text;
 use crate::matrix::{ExportSnapshot, ExportStage};
@@ -38,16 +37,12 @@ impl ProgressPage {
             .build();
         let list = crate::support::widgets::boxed_list();
         let messages = suffix_label();
-        let messages_row = adw::ActionRow::builder()
-            .title(gettextrs::gettext("Messages"))
-            .build();
+        let messages_row = adw::ActionRow::builder().title(gettext("Messages")).build();
         messages_row.add_suffix(&messages);
         list.append(&messages_row);
 
         let files = suffix_label();
-        let files_head = adw::ActionRow::builder()
-            .title(gettextrs::gettext("Files"))
-            .build();
+        let files_head = adw::ActionRow::builder().title(gettext("Files")).build();
         files_head.add_suffix(&files);
         let bar = gtk::ProgressBar::builder()
             .margin_start(12)
@@ -65,7 +60,7 @@ impl ProgressPage {
         list.append(&files_row);
 
         let note = gtk::Label::builder()
-            .label(gettextrs::gettext(
+            .label(gettext(
                 "You can close this dialog. The export continues, and a notification tells you when it's done.",
             ))
             .wrap(true)
@@ -73,7 +68,7 @@ impl ProgressPage {
             .css_classes(["dim-label"])
             .build();
         let stop = gtk::Button::builder()
-            .label(gettextrs::gettext("Stop Export"))
+            .label(gettext("Stop Export"))
             .halign(gtk::Align::Center)
             .css_classes(["pill"])
             .build();
@@ -101,7 +96,6 @@ impl ProgressPage {
         page
     }
 
-    /// The Files row appears once the downloads start.
     pub(super) fn show(&self, snapshot: &ExportSnapshot) {
         self.title.set_label(&text::stage_title(snapshot.stage));
         self.messages
@@ -144,7 +138,6 @@ impl ResultPage {
         }
     }
 
-    /// The last button gets the accent color. The new buttons replace any earlier ones.
     pub(super) fn show(&self, icon: &str, title: &str, body: &str, buttons: &[gtk::Button]) {
         self.root.set_icon_name(Some(icon));
         self.root.set_title(title);

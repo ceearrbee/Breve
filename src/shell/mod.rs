@@ -1,5 +1,3 @@
-//! Parts of the application around its windows, such as sign-in, the tray, sounds and updates.
-
 pub(crate) mod background;
 pub(crate) mod connection;
 pub(crate) mod count_badge;
@@ -14,6 +12,7 @@ pub(crate) mod login;
 mod login_enter;
 mod login_keyring;
 mod login_reset;
+mod login_start;
 pub(crate) mod mutual_rooms;
 #[cfg(test)]
 mod narrow_fit;

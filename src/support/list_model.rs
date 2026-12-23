@@ -1,9 +1,7 @@
-//! Typed reads of a `gio::ListModel`.
-
 use gtk::prelude::*;
 
-/// The items of `model` that are a `T`. `ListModelExtManual::iter` would assert the model's item
-/// type, and a filter model reports `GObject`.
+/// `ListModelExtManual::iter` would assert the model's item type, and a filter model reports
+/// `GObject`.
 pub(crate) fn items<T: IsA<glib::Object>>(
     model: &impl IsA<gtk::gio::ListModel>,
 ) -> impl Iterator<Item = T> {

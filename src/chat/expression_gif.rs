@@ -1,5 +1,6 @@
-//! GIFs tab of the expression picker. A tile sends an `m.image`.
 //! GIPHY's terms require its mark under the grid and the creator under each GIF.
+
+use gettextrs::gettext;
 
 use super::*;
 use crate::chat::attachments::ConfirmTarget;
@@ -34,14 +35,14 @@ pub(super) fn clear_words(list: crate::gif::saved::List) -> ClearPrompt {
     use crate::gif::saved::List;
     let (name, heading, body) = match list {
         List::Recent => (
-            gettextrs::gettext("Remove Recent GIFs"),
-            gettextrs::gettext("Remove Recent GIFs?"),
-            gettextrs::gettext("Removes your list of recently sent GIFs across all devices."),
+            gettext("Remove Recent GIFs"),
+            gettext("Remove Recent GIFs?"),
+            gettext("Removes your list of recently sent GIFs across all devices."),
         ),
         List::Favourites => (
-            gettextrs::gettext("Remove Favorite GIFs"),
-            gettextrs::gettext("Remove Favorite GIFs?"),
-            gettextrs::gettext("Removes all your favorite GIFs across all devices."),
+            gettext("Remove Favorite GIFs"),
+            gettext("Remove Favorite GIFs?"),
+            gettext("Removes all your favorite GIFs across all devices."),
         ),
     };
     ClearPrompt {
@@ -58,13 +59,13 @@ impl super::ChatView {
         gif_modes.add_css_class("linked");
         gif_modes.add_css_class("gif-modes");
         gif_modes.set_halign(gtk::Align::Center);
-        let gif_trending_btn = gtk::ToggleButton::with_label(&gettextrs::gettext("Trending"));
+        let gif_trending_btn = gtk::ToggleButton::with_label(&gettext("Trending"));
         gif_trending_btn.set_active(true);
-        let gif_recent_btn = gtk::ToggleButton::with_label(&gettextrs::gettext("Recent"));
+        let gif_recent_btn = gtk::ToggleButton::with_label(&gettext("Recent"));
         gif_recent_btn.set_group(Some(&gif_trending_btn));
         let gif_fav_btn = gtk::ToggleButton::new();
         gif_fav_btn.set_icon_name("starred-symbolic");
-        crate::support::widgets::name_control(&gif_fav_btn, &gettextrs::gettext("Favorites"));
+        crate::support::widgets::name_control(&gif_fav_btn, &gettext("Favorites"));
         gif_fav_btn.set_group(Some(&gif_trending_btn));
         gif_modes.append(&gif_trending_btn);
         gif_modes.append(&gif_recent_btn);
@@ -80,7 +81,6 @@ impl super::ChatView {
         let gif_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
         gif_box.append(&gif_bar);
         gif_box.append(&gif_scroller);
-        // Each mark's clamp keeps its width. Spare height doesn't stretch them.
         gif_box.append(
             &adw::Clamp::builder()
                 .maximum_size(GIPHY_MARK_WIDTH)
@@ -92,6 +92,12 @@ impl super::ChatView {
         let container = gtk::Stack::new();
         container.add_named(&gif_box, Some("grid"));
         container.add_named(&no_key, Some("no-key"));
+        let blocked = adw::StatusPage::builder()
+            .icon_name("system-lock-screen-symbolic")
+            .title(crate::support::parent_prompt::refusal_text())
+            .css_classes(["compact"])
+            .build();
+        container.add_named(&blocked, Some("blocked"));
         GifTab {
             container,
             flow: gif_flow,
@@ -104,7 +110,6 @@ impl super::ChatView {
         }
     }
 
-    /// Fills from search results, a saved list or Trending, as the selector says.
     pub(super) fn picker_refresh_gifs(
         &self,
         tab: &GifTab,
@@ -143,6 +148,10 @@ impl super::ChatView {
                 let stamp = view.imp().picker.gif_generation.bump();
                 let key = crate::gif::api_key(provider);
                 apply_provider(&container, &footer, &no_key, provider, key.is_some());
+                if crate::support::parent_lock::blocks(crate::domain::parental::Limit::GifSearch) {
+                    container.set_visible_child_name("blocked");
+                    return;
+                }
                 let Some(key) = key else {
                     return;
                 };
@@ -170,8 +179,8 @@ impl super::ChatView {
         ))
     }
 
-    // Waits for one-time consent before the first request (the provider is a third party).
-    // Drops a page that arrives after a newer fill (stale `stamp`) or a provider change.
+    // The provider is a third party, so consent comes before the first request. A page with a stale
+    // `stamp` or changed provider is dropped.
     fn fetch_gifs(
         &self,
         flow: &gtk::FlowBox,
@@ -228,7 +237,7 @@ impl super::ChatView {
             Err(error) => {
                 flow.remove_all();
                 tracing::warn!(%error, "GIF search failed");
-                self.toast(&gettextrs::gettext("Couldn't search GIFs"));
+                self.toast(&gettext("Couldn't search GIFs"));
             }
         }
     }
@@ -236,11 +245,11 @@ impl super::ChatView {
     fn request_gif_consent(&self, provider: &'static Provider, then: impl Fn() + 'static) {
         crate::support::widgets::ask(
             self,
-            &gettextrs::gettext("Search GIFs?"),
+            &gettext("Search GIFs?"),
             &consent_words(provider),
-            &gettextrs::gettext("Search GIFs"),
+            &gettext("Search GIFs"),
             move || {
-                crate::gif::give_consent(provider);
+                crate::settings::add_gif_consent(provider.id);
                 then();
             },
         );
@@ -259,7 +268,6 @@ impl super::ChatView {
         ));
     }
 
-    // Sending adds the GIF to Recent. The caller loads the returned image from its preview URL.
     fn add_gif_item(
         &self,
         flow: &gtk::FlowBox,
@@ -289,10 +297,8 @@ impl super::ChatView {
         (picture.downgrade(), gif.preview_url.clone())
     }
 
-    // Sends `gif` as a message, or its small preview as a reaction (icon size, so the full file
-    // isn't needed). This is the one place that sends a GIF, and it uploads the file. Both
-    // providers forbid copying their media without written approval. If approval is refused,
-    // this must send a link.
+    // Uploads the file. Both providers forbid copying their media without written approval. If
+    // refused, this must send a link.
     fn use_gif(&self, gif: &Gif) {
         let name = crate::gif::upload_name(gif);
         match self.imp().picker.target() {
@@ -320,7 +326,7 @@ fn gif_tile(gif: &Gif) -> (gtk::Button, gtk::Picture) {
     button.add_css_class("gif-tile");
     button.set_overflow(gtk::Overflow::Hidden);
     let label = if gif.title.is_empty() {
-        gettextrs::gettext("GIF")
+        gettext("GIF")
     } else {
         gif.title.clone()
     };
@@ -345,10 +351,8 @@ fn gif_star(provider: &'static Provider, gif: &Gif) -> gtk::ToggleButton {
     star.set_valign(gtk::Align::Start);
     star.set_margin_top(4);
     star.set_margin_end(4);
-    star.set_tooltip_text(Some(&gettextrs::gettext("Favorite")));
-    star.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-        "Favorite",
-    ))]);
+    star.set_tooltip_text(Some(&gettext("Favorite")));
+    star.update_property(&[gtk::accessible::Property::Label(&gettext("Favorite"))]);
     star.add_css_class("flat");
     star.add_css_class("circular");
     star.add_css_class("gif-star");
@@ -357,8 +361,7 @@ fn gif_star(provider: &'static Provider, gif: &Gif) -> gtk::ToggleButton {
         let on = star.is_active();
         if !crate::gif::saved::set_favourite(provider, &gif, on) {
             crate::support::widgets::toast_near(star, &not_loaded());
-            // The save failed, so revert the star to match the list. Reverting fires `toggled`
-            // again, with a state the list already has.
+            // Reverting the star fires `toggled` again, with a state the list already has.
             star.set_active(!on);
         }
         star.set_icon_name(icon(star.is_active()));
@@ -367,7 +370,7 @@ fn gif_star(provider: &'static Provider, gif: &Gif) -> gtk::ToggleButton {
 }
 
 fn not_loaded() -> String {
-    gettextrs::gettext("Saved items aren't ready yet. Try again in a moment.")
+    gettext("Saved items aren't ready yet. Try again in a moment.")
 }
 
 fn creator_label(creator: Option<&str>) -> gtk::Label {
@@ -404,8 +407,6 @@ fn giphy_footer() -> gtk::Picture {
     picture
 }
 
-// Shows the grid when a key is set and the page on how to get one otherwise. It runs on each
-// refresh, so a key or provider chosen in Settings applies at once.
 fn apply_provider(
     stack: &gtk::Stack,
     footer: &gtk::Picture,
@@ -419,7 +420,7 @@ fn apply_provider(
 }
 
 fn consent_words(provider: &Provider) -> String {
-    gettextrs::gettext(
+    gettext(
         "Searching for GIFs sends your query, device language, and country to {provider}, \
          a third-party service. Your recent and favorite GIFs are saved to your account \
          to sync across devices. Continue?",
@@ -428,7 +429,7 @@ fn consent_words(provider: &Provider) -> String {
 }
 
 fn no_key_words(provider: &Provider) -> String {
-    gettextrs::gettext(
+    gettext(
         "GIF search uses {provider}, which requires your own free API key in Settings. \
          Your search queries are sent to {provider}.",
     )
@@ -436,7 +437,7 @@ fn no_key_words(provider: &Provider) -> String {
 }
 
 fn no_key_page() -> adw::StatusPage {
-    let add = gtk::Button::with_label(&gettextrs::gettext("Add API Key"));
+    let add = gtk::Button::with_label(&gettext("Add API Key"));
     add.add_css_class("pill");
     add.add_css_class("suggested-action");
     add.set_halign(gtk::Align::Center);
@@ -444,7 +445,7 @@ fn no_key_page() -> adw::StatusPage {
     add.set_action_target_value(Some(&"privacy".to_variant()));
     adw::StatusPage::builder()
         .icon_name("dialog-password-symbolic")
-        .title(gettextrs::gettext("GIF Search Requires an API Key"))
+        .title(gettext("GIF Search Requires an API Key"))
         .child(&add)
         .build()
 }

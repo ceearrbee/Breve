@@ -1,6 +1,3 @@
-//! Way back after the timeline opens at a message (pin, search result, file).
-//! The row stays marked for a few seconds. [`Trip`] has the rules.
-
 use std::time::Duration;
 
 use adw::subclass::prelude::*;
@@ -34,7 +31,7 @@ pub(in crate::chat) enum Back {
 }
 
 impl Trip {
-    /// A second jump while one is open keeps the first place, as the user was there before both.
+    /// A second jump keeps the first place, as the user was there before both.
     pub(in crate::chat) fn start(&mut self, target: &str, from: Option<Place>) {
         if self.target.is_none() {
             self.from = from;
@@ -65,7 +62,6 @@ impl Trip {
         hit
     }
 
-    /// A place at the trip's message, or at the bottom, needs no way back.
     pub(in crate::chat) fn pills(&self, at_bottom: bool) -> Pills {
         let open = self.is_open();
         let back = open
@@ -93,16 +89,12 @@ impl Trip {
         *self = Self::default();
     }
 
-    /// Called when a jump with no message (a date jump) follows the jump to `event_id`. The trip
-    /// counts as landed and ends where no pill shows. A trip to another message stays.
     pub(in crate::chat) fn settle(&mut self, event_id: &str) {
         if self.target.as_deref() == Some(event_id) {
             self.landed = true;
         }
     }
 
-    /// A leg to `event_id` ended short. The trip goes back to an earlier leg that landed, else
-    /// ends. A trip to another message stays.
     pub(in crate::chat) fn end_for(&mut self, event_id: &str) {
         if self.target.as_deref() != Some(event_id) {
             return;
@@ -126,7 +118,6 @@ impl ChatView {
             .connect_clicked(weak!(self as view, move |_| view.go_to_newest()));
     }
 
-    /// Opens at `event_id`, walking back if needed, and keeps the way back. Returns whether shown.
     pub(crate) fn open_at_message(&self, event_id: &str) -> bool {
         let from = self.current_place();
         self.imp()
@@ -135,16 +126,14 @@ impl ChatView {
             .borrow_mut()
             .start(event_id, from);
         let shown = self.jump_to_event_walking(event_id);
-        // The scroll applies at the next layout, and the timeline still reads as at the end.
-        // Ending the trip now would hide Go to Newest. After that layout, a trip that needs
-        // no pill ends, even where nothing moved.
+        // The scroll applies at the next layout and the timeline still reads as at the end, so
+        // don't end the trip yet.
         self.style_return_pills(false);
         self.settle_trip_after_layout(event_id);
         shown
     }
 
-    /// After the next layout, shows the trip's pills and ends it where it needs none. A view out of
-    /// sight keeps a stale position, and a later trip settles itself.
+    /// A view out of sight keeps a stale position.
     pub(in crate::chat) fn settle_trip_after_layout(&self, event_id: &str) {
         let target = event_id.to_owned();
         let first = std::cell::Cell::new(true);
@@ -243,8 +232,6 @@ impl ChatView {
         self.animate_jump_to_latest();
     }
 
-    // The mark belongs to the message, so rows gain or lose the class on bind. Each ends only
-    // itself.
     fn mark_landing(&self, event_id: &str) {
         let serial = self
             .imp()
@@ -293,7 +280,6 @@ pub(in crate::chat) fn unmark_landed(row: &crate::chat::row::ChatRow) {
     row.remove_css_class(LANDED);
 }
 
-/// Marked message and expiry. A new mark replaces the old one, and only its own timeout ends it.
 #[derive(Debug, Default)]
 pub(in crate::chat) struct Landing {
     mark: Option<(String, std::time::Instant)>,

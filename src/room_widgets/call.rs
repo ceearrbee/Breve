@@ -1,6 +1,5 @@
-//! The call widget that the room's call mark opens in the browser; Breve places no calls.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use url::Url;
 
 use super::{link, open};
@@ -21,14 +20,13 @@ pub(crate) fn call_to_open(
         })
 }
 
-/// `None` for a room with no call widget that can open.
 pub(crate) fn open_call_button(
     widgets: &[RoomWidget],
     room_id: &str,
     encrypted: bool,
 ) -> Option<gtk::Button> {
     let (widget, url) = call_to_open(widgets, |widget| link::fields(widget, room_id))?;
-    let words = gettextrs::gettext("Open Call");
+    let words = gettext("Open Call");
     let button = gtk::Button::with_label(&words);
     button.add_css_class("pill");
     button.set_halign(gtk::Align::Center);
@@ -38,16 +36,13 @@ pub(crate) fn open_call_button(
     ))]);
     if !crate::settings::WIDGET_OPEN_EXTERNAL.get() {
         button.set_sensitive(false);
-        button.set_tooltip_text(Some(&gettextrs::gettext(
-            "Widgets are turned off in settings.",
-        )));
+        button.set_tooltip_text(Some(&gettext("Widgets are turned off in settings.")));
         return Some(button);
     }
-    button.set_tooltip_text(Some(&gettextrs::gettext("Open the call in your browser")));
+    button.set_tooltip_text(Some(&gettext("Open the call in your browser")));
     let widget = widget.clone();
     button.connect_clicked(move |button| {
         tracing::debug!("call widget open requested");
-        // The consent shows over the window, not under the popover.
         if let Some(popover) = button
             .ancestor(gtk::Popover::static_type())
             .and_downcast::<gtk::Popover>()

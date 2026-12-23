@@ -1,13 +1,10 @@
-//! Identity reset on the Security page: confirmation, the homeserver's proof step and result.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::SecurityPage;
 use crate::matrix::{Confirm, IdentityReset, Proof, RecoveryAffordance};
 
-/// True when a backup exists that this device can't open. The user may have lost
-/// the key and every other device.
 pub(super) fn reset_offered(affordance: RecoveryAffordance) -> bool {
     matches!(
         affordance,
@@ -15,22 +12,26 @@ pub(super) fn reset_offered(affordance: RecoveryAffordance) -> bool {
     )
 }
 
-// Never promise that no history is lost. The backup can hold keys for rooms this
-// device never saw.
+// Never promise that no history is lost. The backup can hold keys for rooms this device never saw.
 fn reset_body(has_encrypted_rooms: bool) -> String {
     if has_encrypted_rooms {
-        gettextrs::gettext("Deletes your key backup and creates new encryption keys. You won't be able to read your encrypted history again, and your other devices will need to be verified again.")
+        gettext("Deletes your key backup and creates new encryption keys. You won't be able to read your encrypted history again, and your other devices will need to be verified again.")
     } else {
-        gettextrs::gettext("Deletes your key backup and creates new encryption keys. This device has no encrypted rooms, but your backup may hold keys from other devices. You'll need to verify your other devices again.")
+        gettext("Deletes your key backup and creates new encryption keys. This device has no encrypted rooms, but your backup may hold keys from other devices. You'll need to verify your other devices again.")
     }
 }
 
 impl SecurityPage {
     pub(super) fn reset_identity(&self) {
+        let this = self.clone();
+        if crate::support::parent_prompt::guard(self.upcast_ref(), move || {
+            this.reset_identity();
+        }) {
+            return;
+        }
         let Some(client) = self.client() else {
             return;
         };
-        // The answer can take seconds, and a second click meanwhile would open a second dialog.
         self.imp().reset_identity_button.set_sensitive(false);
         crate::support::widgets::on_tokio(
             self,
@@ -39,9 +40,9 @@ impl SecurityPage {
                 page.imp().reset_identity_button.set_sensitive(true);
                 let Ok(encrypted) = encrypted else { return };
                 page.confirm(
-                    &gettextrs::gettext("Reset Identity?"),
+                    &gettext("Reset Identity?"),
                     &reset_body(encrypted),
-                    &gettextrs::gettext("Reset"),
+                    &gettext("Reset"),
                     SecurityPage::begin_reset,
                 );
             },
@@ -62,7 +63,6 @@ impl SecurityPage {
                 Ok((Some(reset), confirm)) => window.prove_reset(reset, confirm),
                 Err(error) => window.reset_done(Err(error.to_string())),
             },
-            // Nobody is left to give the proof, so the reset stops.
             |result| match result {
                 Ok((None, _)) => reset_apart(Ok(())),
                 Ok((Some(reset), _)) => crate::support::runtime::spawn_detached(
@@ -78,7 +78,7 @@ impl SecurityPage {
             Confirm::Done => self.finish_reset(reset, None),
             Confirm::Password { session } => self.ask(
                 reset,
-                &gettextrs::gettext("Enter your account password to confirm."),
+                &gettext("Enter your account password to confirm."),
                 true,
                 move |password| {
                     Some(Proof::Password {
@@ -91,7 +91,7 @@ impl SecurityPage {
                 crate::support::uri::open_server_page_from(self, &url);
                 self.ask(
                     reset,
-                    &gettextrs::gettext("Confirm the reset in your browser, then select Continue."),
+                    &gettext("Confirm the reset in your browser, then select Continue."),
                     false,
                     move |_| {
                         Some(Proof::Browser {
@@ -104,7 +104,7 @@ impl SecurityPage {
                 crate::support::uri::open_server_page_from(self, &url);
                 crate::support::widgets::toast_near(
                     self,
-                    &gettextrs::gettext("Approve the reset in your browser to continue…"),
+                    &gettext("Approve the reset in your browser to continue…"),
                 );
                 self.finish_reset(reset, None);
             }
@@ -112,7 +112,7 @@ impl SecurityPage {
                 crate::support::runtime::spawn_detached(crate::matrix::cancel_identity_reset(
                     reset,
                 ));
-                self.reset_done(Err(gettextrs::gettext(
+                self.reset_done(Err(gettext(
                     "Your homeserver sent a request that Breve doesn't support.",
                 )));
             }
@@ -126,10 +126,7 @@ impl SecurityPage {
         password: bool,
         proof: impl Fn(String) -> Option<Proof> + 'static,
     ) {
-        let (heading, verb) = (
-            gettextrs::gettext("Reset Identity?"),
-            gettextrs::gettext("Continue"),
-        );
+        let (heading, verb) = (gettext("Reset Identity?"), gettext("Continue"));
         let appearance = adw::ResponseAppearance::Destructive;
         let (window, held) = (self.downgrade(), reset.clone());
         let go = move |text: String| match window.upgrade() {
@@ -173,15 +170,12 @@ impl SecurityPage {
 
 fn reset_message(result: Result<(), String>) -> String {
     match result {
-        Ok(()) => gettextrs::gettext("Identity reset. Turn on recovery to back up your new keys."),
+        Ok(()) => gettext("Identity reset. Turn on recovery to back up your new keys."),
         Err(error) => {
             tracing::warn!(%error, "identity reset failed");
             let reason = crate::domain::error_text::known_reason(&error)
-                .unwrap_or_else(|| gettextrs::gettext("See the log for details."));
-            format!(
-                "{} {reason}",
-                gettextrs::gettext("The reset didn't complete.")
-            )
+                .unwrap_or_else(|| gettext("See the log for details."));
+            format!("{} {reason}", gettext("The reset didn't complete."))
         }
     }
 }
@@ -191,11 +185,7 @@ fn cancel(reset: IdentityReset) {
 }
 
 fn reset_apart(result: Result<(), String>) {
-    super::show_apart(
-        &gettextrs::gettext("Identity Reset"),
-        &reset_message(result),
-        None,
-    );
+    super::show_apart(&gettext("Identity Reset"), &reset_message(result));
 }
 
 #[cfg(test)]

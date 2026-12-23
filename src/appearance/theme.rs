@@ -1,6 +1,3 @@
-//! Structural sizes of the `gnome` theme that GTK CSS can't set, such as avatars and label widths.
-//! Widgets read them here instead of using literals. A recolor alone is a skin (`src/skins/*.css`).
-
 use crate::settings::{AvatarSize, Density, MessageStyle};
 
 #[cfg(test)]
@@ -8,7 +5,6 @@ pub(crate) fn native_metrics() -> &'static ThemeMetrics {
     &GNOME_METRICS
 }
 
-/// Sizes in px of the identity avatar and the room avatar of the info line, which fits one row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct AvatarSizes {
     pub(crate) identity: i32,
@@ -40,56 +36,40 @@ fn native_avatar_sizes(choice: AvatarSize) -> AvatarSizes {
     }
 }
 
-/// Sizes and layout constants of a theme, in device-independent px unless a field says otherwise.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct ThemeMetrics {
-    /// Sender avatar and its gutter in a group room. A direct message uses the `*_direct` pair. See
-    /// [`ThemeMetrics::chat_gutter`].
     pub(crate) avatar_chat: i32,
     pub(crate) gutter_chat: i32,
     pub(crate) avatar_chat_direct: i32,
     pub(crate) gutter_chat_direct: i32,
-    /// Avatar in a buddy-list row, a Home card and the identity header.
     pub(crate) avatar_roster: i32,
     pub(crate) avatar_card: i32,
     pub(crate) avatar_identity: i32,
-    /// Avatar in a tab header, a member row and an invite row. `*_tiny` is for the shrunk tab
-    /// strip.
     pub(crate) avatar_tab: i32,
     pub(crate) avatar_tab_tiny: i32,
     pub(crate) avatar_member: i32,
     pub(crate) avatar_invite: i32,
-    /// Avatar in the header of a space view, and the smaller room avatars.
     pub(crate) avatar_space: i32,
     pub(crate) avatar_space_small: i32,
     pub(crate) avatar_receipt: i32,
-    /// Pixel size of the media play-overlay icon.
     pub(crate) icon_action: i32,
     pub(crate) reaction_spacing: i32,
     pub(crate) reaction_image: i32,
-    /// Maximum width of the body label in characters, in rows and in bubbles.
     pub(crate) body_measure: i32,
     pub(crate) bubble_measure: i32,
-    /// Maximum box of an inline image, in px. A narrower pane shrinks the image.
     pub(crate) image_max_w: i32,
     pub(crate) image_max_h: i32,
-    /// Maximum box of a sticker, in px, kept smaller than an image's so it can't fill the timeline.
     pub(crate) sticker_max_w: i32,
     pub(crate) sticker_max_h: i32,
-    /// Default density and message style. A user choice always wins.
     pub(crate) default_density: Density,
     pub(crate) default_message_style: MessageStyle,
-    /// Avatar beside the name in the warm transcript, and the width of its time column.
     pub(crate) warm_avatar: i32,
     pub(crate) warm_time_column: i32,
     pub(crate) sender_ring: bool,
-    /// Number of open tabs above which the tab strip shrinks (0 = never), and the default for
-    /// identity color in the buddy list. A user choice takes precedence.
     pub(crate) default_tab_tiny_after: i32,
     pub(crate) default_roster_identity_colour: bool,
 }
 
-// Equals the literals in the templates.
 const GNOME_METRICS: ThemeMetrics = ThemeMetrics {
     avatar_chat: 24,
     // Avatar + 6px. Fits the hover time.
@@ -126,7 +106,6 @@ const GNOME_METRICS: ThemeMetrics = ThemeMetrics {
 };
 
 impl ThemeMetrics {
-    /// `(avatar, gutter)` pair for a room's timeline. A theme can enlarge direct-message avatars.
     pub(crate) fn chat_gutter(&self, direct: bool) -> (i32, i32) {
         if direct {
             (self.avatar_chat_direct, self.gutter_chat_direct)
@@ -137,7 +116,6 @@ impl ThemeMetrics {
 }
 
 impl ThemeMetrics {
-    /// Scales each px size by `scale`. Measures in characters, counts and defaults stay unchanged.
     pub(crate) fn at_scale(&self, scale: f64) -> Self {
         let px = |value| super::scale_px(value, scale);
         Self {

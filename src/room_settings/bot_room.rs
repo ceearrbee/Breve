@@ -1,6 +1,4 @@
-//! Bot room row of the Moderation page, with a joined room or a room ID or alias in a text row.
-//! A choice row always has a selection, so an empty value maps to *Another room*, the last item.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -15,7 +13,6 @@ type Named = (String, String);
 #[derive(Debug, PartialEq, Eq)]
 enum Pick {
     Room(usize),
-    // No room yet, an alias, or a room the user has left.
     Other,
 }
 
@@ -33,7 +30,6 @@ enum Chosen<'a> {
     Other,
 }
 
-// The last item is *Another room*. A position past it, or none, means no choice.
 fn chosen_at(index: u32, rooms: &[Named]) -> Option<Chosen<'_>> {
     let index = usize::try_from(index).ok()?;
     match index.cmp(&rooms.len()) {
@@ -51,14 +47,12 @@ fn position_of(pick: &Pick, count: usize) -> u32 {
     u32::try_from(index).unwrap_or(gtk::INVALID_LIST_POSITION)
 }
 
-// `syncing` is true while the code updates the row, so the handler ignores those changes.
 #[derive(Clone, Default)]
 struct Listed {
     rooms: Rc<RefCell<Vec<Named>>>,
     syncing: Rc<Cell<bool>>,
 }
 
-/// The text row is visible for *Another room* and always holds the value, so checks read one place.
 pub(super) fn rows(
     room: &RoomObject,
     held: &BotConfig,
@@ -71,20 +65,16 @@ pub(super) fn rows(
 
 fn unfilled(held: &BotConfig, commit: &Commit) -> (adw::ComboRow, adw::EntryRow, Listed) {
     let text = entry_row(
-        &gettextrs::gettext("Room ID or address"),
-        &gettextrs::gettext("Enter a room ID or an address, for example #bots:example.org."),
+        &gettext("Room ID or address"),
+        &gettext("Enter a room ID or an address, for example #bots:example.org."),
         &held.bot_room,
         commit.clone(),
         |config, text| config.bot_room = text,
     );
     let choice = adw::ComboRow::builder()
-        .title(gettextrs::gettext("Bot room"))
-        .subtitle(gettextrs::gettext(
-            "Room where the bot listens for commands",
-        ))
-        .model(&gtk::StringList::new(&[&gettextrs::gettext(
-            "Another room…",
-        )]))
+        .title(gettext("Bot room"))
+        .subtitle(gettext("Room where the bot listens for commands"))
+        .model(&gtk::StringList::new(&[&gettext("Another room…")]))
         .enable_search(true)
         .expression(gtk::PropertyExpression::new(
             gtk::StringObject::static_type(),
@@ -149,10 +139,9 @@ fn load_rooms(room: &RoomObject, choice: &adw::ComboRow, text: &adw::EntryRow, l
     ));
 }
 
-// Doesn't write the config.
 fn fill(choice: &adw::ComboRow, text: &adw::EntryRow, listed: &Listed, joined: Vec<Named>) {
     let mut names: Vec<String> = joined.iter().map(|(_, name)| name.clone()).collect();
-    names.push(gettextrs::gettext("Another room…"));
+    names.push(gettext("Another room…"));
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let pick = pick_for(&text.text(), &joined);
     listed.syncing.set(true);

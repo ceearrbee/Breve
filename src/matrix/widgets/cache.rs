@@ -1,6 +1,3 @@
-//! A short-lived memo of a room's state spares the widgets panel a whole-room state request.
-//! Entries expire fast, as members can add widgets any time. Our own writes drop them.
-
 use crate::support::generation::SharedGeneration;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -12,12 +9,11 @@ const KEEP_FOR: Duration = Duration::from_secs(120);
 
 type Remembered = (Instant, Vec<super::state::StateEnvelope>);
 
-// Bumped on each forget. A read that started before a bump is not kept.
+// A read that started before a forget is not kept.
 static GENERATION: SharedGeneration = SharedGeneration::new();
 
 static ROOM_STATE: Mutex<Option<HashMap<OwnedRoomId, Remembered>>> = Mutex::new(None);
 
-/// `None` for a stale entry.
 pub(super) fn get(room_id: &RoomId) -> Option<Vec<super::state::StateEnvelope>> {
     let mut guard = crate::support::locks::lock(&ROOM_STATE);
     let rooms = guard.as_mut()?;
@@ -29,19 +25,16 @@ pub(super) fn get(room_id: &RoomId) -> Option<Vec<super::state::StateEnvelope>> 
     None
 }
 
-/// Taken before a read starts. Pass it to [`put_if_fresh`].
 pub(super) fn generation() -> u64 {
     GENERATION.current()
 }
 
-/// Keeps `state` unless a forget came after `started`, checked under the forget's lock.
 pub(super) fn put_if_fresh(room_id: &RoomId, state: &[super::state::StateEnvelope], started: u64) {
     let mut guard = crate::support::locks::lock(&ROOM_STATE);
     if generation() != started {
         return;
     }
     let rooms = guard.get_or_insert_with(HashMap::new);
-    // Old entries go with each insert. The memo stays bounded.
     rooms.retain(|_, (read_at, _)| read_at.elapsed() < KEEP_FOR);
     rooms.insert(room_id.to_owned(), (Instant::now(), state.to_vec()));
 }
@@ -54,7 +47,7 @@ pub(super) fn forget(room_id: &RoomId) {
     }
 }
 
-/// Clears every room at session end: the next account can share a room ID.
+/// Call at session end: the next account can share a room ID.
 pub(in crate::matrix) fn forget_all() {
     let mut guard = crate::support::locks::lock(&ROOM_STATE);
     GENERATION.bump();

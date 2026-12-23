@@ -1,11 +1,10 @@
-//! An inline notice with icon, title, optional second line and link, and one button.
-//! It replaces `AdwBanner`. A `notice-*` style class sets the look.
-
 use crate::support::widgets::SetClass;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
 mod imp {
+    use gettextrs::gettext;
+
     use super::*;
 
     #[derive(Debug, Default)]
@@ -55,17 +54,13 @@ mod imp {
             self.link.add_css_class("flat");
             self.link.add_css_class("notice-link");
             self.close.set_icon_name("window-close-symbolic");
+            self.close.set_tooltip_text(Some(&gettext("Dismiss")));
             self.close
-                .set_tooltip_text(Some(&gettextrs::gettext("Dismiss")));
-            self.close
-                .update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-                    "Dismiss",
-                ))]);
+                .update_property(&[gtk::accessible::Property::Label(&gettext("Dismiss"))]);
             self.close.set_valign(gtk::Align::Center);
             self.close.set_visible(false);
             self.close.add_css_class("flat");
             self.close.add_css_class("circular");
-            // A dismissed notice hides at once, and a caller keeps its own record of it.
             self.close.connect_clicked(weak!(obj as notice, move |_| {
                 notice.set_visible(false);
             }));
@@ -103,7 +98,6 @@ impl Notice {
         self.imp().title.label()
     }
 
-    /// `None` or an empty text hides the second line.
     pub(crate) fn set_subtitle(&self, subtitle: Option<&str>) {
         let line = &self.imp().subtitle;
         let subtitle = subtitle.unwrap_or_default();
@@ -123,7 +117,6 @@ impl Notice {
         image.set_visible(icon.is_some());
     }
 
-    /// `None` hides the button.
     pub(crate) fn set_button_label(&self, label: Option<&str>) {
         let button = &self.imp().button;
         button.set_label(label.unwrap_or_default());
@@ -139,7 +132,6 @@ impl Notice {
             .flatten()
     }
 
-    /// Styles the button as the suggested action, the one next step.
     pub(crate) fn set_suggested(&self, suggested: bool) {
         let button = &self.imp().button;
         button.set_class("suggested-action", suggested);
@@ -153,7 +145,6 @@ impl Notice {
             }));
     }
 
-    /// A second, quieter choice beside the button. `None` hides it.
     pub(crate) fn set_link_label(&self, label: Option<&str>) {
         let link = &self.imp().link;
         link.set_label(label.unwrap_or_default());
@@ -176,7 +167,6 @@ impl Notice {
             }));
     }
 
-    /// Shows a close button that hides the notice, after which `connect_dismissed` runs.
     pub(crate) fn set_dismissible(&self, dismissible: bool) {
         self.imp().close.set_visible(dismissible);
     }
@@ -189,12 +179,10 @@ impl Notice {
             }));
     }
 
-    /// A hidden notice takes no space.
     pub(crate) fn set_revealed(&self, revealed: bool) {
         self.set_visible(revealed);
     }
 
-    /// The notice's own state. A hidden parent does not change it.
     pub(crate) fn is_revealed(&self) -> bool {
         self.property::<bool>("visible")
     }

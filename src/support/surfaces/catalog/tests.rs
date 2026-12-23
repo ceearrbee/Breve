@@ -63,7 +63,7 @@ fn room_actions() -> BTreeSet<String> {
         .flat_map(|(_, text)| {
             // The tuples `("name", super::RoomTab::…)` of the tool table and
             // `("name", Tag::…)` of the check items.
-            ["super::RoomTab::", "Tag::"]
+            ["super::RoomTab::", "|tab| ", "Tag::"]
                 .into_iter()
                 .flat_map(|marker| text.match_indices(marker))
                 .filter_map(|(at, _)| {
@@ -201,6 +201,10 @@ fn action_accepts_target() {
                     "no walk {target}"
                 ),
                 "guided-tour" => {}
+                "explain-encryption" => assert_eq!(
+                    crate::domain::trust_text::Topic::from_key(target).key(),
+                    target
+                ),
                 other => panic!("app.{other} has a target with no check"),
             }
         }

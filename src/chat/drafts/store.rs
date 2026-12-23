@@ -1,4 +1,4 @@
-//! One task writes drafts to the SDK state store in order, so older text never replaces newer.
+//! One task writes all drafts in order, so older text never replaces newer.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -7,11 +7,10 @@ use matrix_sdk::ruma::{EventId, RoomId};
 use matrix_sdk::{Client, ComposerDraft, ComposerDraftType};
 use tokio::sync::{mpsc, oneshot};
 
-// Client, `(key, text)` per draft, and a reply with the keys that failed. An empty batch is a
-// barrier, so its reply comes after every earlier batch.
+// `(key, text)` per draft, replying with the failed keys. An empty batch is a barrier: its reply
+// comes after every earlier batch.
 type Job = (Client, Vec<(String, String)>, oneshot::Sender<Vec<String>>);
 
-/// An empty text clears the draft.
 pub(super) fn send(
     client: Client,
     entries: Vec<(String, String)>,
@@ -31,21 +30,16 @@ pub(super) fn send(
     wait
 }
 
-// `None` for a key the SDK can't read.
 fn place(
     client: &Client,
     key: &str,
 ) -> Option<(matrix_sdk::Room, Option<matrix_sdk::ruma::OwnedEventId>)> {
     let (room_id, thread) = super::split(key);
     let room = client.get_room(<&RoomId>::try_from(room_id).ok()?)?;
-    let thread = match thread {
-        Some(thread) => Some(EventId::parse(thread).ok()?),
-        None => None,
-    };
+    let thread = thread.map(EventId::parse).transpose().ok()?;
     Some((room, thread))
 }
 
-// Returns the keys that failed. A room the account no longer has isn't an error.
 async fn write(client: &Client, entries: Vec<(String, String)>) -> Vec<String> {
     let mut failed = Vec::new();
     for (key, text) in entries {
@@ -72,7 +66,6 @@ async fn write(client: &Client, entries: Vec<(String, String)>) -> Vec<String> {
     failed
 }
 
-// Takes the text of any draft type, but the composer keeps only the words.
 async fn text_of(room: &matrix_sdk::Room, thread: Option<&EventId>) -> Option<String> {
     match room.load_composer_draft(thread).await {
         Ok(draft) => draft

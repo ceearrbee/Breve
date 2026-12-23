@@ -1,12 +1,9 @@
-//! `/forget`: confirm, send the request, then close the room's tabs.
-
 use adw::subclass::prelude::*;
 
 use super::ChatView;
 use crate::models::RoomObject;
 
 impl ChatView {
-    /// Closes the room's tabs in every window, even if this view closed during the request.
     pub(super) fn confirm_forget(&self, room_obj: &RoomObject) {
         let room_obj = room_obj.clone();
         let toasts = self.imp().toasts.get();
@@ -34,8 +31,7 @@ impl ChatView {
                         super::commands::forget(room, client).await
                     })
                     .await;
-                    // A successful leave followed by a failed forget still closes the tabs;
-                    // a left room can't send anything.
+                    // A left room can't send anything, so close the tabs even if the forget fails.
                     if outcome.is_ok() || !crate::matrix::must_leave_first(kept.state()) {
                         crate::chat_window::close_room_tabs_everywhere(&room_id);
                     }

@@ -1,5 +1,3 @@
-//! Why an export didn't finish, in categories the dialog can describe. Pure.
-
 use std::io::ErrorKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +29,6 @@ impl Failure {
         }
     }
 
-    /// Only a request that didn't reach the homeserver counts as a network failure.
     pub(crate) fn of_sdk(error: &matrix_sdk::Error) -> Self {
         match error {
             matrix_sdk::Error::Http(http) if unreached(http) => Self::Network,

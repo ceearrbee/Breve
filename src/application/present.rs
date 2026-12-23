@@ -1,9 +1,7 @@
-//! Dialogs over a window, such as About, Settings and incoming SAS verification requests.
-//! Settings and the account page reuse one window each and raise it on reopen.
+use gettextrs::gettext;
 
 use super::*;
 
-/// About is also the help hub.
 pub(super) fn present_about(parent: &MatrixClientWindow) {
     crate::dialogs::about::present(parent);
 }
@@ -16,8 +14,7 @@ pub(super) fn present_preferences(
     use crate::support::one_window;
     let raised = one_window::raise::<crate::preferences::Preferences>("settings");
     let dialog = if let Some(dialog) = raised {
-        // A window opened before sign-in takes the session now. A window for an account
-        // that signed out closes, and a new one opens for this session.
+        // A window for an account that signed out must close, and a new one opens for this session.
         match client {
             Some(client) if !dialog.has_client() => {
                 dialog.set_client(client);
@@ -48,7 +45,6 @@ pub(super) fn present_preferences(
     dialog
 }
 
-/// Opens Settings at an account page: `account`, `devices` or `encryption`.
 pub(super) fn present_account(
     parent: &MatrixClientWindow,
     client: Client,
@@ -57,8 +53,6 @@ pub(super) fn present_account(
     present_preferences(parent, Some(client), Some(page))
 }
 
-/// Accepts an incoming SAS verification request and shows it over `window`. The window may be
-/// hidden, which is why it also sends a desktop notification.
 pub(super) fn present_incoming_verification(
     window: &MatrixClientWindow,
     client: Client,
@@ -76,7 +70,7 @@ pub(super) fn present_incoming_verification(
         notify_verification(window, requester.as_deref());
     }
     let session = crate::matrix::current_session_generation();
-    // The gate opens again on every path, a closed window included.
+    // The gate must open again on every path, a closed window included.
     let closed = std::rc::Rc::new(closed);
     let when_gone = std::rc::Rc::clone(&closed);
     crate::support::widgets::after_request(
@@ -85,7 +79,7 @@ pub(super) fn present_incoming_verification(
             crate::matrix::accept_incoming(client, request.user_id, request.flow_id).await
         }),
         move |window, accepted| {
-            // A sign-out during the accept leaves no dialog of the old account.
+            // A sign-out during the accept must leave no dialog of the old account.
             if !crate::matrix::session_is(session) {
                 (*closed)();
                 return;
@@ -101,7 +95,7 @@ pub(super) fn present_incoming_verification(
                 Err(error) => {
                     (*closed)();
                     tracing::warn!(%error, "failed to accept verification");
-                    window.toast(&gettextrs::gettext(
+                    window.toast(&gettext(
                         "Breve can't accept the verification request. Try again from the other device.",
                     ));
                 }
@@ -111,10 +105,9 @@ pub(super) fn present_incoming_verification(
     );
 }
 
-// The button shows the window, where the dialog waits.
 fn notify_verification(window: &MatrixClientWindow, requester: Option<&str>) {
     let (title, body) = crate::dialogs::verification::request_copy(requester);
-    let button = gettextrs::gettext("Show");
+    let button = gettext("Show");
     let (pressed, mut press) = tokio::sync::mpsc::unbounded_channel();
     crate::support::runtime::spawn_detached(async move {
         if let Err(error) = crate::matrix::show_action_notice(title, body, button, pressed).await {

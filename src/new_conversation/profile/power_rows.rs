@@ -1,6 +1,4 @@
-//! Power group of the Moderation page, with a radio row per role and a custom level row.
-//! [`picked`] and [`summary`] are pure.
-
+use gettextrs::gettext;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -41,8 +39,8 @@ pub(super) fn picked(standing: Standing) -> Pick {
 
 pub(super) fn summary(name: &str, standing: Standing) -> String {
     let words = match standing.role() {
-        Role::Level(_) => gettextrs::gettext("{name} has power level {level}."),
-        _ => gettextrs::gettext("{name} has power level {level}: {role}."),
+        Role::Level(_) => gettext("{name} has power level {level}."),
+        _ => gettext("{name} has power level {level}: {role}."),
     };
     words
         .replace("{name}", &glib::markup_escape_text(name))
@@ -62,7 +60,7 @@ const FIELD_BOUND: f64 = 1_000_000.0;
 impl RoleRows {
     pub(super) fn new(standing: Standing, ask: impl Fn(UserLevel) + Clone + 'static) -> Self {
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Power in this room"))
+            .title(gettext("Power in this room"))
             .build();
         let leader = gtk::CheckButton::new();
         let checks = [
@@ -141,10 +139,9 @@ fn choice_row(
         _ => crate::domain::roles::label(Role::Member),
     };
     let subtitle = if level > standing.own {
-        gettextrs::gettext("{level}, above your own level").replace("{level}", &level.to_string())
+        gettext("{level}, above your own level").replace("{level}", &level.to_string())
     } else if pick == Pick::Member {
-        gettextrs::gettext("{level}, the room's default level")
-            .replace("{level}", &level.to_string())
+        gettext("{level}, the room's default level").replace("{level}", &level.to_string())
     } else {
         level.to_string()
     };
@@ -164,16 +161,15 @@ fn custom_row(
     quiet: &Rc<Cell<bool>>,
     ask: impl Fn(UserLevel) + 'static,
 ) -> adw::ActionRow {
-    let set = gtk::Button::with_label(&gettextrs::gettext("Set"));
+    let set = gtk::Button::with_label(&gettext("Set"));
     set.set_valign(gtk::Align::Center);
     let row = adw::ActionRow::builder()
-        .title(gettextrs::gettext("Custom level"))
+        .title(gettext("Custom level"))
         .activatable_widget(check)
         .build();
     row.add_prefix(check);
     row.add_suffix(field);
     row.add_suffix(&set);
-    // Selecting the row only focuses the field. Set sends the level.
     let held = quiet.clone();
     check.connect_toggled(weak!(field, move |check| {
         if check.is_active() && !held.get() {

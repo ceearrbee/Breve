@@ -1,5 +1,5 @@
-//! Joins SDK diff batches before the list model sees them. The SDK replaces a local echo as
-//! `Remove` + `PushBack`, which makes `GtkListView` anchor on the shorter list and jump a row.
+//! The SDK replaces a local echo as `Remove` + `PushBack`, which makes `GtkListView` anchor on the
+//! shorter list and jump a row.
 
 use matrix_sdk_ui::eyeball_im::VectorDiff;
 
@@ -19,14 +19,12 @@ fn apply_len<T>(diff: &VectorDiff<T>, len: usize) -> usize {
     }
 }
 
-/// Merges a `Remove` followed by a `PushBack` or `Insert` at the same index into one `Set`.
 pub(crate) fn minimize_diffs<T>(diffs: Vec<VectorDiff<T>>, len: usize) -> Vec<VectorDiff<T>> {
     let mut len = len;
     let mut out = Vec::with_capacity(diffs.len());
     let mut rest = diffs.into_iter().peekable();
 
     while let Some(diff) = rest.next() {
-        // Only a removal starts a pair. The next diff must put an item at the same index.
         let VectorDiff::Remove { index } = &diff else {
             len = apply_len(&diff, len);
             out.push(diff);
@@ -44,7 +42,6 @@ pub(crate) fn minimize_diffs<T>(diffs: Vec<VectorDiff<T>>, len: usize) -> Vec<Ve
             out.push(diff);
             continue;
         }
-        // `peek` already established which variant this is.
         let Some(VectorDiff::PushBack { value } | VectorDiff::Insert { value, .. }) = rest.next()
         else {
             unreachable!("peeked a PushBack or Insert")

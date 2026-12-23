@@ -18,9 +18,8 @@ fn row_in_a_room() -> (ChatRow, MatrixMockServer, Arc<AtomicUsize>) {
     let seen = Arc::clone(&downloads);
     let (server, room) =
         glib::MainContext::new().block_on(crate::test_support::on_runtime(async move {
-            let server = MatrixMockServer::new().await;
-            let room =
-                crate::test_support::mock_joined_room(&server, room_id!("!poster:localhost")).await;
+            let (server, room) =
+                crate::test_support::mock_server_room(room_id!("!poster:localhost")).await;
             Mock::given(method("GET"))
                 .and(path_regex(r"/media/(download|thumbnail)/"))
                 .respond_with(move |_: &Request| {

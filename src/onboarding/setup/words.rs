@@ -1,24 +1,22 @@
-//! The Words step of Welcome Setup: four vocabulary sets with a live term comparison table.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::ui::{clamp, column, heading};
 use super::OnboardingSetup;
 use crate::settings::{StoredChoice as _, Wording};
 use crate::support::i18n::N_;
 
-// The Matrix term and its word in each set, in the order of `Wording::ALL`. Literal: a
-// translated term would itself change with the set.
+// Literal on purpose: a translated term would itself change with the set.
 const TERMS: [[&str; 4]; 4] = [
     ["room", "channel", "channel", "chat room"],
     ["space", "server", "workspace", "group"],
     ["direct message", "DM", "DM", "private message"],
-    ["homeserver", "provider", "provider", "homeserver"],
+    ["homeserver", "homeserver", "homeserver", "homeserver"],
 ];
 
 pub(super) fn wording_name(set: Wording) -> String {
-    gettextrs::gettext(match set {
+    gettext(match set {
         Wording::Matrix => N_("Matrix"),
         Wording::Discord => N_("Discord"),
         Wording::Slack => N_("Slack"),
@@ -38,7 +36,7 @@ fn wording_preview(set: Wording) -> String {
 impl OnboardingSetup {
     pub(super) fn words_page(&self) -> gtk::Widget {
         let page = column(16);
-        page.append(&heading(&gettextrs::gettext("Select the words Breve uses")));
+        page.append(&heading(&gettext("Select the words Breve uses")));
         let list = crate::support::widgets::boxed_list();
         let grid = gtk::Grid::builder()
             .column_spacing(24)
@@ -66,9 +64,7 @@ impl OnboardingSetup {
         page.append(&note);
         if !crate::support::wording::available() {
             list.set_sensitive(false);
-            note.set_label(&gettextrs::gettext(
-                "Only available when Breve is in English.",
-            ));
+            note.set_label(&gettext("Only available when Breve is in English."));
         }
         clamp(&page, 540)
     }
@@ -96,7 +92,7 @@ impl OnboardingSetup {
                 move |check| {
                     if check.is_active() {
                         setup.imp().words.set(set);
-                        crate::settings::set_wording(set);
+                        crate::settings::WORDING.set(set);
                         fill_terms(&grid, set);
                         sync_words_note(&note, set);
                         setup.refresh_choice_rows();
@@ -116,13 +112,11 @@ fn sync_words_note(note: &gtk::Label, chosen: Wording) {
         chosen.as_str(),
     );
     if restarts {
-        note.set_label(&gettextrs::gettext(
-            "Breve will restart and continue at Layout.",
+        note.set_label(&gettext(
+            "Breve will restart and continue at the next step.",
         ));
     } else {
-        note.set_label(&gettextrs::gettext(
-            "You can change this anytime in Settings.",
-        ));
+        note.set_label(&gettext("You can change this anytime in Settings."));
     }
 }
 

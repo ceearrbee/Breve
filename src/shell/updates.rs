@@ -1,9 +1,7 @@
-//! Hourly check for a newer build, only in packages built with `-Dupdate-notice` and not updated by
-//! Flatpak (the `AppImage` and the Flatpak file). The app downloads nothing. It links to the file.
+use gettextrs::gettext;
 
 pub(crate) const CHECK_INTERVAL_SECONDS: u32 = 60 * 60;
 
-/// Delay before the first check, after sign-in and the first sync.
 pub(crate) const FIRST_CHECK_DELAY_SECONDS: u32 = 15;
 
 const MANIFEST_BUDGET: usize = 64 * 1024;
@@ -14,7 +12,6 @@ const MAX_NOTES: usize = 4;
 
 const MAX_NOTE: usize = 120;
 
-// Points a development build at another file.
 const URL_OVERRIDE: &str = "BREVE_UPDATE_URL";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,7 +27,6 @@ pub(crate) enum Package {
 }
 
 impl Package {
-    // `none` and any other value return `None`.
     fn from_option(value: &str) -> Option<Self> {
         match value {
             "appimage" => Some(Self::AppImage),
@@ -39,8 +35,7 @@ impl Package {
         }
     }
 
-    // The published file name for `arch`. It has no version and its URL never changes. Builds for
-    // architectures other than x86-64 add the architecture to the name.
+    // The published file name has no version, so its URL never changes.
     fn file_name_for(self, arch: &str) -> String {
         let (stem, extension) = match self {
             Self::AppImage => ("Breve", "AppImage"),
@@ -55,8 +50,8 @@ impl Package {
 
     fn button(self) -> String {
         match self {
-            Self::AppImage => gettextrs::gettext("Download AppImage"),
-            Self::Flatpak => gettextrs::gettext("Download Flatpak"),
+            Self::AppImage => gettext("Download AppImage"),
+            Self::Flatpak => gettext("Download Flatpak"),
         }
     }
 }
@@ -67,8 +62,8 @@ pub(crate) fn package() -> Option<Package> {
     })
 }
 
-// The branch of the breve.im repository, which Flatpak updates. The file to download is `master`,
-// the same build. See `.github/workflows/release.yml`.
+// `stable` is the branch of the breve.im repository, which Flatpak updates. The downloadable file
+// is branch `master`. See `.github/workflows/release.yml`.
 const REPOSITORY_BRANCH: &str = "branch=stable";
 
 fn updates_itself(flatpak_info: &str) -> bool {
@@ -88,12 +83,10 @@ pub(crate) fn runs_as_appimage() -> bool {
     in_appimage(std::env::var_os("APPDIR").as_deref())
 }
 
-/// The version as the update file states it, with the build stamp as its last part.
 pub(crate) fn running_version() -> String {
     stamped(crate::config::VERSION, crate::config::BUILD_STAMP)
 }
 
-// A stamp that isn't all digits is ignored.
 fn stamped(version: &str, stamp: &str) -> String {
     let stamp = stamp.trim();
     if !stamp.is_empty() && stamp.chars().all(|digit| digit.is_ascii_digit()) {
@@ -103,13 +96,10 @@ fn stamped(version: &str, stamp: &str) -> String {
     }
 }
 
-/// Version shown in About and diagnostics, with the commit date last, such as "0.1.93.20261028".
 pub(crate) fn shown_version() -> String {
     dated(crate::config::VERSION, crate::config::BUILD_STAMP)
 }
 
-// `version` with the local date of `stamp` (seconds) as its last part. A stamp that isn't a valid
-// time is ignored.
 fn dated(version: &str, stamp: &str) -> String {
     stamp
         .trim()
@@ -124,8 +114,6 @@ pub(crate) fn display_version(version: &str) -> String {
     version.split('.').take(3).collect::<Vec<_>>().join(".")
 }
 
-// The URL of the published file, or `$BREVE_UPDATE_URL` in a development build. Release builds
-// ignore the override.
 fn manifest_url() -> String {
     if crate::config::PROFILE == "development" {
         if let Ok(url) = std::env::var(URL_OVERRIDE) {
@@ -149,10 +137,8 @@ fn url_of(package: Package) -> String {
     )
 }
 
-/// Reads the file beside the published files. Its first non-empty line is the version and later
-/// lines are notes. A version holds only digits and dots, so an HTML page served with 200 is
-/// rejected. Its last part is the build stamp. A file with no readable version returns
-/// `Ok(None)`. Runs on the tokio runtime that [`crate::support::net`] needs.
+/// A version holds only digits and dots, so an HTML page served with 200 is rejected. Must run on
+/// the tokio runtime that [`crate::support::net`] needs.
 pub(crate) async fn fetch() -> Result<Option<Release>, String> {
     let url = manifest_url();
     let response = crate::support::net::get(&url, std::convert::identity).await?;
@@ -190,8 +176,6 @@ fn shorten(text: &str, limit: usize) -> String {
     crate::support::chars::prefix(text, limit).to_owned()
 }
 
-/// Whether `available` is newer than `running`. Parts compare as numbers and a missing part counts
-/// as 0. A non-numeric part returns `false`.
 pub(crate) fn is_newer(available: &str, running: &str) -> bool {
     let Some(available) = parts(available) else {
         return false;
@@ -210,11 +194,10 @@ pub(crate) fn is_newer(available: &str, running: &str) -> bool {
     false
 }
 
-/// Version at which the SDK upgrade rebuilt the event-cache store. SDK 0.19 stores event IDs as
-/// hashes, which makes an earlier database appear empty.
+/// First version with a rebuilt event cache: SDK 0.19 hashes event IDs, so an earlier one appears
+/// empty.
 pub(crate) const STORE_REBUILT_AT: &str = "0.1.84";
 
-/// An empty `last` is a fresh install, which crosses nothing.
 pub(crate) fn crosses_store_rebuild(last: &str, running: &str) -> bool {
     !last.trim().is_empty()
         && is_newer(STORE_REBUILT_AT, last)
@@ -232,21 +215,20 @@ fn parts(version: &str) -> Option<Vec<u64>> {
 pub(crate) fn banner_copy(version: &str) -> (String, String) {
     (
         // Translators: {} is a version, such as "0.1.43".
-        gettextrs::gettext("Breve {} is available").replace("{}", &display_version(version)),
+        gettext("Breve {} is available").replace("{}", &display_version(version)),
         package().unwrap_or(Package::AppImage).button(),
     )
 }
 
 pub(crate) fn menu_label(version: &str) -> String {
     // Translators: {} is a version, such as "0.1.43".
-    gettextrs::gettext("Download Breve {}…").replace("{}", &display_version(version))
+    gettext("Download Breve {}…").replace("{}", &display_version(version))
 }
 
-/// Body of the desktop notification. The notification server reads it as markup and the notes
-/// are escaped. With no notes, the body is a single fixed line.
+/// The notification server reads the body as markup, so the notes are escaped.
 pub(crate) fn notice_body(release: &Release) -> String {
     if release.notes.is_empty() {
-        gettextrs::gettext("A newer version is ready to download.")
+        gettext("A newer version is ready to download.")
     } else {
         glib::markup_escape_text(&release.notes.join("\n")).to_string()
     }

@@ -1,5 +1,5 @@
-//! Steps that make a keyring available, from what the probe found. oo7 uses the Secret Service
-//! on the session bus, or the `org.freedesktop.portal.Secret` portal in a Flatpak.
+//! oo7 uses the Secret Service on the session bus, or the `org.freedesktop.portal.Secret` portal in
+//! a Flatpak.
 
 use gettextrs::gettext;
 
@@ -17,7 +17,6 @@ pub(crate) enum Distro {
     Dnf,
     Zypper,
     Pacman,
-    /// FreeBSD.
     Pkg,
     #[default]
     Unknown,
@@ -31,23 +30,20 @@ pub(crate) enum Distro {
 pub(crate) struct Facts {
     pub wsl: bool,
     pub package: Package,
-    /// systemd is PID 1.
     pub systemd: bool,
     pub bus: bool,
     /// Something owns `org.freedesktop.secrets`, or the bus can start it.
     pub secret_service: bool,
-    /// The portal answers with an `org.freedesktop.portal.Secret` interface.
     pub portal_secret: bool,
     pub distro: Distro,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Step {
-    /// WSL without systemd. systemd starts the user bus and the keyring.
+    /// systemd starts the user bus and the keyring.
     TurnOnSystemd,
     Install(Vec<&'static str>),
-    /// The portal picks a Secret backend from `portals.conf` or from the desktop. WSL names no
-    /// desktop, which makes the file name GNOME Keyring.
+    /// WSL names no desktop, so `portals.conf` must name GNOME Keyring.
     ChoosePortal,
     /// GNOME Keyring asks for a new password at the first save.
     FirstPassword,
@@ -56,7 +52,6 @@ pub(crate) enum Step {
     },
 }
 
-/// Whether Breve can keep a session on this host.
 pub(crate) fn ready(facts: Facts) -> bool {
     facts.bus
         && match facts.package {
@@ -66,7 +61,6 @@ pub(crate) fn ready(facts: Facts) -> bool {
         }
 }
 
-/// The packages that `facts` is missing, in install order, without duplicates.
 pub(crate) fn packages(facts: Facts) -> Vec<&'static str> {
     let mut out = Vec::new();
     if !facts.bus && facts.distro == Distro::Apt {
@@ -75,7 +69,7 @@ pub(crate) fn packages(facts: Facts) -> Vec<&'static str> {
     let flatpak = facts.package == Package::Flatpak;
     let portal_missing = flatpak && !facts.portal_secret;
     // GNOME Keyring also provides the portal's Secret backend. The sandbox hides the Secret
-    // Service. A Flatpak uses only the portal.
+    // Service, so a Flatpak uses only the portal.
     if portal_missing || (!flatpak && !facts.secret_service) {
         out.push("gnome-keyring");
     }
@@ -85,7 +79,6 @@ pub(crate) fn packages(facts: Facts) -> Vec<&'static str> {
     out
 }
 
-/// The steps for `facts`, in order. A host that is ready has none.
 pub(crate) fn steps(facts: Facts) -> Vec<Step> {
     if ready(facts) {
         return Vec::new();
@@ -100,7 +93,7 @@ pub(crate) fn steps(facts: Facts) -> Vec<Step> {
     if !packages.is_empty() {
         out.push(Step::Install(packages));
     }
-    // On a desktop, the desktop picks the backend. A file from Breve would only get in the way.
+    // On a desktop, the desktop picks the backend.
     if flatpak && facts.wsl && !facts.portal_secret {
         out.push(Step::ChoosePortal);
     }
@@ -111,7 +104,6 @@ pub(crate) fn steps(facts: Facts) -> Vec<Step> {
     out
 }
 
-/// One command that installs `packages`, or `None` when Breve doesn't know the package manager.
 pub(crate) fn install_command(distro: Distro, packages: &[&str]) -> Option<String> {
     let manager = match distro {
         Distro::Apt => "sudo apt install",
@@ -152,14 +144,13 @@ fn family(name: &str) -> Option<Distro> {
     }
 }
 
-/// The lines that turn on systemd in `/etc/wsl.conf`.
 pub(crate) const WSL_CONF_LINES: &str = "[boot]\nsystemd=true";
 
-/// Writes a `portals.conf` that names GNOME Keyring for the Secret portal and lets the portal take
-/// the first backend it finds for the rest. A file that already exists is left alone.
+/// Names GNOME Keyring for the Secret portal and the first backend found for the others. An
+/// existing file is left alone.
 pub(crate) const PORTAL_CONF_COMMAND: &str = "f=~/.config/xdg-desktop-portal/portals.conf; mkdir -p \"${f%/*}\" && test ! -e \"$f\" && printf '[preferred]\\ndefault=*\\norg.freedesktop.impl.portal.Secret=gnome-keyring\\n' > \"$f\"";
 
-/// The text shown for `step`, as a title, a body and optional text to copy.
+/// Title, body and optional text to copy.
 pub(crate) fn text(step: &Step, distro: Distro) -> (String, String, Option<String>) {
     match step {
         Step::TurnOnSystemd => (

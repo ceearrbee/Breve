@@ -424,11 +424,22 @@ fn state_text_friendly_or_generic() {
         other_state_text("m.room.third_party_invite", "Alice"),
         "Alice invited someone by email"
     );
-    for unknown in ["com.example.thing", "m.room.future_thing"] {
-        let generic = other_state_text(unknown, "Alice");
-        assert_eq!(generic, "Alice changed a room setting");
-        assert!(!generic.contains("m."), "got {generic:?}");
-    }
+    assert_eq!(
+        other_state_text("m.room.future_thing", "Alice"),
+        "Alice changed the room setting “future thing”"
+    );
+    assert_eq!(
+        other_state_text("m.", "Alice"),
+        "Alice changed a room setting"
+    );
+    assert_eq!(
+        other_state_text("m.policy.rule.user", "Alice"),
+        "Alice changed a ban rule for users"
+    );
+    assert_eq!(
+        other_state_text("m.room.server_acl", "Alice"),
+        "Alice changed the server access list"
+    );
 }
 
 #[test]
@@ -752,6 +763,20 @@ fn failed_send_states_its_reason() {
         classify_send_failure(Some(&failed(generic(), false))),
         SendFailure::Refused
     );
+    // A wedge from the last run keeps only the SDK text.
+    let muted = failed(
+        QueueWedgeError::GenericApiError {
+            msg: "[403 / M_FORBIDDEN] You are muted in this room".to_owned(),
+        },
+        false,
+    );
+    assert_eq!(classify_send_failure(Some(&muted)), SendFailure::NotAllowed);
+    assert_eq!(
+        super::send_said(Some(&muted)),
+        "The homeserver said: “You are muted in this room”"
+    );
+    assert_eq!(super::send_said(Some(&failed(generic(), false))), "");
+    assert_eq!(super::send_said(None), "");
     // The SDK sends it again once the session has a working token.
     assert_eq!(
         classify_send_failure(Some(&failed(QueueWedgeError::ExpiredAccessToken, false))),
@@ -764,7 +789,7 @@ fn failed_send_states_its_reason() {
 fn failure_line_only_with_error() {
     use super::{send_failure_line, SendFailure};
     let hidden = send_status_affordance(SendStatus::None, false, AuxSend::None);
-    assert_eq!(send_failure_line(&hidden, SendFailure::Offline), None);
+    assert_eq!(send_failure_line(&hidden, SendFailure::Offline, ""), None);
     let failed = send_status_affordance(SendStatus::FailedRecoverable, false, AuxSend::None);
     let lines: Vec<String> = [
         SendFailure::Offline,
@@ -774,14 +799,23 @@ fn failure_line_only_with_error() {
         SendFailure::Refused,
         SendFailure::Busy,
         SendFailure::SignedOut,
+        SendFailure::NotAllowed,
+        SendFailure::Locked,
+        SendFailure::Suspended,
+        SendFailure::ServerFull,
     ]
     .into_iter()
-    .map(|failure| send_failure_line(&failed, failure).expect("shown"))
+    .map(|failure| send_failure_line(&failed, failure, "").expect("shown"))
     .collect();
     assert!(lines.iter().all(|line| line.starts_with("Not sent")));
     for (i, a) in lines.iter().enumerate() {
         assert!(lines[i + 1..].iter().all(|b| a != b));
     }
+    let said = "The homeserver said: “Spam”";
+    let refused = send_failure_line(&failed, SendFailure::NotAllowed, said).expect("shown");
+    assert!(refused.ends_with(said), "{refused}");
+    let offline = send_failure_line(&failed, SendFailure::Offline, said).expect("shown");
+    assert!(!offline.contains("Spam"), "{offline}");
 }
 
 // A file that is too large, a transport failure and a refusal each state their own reason.
@@ -815,7 +849,23 @@ fn rate_limit_is_not_refusal() {
     );
     assert_eq!(classify(large, false), SendFailure::TooLarge);
     let forbidden = api_error(StatusCode::FORBIDDEN, ErrorKind::Forbidden, "No");
-    assert_eq!(classify(forbidden, false), SendFailure::Refused);
+    assert_eq!(classify(forbidden, false), SendFailure::NotAllowed);
+    for (kind, expected) in [
+        (ErrorKind::UserLocked, SendFailure::Locked),
+        (ErrorKind::UserSuspended, SendFailure::Suspended),
+        (
+            ErrorKind::ResourceLimitExceeded(
+                matrix_sdk::ruma::api::error::ResourceLimitExceededErrorData::new(
+                    "mailto:admin@example.org".to_owned(),
+                ),
+            ),
+            SendFailure::ServerFull,
+        ),
+        (ErrorKind::Unknown, SendFailure::Refused),
+    ] {
+        let error = api_error(StatusCode::FORBIDDEN, kind, "No");
+        assert_eq!(classify(error, false), expected);
+    }
     let transport = reqwest::Client::new()
         .get("not a url")
         .build()

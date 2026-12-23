@@ -66,13 +66,10 @@ impl MentionObject {
     }
 }
 
-/// Handle over one `gio::ListStore` that all clones share.
 #[derive(Clone, Debug)]
 pub(crate) struct MentionLog {
     store: gio::ListStore,
-    // A mention arrived since the log was last opened. New windows light the bell from it.
     unseen: std::rc::Rc<std::cell::Cell<bool>>,
-    // Newest mention time at the last open. A newer row is new.
     seen_until: std::rc::Rc<std::cell::Cell<u64>>,
 }
 
@@ -95,7 +92,6 @@ impl MentionLog {
         self.record_capped(entry, MENTION_LOG_CAP);
     }
 
-    // Replaces any earlier entry for the event, inserts by time (newest first), trims to `cap`.
     fn record_capped(&self, entry: &MentionEntry, cap: usize) {
         let event_id = entry.event_id.as_str();
         if let Some(position) = self.position_of(event_id) {
@@ -115,7 +111,6 @@ impl MentionLog {
         }
     }
 
-    /// Inserts history by time. History counts as seen. It isn't new at the next open.
     pub(crate) fn backfill(&self, entries: Vec<MentionEntry>) {
         let newest = entries
             .iter()
@@ -151,7 +146,6 @@ impl MentionLog {
         self.seen_until.set(self.seen_until.get().max(newest));
     }
 
-    /// Newest mention time at the last open; 0 before the first open.
     pub(crate) fn seen_until(&self) -> u64 {
         self.seen_until.get()
     }
@@ -174,7 +168,6 @@ impl MentionLog {
         }
     }
 
-    /// Returns `true` for a new mention, which lights the bell.
     pub(crate) fn apply(&self, note: &crate::matrix::MentionNote) -> bool {
         use crate::matrix::MentionNote;
         match note {

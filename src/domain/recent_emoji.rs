@@ -1,5 +1,4 @@
-//! The emoji the user uses most, in Element's `io.element.recent_emoji` account data. The list
-//! follows the account between Breve and Element; `chat::expression_emoji` is the picker.
+//! Element's `io.element.recent_emoji` account data, which Breve and Element share.
 
 use std::cell::RefCell;
 
@@ -11,7 +10,7 @@ use crate::support::account_data::{self, Synced};
 
 pub(crate) const SHOWN: usize = 24;
 
-// Number of emoji the event keeps, matching the list size Element writes.
+// The list size Element writes.
 const KEPT: usize = 100;
 
 /// The recent emoji with their counts, as Element writes them:
@@ -23,7 +22,6 @@ pub(crate) struct RecentEmojiEventContent {
     recent_emoji: Vec<(String, u64)>,
 }
 
-// Keeps use-count order, and an emoji goes before the others of its count.
 fn bump(list: &mut Vec<(String, u64)>, emoji: &str) {
     let existing = list.iter().position(|(known, _)| known == emoji);
     let count = existing.map_or(1, |at| list.remove(at).1.saturating_add(1));
@@ -55,7 +53,6 @@ pub(crate) fn set_client(client: Client) {
     account_data::attach(&STORE, client, || {});
 }
 
-/// Called on sign-out so no emoji carries over to the next account.
 pub(crate) fn clear_client() {
     account_data::detach(&STORE);
 }

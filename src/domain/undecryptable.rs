@@ -1,3 +1,7 @@
+use gettextrs::gettext;
+
+use super::trust_text::learn_more;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Why {
     /// No reason is known, and the key may still arrive.
@@ -8,9 +12,7 @@ pub(crate) enum Why {
     VerifyThisDevice,
     /// Older than this device, and the account has no backup.
     BackupOff,
-    /// The sender's device is unverified or unknown to this device.
     SenderDeviceUnverified,
-    /// The sender's identity changed after the user verified it.
     SenderIdentityChanged,
     Withheld,
     Damaged,
@@ -18,42 +20,34 @@ pub(crate) enum Why {
 
 pub(crate) fn line(why: Why) -> String {
     let text = match why {
-        Why::Waiting => gettextrs::gettext("Can't decrypt this message yet"),
-        Why::BeforeYouJoined => {
-            gettextrs::gettext("Sent before you joined. You can't decrypt this message")
+        Why::Waiting => gettext("You can't read this message on this device yet"),
+        Why::BeforeYouJoined => gettext("Sent before you joined. You can't decrypt this message"),
+        Why::VerifyThisDevice => gettext("Verify this device to read this message"),
+        Why::BackupOff => {
+            gettext("This message is older than this device, and your account has no key backup")
         }
-        Why::VerifyThisDevice => gettextrs::gettext("Verify this device to read this message"),
-        Why::BackupOff => gettextrs::gettext(
-            "This message is older than this device, and your account has no key backup",
-        ),
         Why::SenderDeviceUnverified => {
-            gettextrs::gettext("Message hidden because the sending device isn't verified")
+            gettext("Message hidden because the sending device isn't verified")
         }
-        Why::SenderIdentityChanged => gettextrs::gettext(
-            "Message hidden because the sender's identity changed after verification",
-        ),
+        Why::SenderIdentityChanged => {
+            gettext("Message hidden because your verification of the sender no longer holds")
+        }
         Why::Withheld => {
-            gettextrs::gettext("The sender didn't share the key for this message with this device")
+            gettext("The sender didn't share the key for this message with this device")
         }
-        Why::Damaged => {
-            gettextrs::gettext("Couldn't decrypt this message because it arrived damaged")
-        }
+        Why::Damaged => gettext("Couldn't decrypt this message because it arrived damaged"),
     };
     format!("🔒 {text}")
 }
 
-/// Label of a button that opens the Encryption page. `None` when nothing on this device
-/// can help.
+/// Label of the button under the message. It opens the Encryption page, or Encryption Explained
+/// for [`learn_more`]. `None` when there is nothing to do or explain.
 pub(crate) fn help(why: Why) -> Option<String> {
     match why {
-        Why::Waiting => Some(gettextrs::gettext("Unlock Encrypted History…")),
-        Why::VerifyThisDevice => Some(gettextrs::gettext("Verify This Device…")),
-        Why::BeforeYouJoined
-        | Why::BackupOff
-        | Why::SenderDeviceUnverified
-        | Why::SenderIdentityChanged
-        | Why::Withheld
-        | Why::Damaged => None,
+        Why::Waiting => Some(gettext("Unlock Encrypted History…")),
+        Why::VerifyThisDevice => Some(gettext("Verify This Device…")),
+        Why::SenderDeviceUnverified | Why::SenderIdentityChanged => Some(learn_more()),
+        Why::BeforeYouJoined | Why::BackupOff | Why::Withheld | Why::Damaged => None,
     }
 }
 
@@ -82,17 +76,18 @@ mod tests {
     }
 
     #[test]
-    fn only_fixable_reason_offers_help() {
+    fn fixable_or_trust_reason_offers_help() {
         assert!(help(Why::Waiting).is_some());
         assert_eq!(
             help(Why::VerifyThisDevice).as_deref(),
             Some("Verify This Device…")
         );
+        for why in [Why::SenderDeviceUnverified, Why::SenderIdentityChanged] {
+            assert_eq!(help(why), Some(learn_more()), "{why:?}");
+        }
         for why in [
             Why::BeforeYouJoined,
             Why::BackupOff,
-            Why::SenderDeviceUnverified,
-            Why::SenderIdentityChanged,
             Why::Withheld,
             Why::Damaged,
         ] {

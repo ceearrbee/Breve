@@ -1,12 +1,8 @@
-//! Web data of one account's widgets, in one directory per account. A widget login survives a
-//! restart and no other account sees it.
-
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// Directory name for `user_id`. ASCII letters and digits stay and every other byte (`_` too)
-/// becomes `_` plus two hex digits. Names are unique and never hold `/`, `.` or `..`. An empty ID
-/// gets `_`, which keeps it from being the parent directory.
+/// Names are unique and never hold `/`, `.` or `..`. An empty ID gets `_`, so it can't be the
+/// parent directory.
 pub(crate) fn account_dir_name(user_id: &str) -> String {
     if user_id.is_empty() {
         return "_".to_owned();
@@ -33,11 +29,9 @@ pub(crate) fn dirs(data_root: &Path, cache_root: &Path, user_id: &str) -> (PathB
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Store {
     Account,
-    /// Memory only, for the life of the page.
     Nothing,
 }
 
-/// `token_in_address` means the URL contains a secret that a disk cache would keep.
 pub(crate) fn store_for(token_in_address: bool) -> Store {
     if token_in_address {
         Store::Nothing
@@ -46,14 +40,11 @@ pub(crate) fn store_for(token_in_address: bool) -> Store {
     }
 }
 
-/// Cookie file of a session whose data is in `data`. A widget sign-in needs it; `WebKit` keeps no
-/// cookie on disk until it has one.
+/// `WebKit` keeps no cookie on disk until it has a cookie file, and a widget sign-in needs one.
 pub(crate) fn cookie_file(data: &Path) -> PathBuf {
     data.join("cookies.sqlite")
 }
 
-/// Deletes the data and cache directory of `user_id`'s widgets at sign-out. A missing directory
-/// isn't a failure. The first failure is returned.
 pub(crate) fn forget(data_root: &Path, cache_root: &Path, user_id: &str) -> std::io::Result<()> {
     let (data, cache) = dirs(data_root, cache_root, user_id);
     let mut first = Ok(());

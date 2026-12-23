@@ -1,6 +1,4 @@
-//! Encryption group of a profile: verification state and devices. Reads the crypto store on open
-//! and after a verification dialog closes. Verify shows only if a flow can start.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -20,14 +18,12 @@ pub(super) struct TrustParts {
     icon: gtk::Image,
     verify: gtk::Button,
     devices: Rc<RefCell<Option<adw::ExpanderRow>>>,
-    // Held weakly, as the row holds a closure that holds these parts.
+    // Weak, as the row holds a closure that holds these parts.
     failure: Rc<glib::WeakRef<adw::ActionRow>>,
-    // An answer from an older read shows nothing.
     round: Rc<crate::support::generation::Generation>,
 }
 
-// [`TrustParts`] with weak references, for closures held by a row of the group. Strong references
-// would keep the group alive through its own child.
+// Strong references would keep the group alive through its own child.
 #[derive(Clone)]
 struct WeakParts {
     group: glib::WeakRef<adw::PreferencesGroup>,
@@ -46,6 +42,9 @@ impl TrustParts {
         icon: gtk::Image,
         verify: gtk::Button,
     ) -> Self {
+        group.set_header_suffix(Some(&crate::dialogs::encryption_explained::learn_button(
+            crate::domain::trust_text::Topic::People,
+        )));
         Self {
             group,
             row,
@@ -84,8 +83,7 @@ impl WeakParts {
     }
 }
 
-/// Reads the verification state and devices of `user_id` into the group. A failed read shows
-/// a Try Again row. Verify still appears so the flow can explain why it didn't start.
+/// A failed read still shows Verify, so the flow can explain why it didn't start.
 pub(super) fn load(parts: &TrustParts, client: &Client, user_id: &str) {
     let Ok(person) = OwnedUserId::try_from(user_id.to_owned()) else {
         return;
@@ -135,7 +133,7 @@ fn show_failure(parts: &TrustParts, client: &Client, user_id: &str) {
     clear_for_failure(parts);
     let (weak, client, user_id) = (parts.downgrade(), client.clone(), user_id.to_owned());
     let row = crate::support::widgets::retry_row(
-        &gettextrs::gettext("Couldn't Read the Verification State"),
+        &gettext("Couldn't Read the Verification State"),
         move || {
             let Some(parts) = weak.upgrade() else {
                 return;
@@ -149,7 +147,7 @@ fn show_failure(parts: &TrustParts, client: &Client, user_id: &str) {
     parts.group.set_visible(true);
 }
 
-// Empties the group after a failed read. An older device list isn't current.
+// An older device list isn't current after a failed read.
 fn clear_for_failure(parts: &TrustParts) {
     drop_failure(parts);
     replace_devices(parts, &[]);
@@ -172,13 +170,13 @@ fn replace_devices(parts: &TrustParts, devices: &[UserDevice]) {
         return;
     }
     let row = adw::ExpanderRow::builder()
-        .title(gettextrs::gettext("Devices"))
+        .title(gettext("Devices"))
         .subtitle(glib::markup_escape_text(&devices_summary(devices)))
         .build();
     crate::support::paged::append_paged(
         &row,
         Rc::new(devices.to_vec()),
-        &gettextrs::gettext("Show More Devices"),
+        &gettext("Show More Devices"),
         Rc::new(|device: &UserDevice| device_row(device).upcast()),
     );
     parts.group.add(&row);
@@ -193,7 +191,6 @@ fn device_row(device: &UserDevice) -> adw::ActionRow {
         .activatable(false)
         .build();
     if device.verified {
-        // A screen reader skips the icon. The subtitle says the same.
         let mark = gtk::Image::builder()
             .icon_name("security-high-symbolic")
             .css_classes(["success"])
@@ -263,11 +260,10 @@ fn start_verification(
                 dialog.present(Some(&window));
             }
             Err(error) => {
-                // Without the toast, the user waits for a dialog that never opens.
                 tracing::warn!(%error, "failed to start verification");
                 crate::support::widgets::toast_near(
                     &window,
-                    &gettextrs::gettext("Couldn't start verification"),
+                    &gettext("Couldn't start verification"),
                 );
             }
         }
@@ -376,8 +372,7 @@ mod tests {
         let parts = parts();
         let context = glib::MainContext::new();
         let (_server, client) = context.block_on(crate::test_support::on_runtime(async move {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             (server, client)
         }));
         show_failure(&parts, &client, "@bob:localhost");
@@ -388,8 +383,7 @@ mod tests {
 
     fn offline_client() -> (matrix_sdk::test_utils::mocks::MatrixMockServer, Client) {
         glib::MainContext::new().block_on(crate::test_support::on_runtime(async move {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             (server, client)
         }))
     }

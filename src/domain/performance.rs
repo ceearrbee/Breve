@@ -1,14 +1,13 @@
 use crate::settings::PerformanceMode;
 
-/// Memory below which the mode turns on. A 4 GB machine reports about 3.8 GiB, above it.
+/// A 4 GB machine reports about 3.8 GiB, above this.
 pub(crate) const LOW_MEMORY_BYTES: u64 = 3584 * 1024 * 1024;
 
-/// The mode turns on at this many cores or fewer.
 pub(crate) const FEW_CORES: usize = 2;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Machine {
-    /// `None` until a window is realized, then true when the renderer draws on the CPU (cairo).
+    /// `None` until a window is realized.
     pub(crate) cpu_drawn: Option<bool>,
     pub(crate) cores: usize,
     pub(crate) memory_bytes: Option<u64>,
@@ -29,7 +28,7 @@ pub(crate) struct Verdict {
     pub(crate) why: Why,
 }
 
-/// The renderer is checked first. It costs the most per frame.
+/// The renderer costs the most per frame.
 pub(crate) fn decide(mode: PerformanceMode, machine: Machine) -> Verdict {
     let on = |why| Verdict { active: true, why };
     match mode {

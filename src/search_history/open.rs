@@ -1,6 +1,4 @@
-//! Opens a result in the room tab's timeline. The room actions `search.next-result` and
-//! `search.previous-result` step through the last list.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -11,7 +9,6 @@ use matrix_sdk::Room;
 use super::found::Found;
 use crate::room_tab::RoomTab;
 
-/// The room of the dialog, and the widget that opened it.
 #[derive(Clone)]
 pub(super) struct Target {
     anchor: glib::WeakRef<gtk::Widget>,
@@ -28,7 +25,6 @@ impl Target {
         }
     }
 
-    /// The tab that holds the anchor, else the room's tab in any window.
     pub(super) fn tab(&self) -> Option<RoomTab> {
         let room_id = self.room.room_id().as_str();
         let near = self
@@ -46,8 +42,8 @@ impl Target {
         })
     }
 
-    /// A row of the earlier room opens that room. A reply in a thread opens its thread. A lone edit
-    /// looks up its thread first, in the cache only if this room's row came from this device.
+    /// A lone edit looks up its thread first, in the cache only if this room's row came from this
+    /// device.
     pub(super) fn open(&self, found: &Found) {
         if found.earlier_room.is_some() {
             if let Some(app) = crate::application::instance() {
@@ -56,7 +52,7 @@ impl Target {
             return;
         }
         let Some(tab) = self.tab() else {
-            crate::support::widgets::toast_in_active_window(&gettextrs::gettext(
+            crate::support::widgets::toast_in_active_window(&gettext(
                 "Open the conversation, then try again",
             ));
             return;
@@ -71,7 +67,6 @@ impl Target {
         }
     }
 
-    /// Opens `found`, then replies from the timeline's composer. A thread reply goes to its thread.
     pub(super) fn reply(&self, found: &Found) {
         self.open(found);
         if found.thread_root.is_some() {
@@ -93,7 +88,6 @@ impl Target {
         }
     }
 
-    /// `shown` names the moment in a notice.
     pub(super) fn go_to(&self, ts_ms: u64, shown: String) {
         if let Some(tab) = self.tab() {
             tab.chat_view().jump_to_moment(ts_ms, shown);
@@ -142,7 +136,6 @@ pub(super) fn copy_link(room: &Room, found: &Found, near: &gtk::Widget) {
     }
 }
 
-/// Shared with the Pins tab.
 pub(crate) fn copy_event_link(room: &Room, event_id: &str, near: &gtk::Widget) {
     let Ok(event_id) = matrix_sdk::ruma::OwnedEventId::try_from(event_id) else {
         return;
@@ -161,12 +154,12 @@ pub(crate) fn copy_event_link(room: &Room, event_id: &str, near: &gtk::Widget) {
         },
         |near, link| {
             near.clipboard().set_text(&link);
-            crate::support::widgets::toast_near(near, &gettextrs::gettext("Link copied"));
+            crate::support::widgets::toast_near(near, &gettext("Link copied"));
         },
     );
 }
 
-/// Held by the tab's actions. A new dialog installs new actions, dropping the old list.
+/// Held by the tab's actions, so a new dialog's actions drop the old list.
 pub(super) struct Stepper {
     rows: RefCell<Vec<Found>>,
     at: Cell<Option<usize>>,
@@ -210,7 +203,6 @@ impl Stepper {
         }
     }
 
-    /// The user opened `found`, and the next step starts from it.
     pub(super) fn opened(&self, found: &Found) {
         let at = self
             .rows
@@ -222,15 +214,15 @@ impl Stepper {
 
     fn step(&self, forward: bool) {
         let rows = self.rows.borrow().clone();
-        // Passes over rows of the earlier room: its tab has no step actions to go on with.
+        // Rows of the earlier room are skipped, as its tab has no step actions.
         let next = |at| step_index(at, rows.len(), forward);
         let own = std::iter::successors(next(self.at.get()), |at| next(Some(*at)))
             .find(|at| rows[*at].earlier_room.is_none());
         let Some(at) = own else {
             crate::support::widgets::toast_in_active_window(&if forward {
-                gettextrs::gettext("This is the last result")
+                gettext("This is the last result")
             } else {
-                gettextrs::gettext("This is the first result")
+                gettext("This is the first result")
             });
             return;
         };
@@ -239,7 +231,6 @@ impl Stepper {
     }
 }
 
-/// No position yet: forward gives the first result, back the last. Past an end gives `None`.
 pub(super) fn step_index(at: Option<usize>, len: usize, forward: bool) -> Option<usize> {
     if len == 0 {
         return None;
@@ -275,10 +266,7 @@ mod tests {
     #[test]
     fn earlier_row_opens_through_app() {
         skip_without_gtk!();
-        let app = crate::application::MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         app.set_default();
         let (_runtime, _server, room) = crate::test_support::mock_room();
         let target = Target::new(None, &room);

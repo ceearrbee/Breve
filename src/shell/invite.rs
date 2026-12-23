@@ -1,20 +1,13 @@
-//! Answers an invite from the invite dialog, the buddy list or the Requests window.
-//! What happens after a join or decline is the same for all three.
-
+use gettextrs::gettext;
 use matrix_sdk::Room;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reply {
-    /// `stamp` identifies the open that this click started.
-    Join {
-        stamp: u64,
-    },
+    Join { stamp: u64 },
     Decline,
 }
 
 impl Reply {
-    /// A join starts a new open and any pending search-hit lookup goes stale at once. The room
-    /// opens only if this click is still the latest.
     pub(crate) fn of_click(accept: bool) -> Self {
         if accept {
             Self::Join {
@@ -30,9 +23,16 @@ impl Reply {
     }
 }
 
-/// After a join the room opens. After either reply, every buddy list drops the invites that
-/// the homeserver dropped. Call it on the main context only.
-pub(crate) async fn respond(room: Room, reply: Reply) -> Result<(), String> {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Refused {
+    Parental,
+    Failed(String),
+}
+
+from_panicked!(Refused, |panicked| Self::Failed(panicked.to_string()));
+
+/// Call on the main context only.
+pub(crate) async fn respond(room: Room, reply: Reply) -> Result<(), Refused> {
     let room_id = room.room_id().to_owned();
     crate::support::runtime::spawn_tokio_try(write(room, reply.accepts())).await?;
     crate::models::refilter_dropped_invites();
@@ -42,8 +42,12 @@ pub(crate) async fn respond(room: Room, reply: Reply) -> Result<(), String> {
     Ok(())
 }
 
-// Any `Err` is already logged.
-async fn write(room: Room, accept: bool) -> Result<(), String> {
+async fn write(room: Room, accept: bool) -> Result<(), Refused> {
+    // The auto-decline can fail, or the invite can predate the limit.
+    if accept && !crate::matrix::invite_permission::may_accept(&room).await {
+        tracing::info!("Parental Controls refused accepting an invite");
+        return Err(Refused::Parental);
+    }
     let result = if accept {
         crate::matrix::join_room(&room).await
     } else {
@@ -51,21 +55,23 @@ async fn write(room: Room, accept: bool) -> Result<(), String> {
     };
     result.map_err(|error| {
         tracing::warn!(%error, accept, "failed to answer invite");
-        error.to_string()
+        Refused::Failed(error.to_string())
     })
 }
 
-pub(crate) fn failure(accept: bool) -> String {
-    if accept {
-        gettextrs::gettext("Couldn't join the room")
+pub(crate) fn failure(accept: bool, why: &Refused) -> String {
+    if *why == Refused::Parental {
+        crate::support::parent_prompt::refusal_text()
+    } else if accept {
+        gettext("Couldn't join the room")
     } else {
-        gettextrs::gettext("Couldn't decline the invite")
+        gettext("Couldn't decline the invite")
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
 
     use super::Reply;
@@ -84,13 +90,22 @@ mod tests {
 
     #[async_test]
     async fn test_refused_join_is_error() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!inv:localhost"),
-        )
-        .await;
-        assert!(super::write(room, true).await.is_err());
-        assert_ne!(super::failure(true), super::failure(false));
+        let (_server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!inv:localhost"))
+                .await;
+        let failed = super::write(room.clone(), true).await.expect_err("refused");
+        assert!(matches!(failed, super::Refused::Failed(_)));
+        assert_ne!(
+            super::failure(true, &failed),
+            super::failure(false, &failed)
+        );
+
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        let parental = super::write(room, true)
+            .await
+            .expect_err("a parent refuses");
+        assert_eq!(parental, super::Refused::Parental);
+        assert_eq!(super::failure(true, &parental), "Turned off by a parent");
+        crate::support::parent_lock::hold(None);
     }
 }

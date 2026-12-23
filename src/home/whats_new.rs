@@ -1,7 +1,8 @@
-//! What's new card. It decides whether to show and builds its text from the release block of the
-//! running version in [`crate::domain::changelog`], never from `Release.notes` of a newer version.
+//! Builds its text from the running version's release block, never from `Release.notes` of a newer
+//! version.
 
-/// An empty `seen` means a fresh install, which shows no card.
+use gettextrs::gettext;
+
 pub(crate) fn should_show(running: &str, seen: &str) -> bool {
     upgraded(running, seen) && !lines_of(running).is_empty()
 }
@@ -10,7 +11,6 @@ fn upgraded(running: &str, seen: &str) -> bool {
     !seen.is_empty() && crate::shell::updates::is_newer(running, seen)
 }
 
-/// Empty if the metadata has no block for this build.
 pub(crate) fn lines() -> Vec<String> {
     lines_of(crate::config::VERSION)
 }
@@ -24,9 +24,8 @@ fn lines_of(version: &str) -> Vec<String> {
 
 const CARD_LINES: usize = 3;
 
-/// Names the version, so the card is never mistaken for an update offer.
 pub(crate) fn version_label(version: &str) -> String {
-    gettextrs::gettext("What's new in version {version}").replace("{version}", version)
+    gettext("What's new in version {version}").replace("{version}", version)
 }
 
 #[cfg(test)]

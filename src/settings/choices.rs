@@ -1,9 +1,5 @@
-//! Values of each setting stored as one of a fixed set of strings. Each `ALL` follows the
-//! order of its control's rows, and an unknown string reads as `Default`.
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ColorScheme {
-    /// Follows the system and is stored as `default`.
     #[default]
     System,
     Light,
@@ -14,7 +10,6 @@ stored_choice!(ColorScheme { System => "default", Light => "light", Dark => "dar
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LineWidth {
-    /// The theme's reading measure, about 66 characters under GNOME.
     Comfortable,
     Wide,
     #[default]
@@ -26,7 +21,6 @@ stored_choice!(LineWidth { Comfortable => "comfortable", Wide => "wide", Full =>
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Density {
     Dense,
-    /// Spacing of the base stylesheet.
     #[default]
     Compact,
     Comfortable,
@@ -37,19 +31,14 @@ stored_choice!(Density { Dense => "dense", Compact => "compact", Comfortable => 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum MessageStyle {
     Rows,
-    /// Transcript: time at the left, then a small avatar and the colored name over each run
-    /// of one sender.
     #[default]
     Warm,
     Bubbles,
-    /// One line per message, with time and nick in the gutter.
     Irc,
 }
 
 stored_choice!(MessageStyle { Rows => "rows", Warm => "warm", Bubbles => "bubbles", Irc => "irc" });
 
-/// English catalog that names rooms, spaces, direct messages and homeservers. Read once
-/// at start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Wording {
     #[default]
@@ -66,7 +55,6 @@ stored_choice!(Wording {
     Classic => "classic",
 });
 
-/// Size of the user avatar and the room header avatar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum AvatarSize {
     Small,
@@ -79,10 +67,8 @@ stored_choice!(AvatarSize { Small => "small", Medium => "medium", Large => "larg
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum TabPosition {
-    /// Under the conversation header.
     #[default]
     Top,
-    /// Under the composer.
     Bottom,
 }
 
@@ -90,11 +76,9 @@ stored_choice!(TabPosition { Top => "top", Bottom => "bottom" });
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum TabGrouping {
-    /// Every room is a tab in one window.
     #[default]
     Single,
     BySpace,
-    /// One window per room.
     Floating,
 }
 
@@ -102,12 +86,9 @@ stored_choice!(TabGrouping { Single => "single", BySpace => "by-space", Floating
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum RosterLayout {
-    /// One section for direct messages, one for rooms.
     #[default]
     Sections,
-    /// One list in order of last activity.
     Unified,
-    /// Spaces, then their rooms, then the threads of each room.
     Tree,
 }
 
@@ -117,7 +98,6 @@ stored_choice!(RosterLayout { Sections => "sections", Unified => "unified", Tree
 pub(crate) enum ChatNavigation {
     #[default]
     Tabs,
-    /// The buddy list switches rooms and no tab strip is shown.
     Roster,
 }
 
@@ -125,7 +105,6 @@ stored_choice!(ChatNavigation { Tabs => "tabs", Roster => "roster" });
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum PerformanceMode {
-    /// On where the machine is slow, judged from cores, memory and renderer.
     #[default]
     Automatic,
     On,

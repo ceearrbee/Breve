@@ -1,6 +1,4 @@
-//! The tokio runtime and its bridge to the glib main loop. [`spawn_tokio`] runs SDK work on
-//! the runtime and returns the result to the GTK thread.
-
+use gettextrs::gettext;
 use std::future::Future;
 use std::sync::OnceLock;
 
@@ -21,7 +19,6 @@ fn decodes() -> &'static Semaphore {
     DECODES.get_or_init(|| Semaphore::new(decode_permits(cpus())))
 }
 
-// Nice value of the tokio threads. It lets the GTK thread win a busy core.
 #[cfg(target_os = "linux")]
 const WORKER_NICE: libc::c_int = 5;
 
@@ -35,10 +32,8 @@ fn lower_thread_priority() {
     }
 }
 
-/// Room for the deepest HTML tree one event can hold. Only touched pages take memory.
 pub(crate) const WORKER_STACK: usize = 16 * 1024 * 1024;
 
-// Sync and network work waits on I/O; 2 to 4 workers are enough.
 fn worker_count(cpus: usize) -> usize {
     cpus.clamp(2, 4)
 }
@@ -50,8 +45,8 @@ pub(crate) fn block_on_worker<T: Send + 'static>(
     runtime().block_on(async move { runtime().spawn(fut).await.expect("the task ends") })
 }
 
-// Separate runtime for the glycin loaders. glycin spawns its processes on blocking threads,
-// and a caller that waits on it may hold the last one of [`runtime`].
+// glycin spawns its processes on blocking threads, and a caller that waits on it may hold the last
+// one of [`runtime`], so loaders get a separate runtime.
 fn loader_runtime() -> Option<&'static Runtime> {
     static LOADERS: OnceLock<Option<Runtime>> = OnceLock::new();
     LOADERS
@@ -74,13 +69,11 @@ fn loader_runtime() -> Option<&'static Runtime> {
         .as_ref()
 }
 
-/// Waits for `fut` on the loader runtime. Call from a blocking thread (a decode worker or a
-/// gio blocking task). It panics on a runtime worker.
+/// Call from a blocking thread. It panics on a runtime worker.
 pub(crate) fn block_on_loader<T>(fut: impl Future<Output = Option<T>>) -> Option<T> {
     loader_runtime()?.handle().block_on(fut)
 }
 
-/// Runs `fut` on the loader runtime. `None` if it panicked.
 pub(crate) async fn spawn_loader<F, T>(fut: F) -> Option<T>
 where
     F: Future<Output = Option<T>> + Send + 'static,
@@ -96,24 +89,19 @@ where
     }
 }
 
-/// Waits at most `limit` for `fut` on the runtime, from the GTK thread after the main loop
-/// has stopped at quit. `None` on timeout.
 pub(crate) fn wait_at_quit<T: Send + 'static>(
     fut: impl Future<Output = Result<T, tokio::sync::oneshot::error::RecvError>> + Send + 'static,
     limit: std::time::Duration,
 ) -> Option<T> {
-    // `timeout` takes the current runtime's timer when it is built, so build it inside
-    // `block_on`. The GTK thread has no runtime context.
+    // `timeout` takes the current runtime's timer when it is built, so build it inside `block_on`.
     runtime()
         .block_on(async move { tokio::time::timeout(limit, fut).await })
         .ok()
         .and_then(Result::ok)
 }
 
-/// Gives the calling thread the context of the runtime while the guard lives. The GTK thread holds
-/// it for the whole run. A tokio timer, or the drop of a store that frees its connections on the
-/// blocking pool, then finds the runtime there. `block_on` still works: this enters no
-/// runtime.
+/// A tokio timer, or the drop of a store that frees connections on the blocking pool, needs the
+/// runtime context on the GTK thread. `block_on` still works.
 pub(crate) fn enter_main() -> tokio::runtime::EnterGuard<'static> {
     runtime().enter()
 }
@@ -129,41 +117,44 @@ fn runtime() -> &'static Runtime {
             // ruma-html and the SDK's sanitizer walk and drop a tree recursively. One event of
             // 64 KB nests up to 16 000 levels.
             .thread_stack_size(WORKER_STACK)
-            // glibc keeps an arena per thread. Decodes queue on DECODES.
+            // glibc keeps an arena per thread, so the blocking pool is small.
             .max_blocking_threads(8)
             .build()
             .expect("failed to create the tokio runtime")
     })
 }
 
-/// A task that panicked or was stopped. The user has already been told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("a background task panicked")]
 pub(crate) struct Panicked;
 
-/// Runs `fut` on the tokio runtime and awaits it from the glib main loop. `Err` if the task
-/// panicked, so the caller can clear its state. Dropping the caller stops the task.
+// One tokio task type per output, not per future: 500 copies of the task code slow the build.
+fn spawn_boxed<T: Send + 'static>(
+    fut: impl Future<Output = T> + Send + 'static,
+) -> tokio::task::JoinHandle<T> {
+    let fut: std::pin::Pin<Box<dyn Future<Output = T> + Send>> = Box::pin(fut);
+    runtime().spawn(fut)
+}
+
+/// Dropping the caller stops the task.
 pub(crate) async fn spawn_tokio<F, T>(fut: F) -> Result<T, Panicked>
 where
     F: Future<Output = T> + Send + 'static,
     T: Send + 'static,
 {
-    let task = tokio_util::task::AbortOnDropHandle::new(runtime().spawn(fut));
+    let task = tokio_util::task::AbortOnDropHandle::new(spawn_boxed(fut));
     task.await.map_err(|error| stopped(&error))
 }
 
-/// [`spawn_tokio`] for work that must finish once started, such as a keyring write and the
-/// stores it names. Dropping the caller leaves the task running.
+/// Dropping the caller leaves the task running.
 pub(crate) async fn spawn_tokio_to_end<F, T>(fut: F) -> Result<T, Panicked>
 where
     F: Future<Output = T> + Send + 'static,
     T: Send + 'static,
 {
-    runtime().spawn(fut).await.map_err(|error| stopped(&error))
+    spawn_boxed(fut).await.map_err(|error| stopped(&error))
 }
 
-/// [`spawn_tokio`] for work that returns a `Result`. A panic becomes the error and runs the
-/// caller's error path to clear its state.
 pub(crate) fn spawn_tokio_try<F, T, E>(fut: F) -> impl Future<Output = Result<T, E>>
 where
     F: Future<Output = Result<T, E>> + Send + 'static,
@@ -171,7 +162,7 @@ where
     E: From<Panicked> + Send + 'static,
 {
     use futures_util::FutureExt;
-    // Stores the work once, in `spawn_tokio`'s future. An async fn would store it twice.
+    // Not an async fn, which would store the work twice.
     spawn_tokio(fut).map(|ended| ended.map_err(E::from).flatten())
 }
 
@@ -183,8 +174,7 @@ impl From<Panicked> for matrix_sdk::Error {
 
 from_panicked!(String, |panicked| panicked.to_string());
 
-/// Turns a failed task into an error without the panic payload, which can hold message
-/// text. The panic hook logs it redacted.
+/// The panic payload can hold message text, so the error leaves it out.
 pub(crate) fn join_failure(error: &tokio::task::JoinError) -> std::io::Error {
     std::io::Error::other(if error.is_panic() {
         "the task panicked"
@@ -193,8 +183,7 @@ pub(crate) fn join_failure(error: &tokio::task::JoinError) -> std::io::Error {
     })
 }
 
-// Logs a failed task and tells the user. A panic must not unwind into a glib
-// callback, where it aborts the process.
+// A panic must not unwind into a glib callback, where it aborts the process.
 fn stopped(error: &tokio::task::JoinError) -> Panicked {
     let error = join_failure(error);
     tracing::error!(%error, "background task failed");
@@ -219,21 +208,18 @@ fn toast_stopped() {
         LAST.with(|last| last.set(Some(now)));
         crate::support::widgets::toast_near(
             &window,
-            &gettextrs::gettext("Action stopped due to an error. See the log for details."),
+            &gettext("Action stopped due to an error. See the log for details."),
         );
     }
 }
 
-// Failing tasks in a loop (one per avatar, say) show one toast. A manual retry comes
-// later than this interval and toasts again.
 const TOAST_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn toast_due(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
     last.is_none_or(|last| now.duration_since(last) >= TOAST_INTERVAL)
 }
 
-/// Runs CPU-bound work (image decode, say) on the blocking pool, keeping the GTK thread free.
-/// `Err` if `f` panicked. Work that has started runs to its end.
+/// Work that has started runs to its end.
 pub(crate) async fn spawn_blocking_tokio<F, T>(f: F) -> Result<T, Panicked>
 where
     F: FnOnce() -> T + Send + 'static,
@@ -245,14 +231,12 @@ where
         .map_err(|error| stopped(&error))
 }
 
-/// [`spawn_blocking_tokio`] for an image decode, at most [`decode_permits`] at once. The
-/// closure holds the permit, so a dropped caller never frees it early.
+/// The closure holds the permit, so a dropped caller never frees it early.
 pub(crate) async fn spawn_decode<F, T>(f: F) -> Result<T, Panicked>
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
-    // DECODES is never closed, so the permit is always there.
     let permit = decodes().acquire().await.ok();
     spawn_blocking_tokio(move || {
         let _permit = permit;
@@ -265,18 +249,18 @@ pub(crate) fn spawn_detached<F>(fut: F)
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    runtime().spawn(fut);
+    spawn_boxed(fut);
 }
 
 pub(crate) fn spawn_abortable<F>(fut: F) -> tokio::task::AbortHandle
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    runtime().spawn(fut).abort_handle()
+    spawn_boxed(fut).abort_handle()
 }
 
-/// Awaits `next`, or returns `None` once the receiver of `tx` is gone. A watch loop then ends
-/// with its view instead of at the next event, which can come hours later or never.
+/// A watch loop then ends with its view instead of at the next event, which can come hours later or
+/// never.
 pub(crate) async fn unless_closed<T, U>(
     tx: &tokio::sync::mpsc::UnboundedSender<U>,
     next: impl Future<Output = T>,
@@ -287,8 +271,6 @@ pub(crate) async fn unless_closed<T, U>(
     }
 }
 
-/// Merges `first` and every batch waiting in `receiver` behind it, in order, into one batch.
-/// A burst of diffs then costs one apply on the GTK thread.
 pub(crate) fn with_waiting<T>(
     mut first: Vec<T>,
     receiver: &mut tokio::sync::mpsc::UnboundedReceiver<Vec<T>>,
@@ -299,7 +281,6 @@ pub(crate) fn with_waiting<T>(
     first
 }
 
-/// Upgrades `owner` per value, doesn't hold it while waiting, and ends when either side drops.
 pub(crate) fn drive<W, T, F>(
     owner: &W,
     opener: F,
@@ -325,12 +306,10 @@ where
     })
 }
 
-// Longest [`yield_to_main`] waits, for a slow renderer whose frames leave no idle time.
 const YIELD_AT_MOST: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// Waits until the GTK main loop is idle, or [`YIELD_AT_MOST`]. A tokio receive outside tokio
-/// has no budget. A receive loop on the GTK thread awaits this after each apply to let input
-/// and drawing run.
+/// A receive loop on the GTK thread has no tokio budget, so it awaits this after each apply to let
+/// input and drawing run.
 pub(crate) async fn yield_to_main() {
     let idle =
         glib::timeout_future_with_priority(glib::Priority::DEFAULT_IDLE, std::time::Duration::ZERO);

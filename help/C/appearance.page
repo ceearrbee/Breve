@@ -14,15 +14,14 @@
   <section id="skins">
     <title>Skins and density</title>
     <p>On the <gui>Appearance</gui> page of Settings, you can pick a skin,
-    message style, and spacing density while watching a live preview update in
-    real time.</p>
+    message style, and spacing density with a live preview.</p>
 
     <p>Breve includes three skins:</p>
 
     <list>
       <item><p><gui>Breve</gui> (default): follows your desktop colors and adds
       Breve's own shapes, activity bars, and subtle motion.</p></item>
-      <item><p><gui>GNOME</gui>: a clean, standard libadwaita look that keeps
+      <item><p><gui>GNOME</gui>: the standard libadwaita look that keeps
       color only where it carries meaning, like sender names and unread
       badges.</p></item>
       <item><p><gui>Aero</gui>: a Windows 7-inspired glass look with its own
@@ -55,8 +54,8 @@
 
     <list>
       <item><p><gui>Matrix</gui>: room, space, direct message, homeserver.</p></item>
-      <item><p><gui>Discord</gui>: channel, server, DM, provider.</p></item>
-      <item><p><gui>Slack</gui>: channel, workspace, DM, provider.</p></item>
+      <item><p><gui>Discord</gui>: channel, server, DM, homeserver.</p></item>
+      <item><p><gui>Slack</gui>: channel, workspace, DM, homeserver.</p></item>
       <item><p><gui>Classic messenger</gui>: chat room, group, private message,
       homeserver.</p></item>
     </list>

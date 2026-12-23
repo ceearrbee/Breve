@@ -1,12 +1,9 @@
-//! The Rooms in This Space section (MSC2946) lists the suggested rooms first.
-//! A room opens in the pane through the field, like a typed room ID.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::{note, section, Data};
 use crate::room_directory::RoomDirectoryDialog;
 
-// Rooms the section shows before Show All.
 const FIRST: usize = 8;
 
 impl RoomDirectoryDialog {
@@ -16,7 +13,7 @@ impl RoomDirectoryDialog {
             slot.remove_css_class("directory-section");
             return;
         }
-        let content = section(slot, &gettextrs::gettext("Rooms in This Space"));
+        let content = section(slot, &gettext("Rooms in This Space"));
         let page = match &data.space {
             None => {
                 let spinner = adw::Spinner::new();
@@ -25,15 +22,13 @@ impl RoomDirectoryDialog {
                 return;
             }
             Some(Err(())) => {
-                content.append(&note(&gettextrs::gettext(
-                    "Breve couldn't load this space's rooms.",
-                )));
+                content.append(&note(&gettext("Breve couldn't load this space's rooms.")));
                 return;
             }
             Some(Ok(page)) => page,
         };
         if page.rooms.is_empty() {
-            content.append(&note(&gettextrs::gettext("No rooms in this space.")));
+            content.append(&note(&gettext("No rooms in this space.")));
             return;
         }
         let list = gtk::ListBox::builder()
@@ -55,7 +50,7 @@ impl RoomDirectoryDialog {
                 .activatable(true)
                 .build();
             if *suggested {
-                let tag = gtk::Label::new(Some(&gettextrs::gettext("Suggested")));
+                let tag = gtk::Label::new(Some(&gettext("Suggested")));
                 tag.add_css_class("directory-tag");
                 tag.add_css_class("caption");
                 tag.set_valign(gtk::Align::Center);
@@ -70,7 +65,7 @@ impl RoomDirectoryDialog {
         content.append(&list);
         if !all && (page.rooms.len() > FIRST || page.next_batch.is_some()) {
             let all = gtk::Button::builder()
-                .label(gettextrs::gettext("Show All"))
+                .label(gettext("Show All"))
                 .halign(gtk::Align::Start)
                 .css_classes(["flat", "directory-more"])
                 .build();
@@ -78,13 +73,12 @@ impl RoomDirectoryDialog {
             content.append(&all);
         } else if all && page.next_batch.is_some() {
             let more = gtk::Button::builder()
-                .label(gettextrs::gettext("Get More Rooms"))
+                .label(gettext("Get More Rooms"))
                 .halign(gtk::Align::Start)
                 .css_classes(["flat", "directory-more"])
                 .build();
             let next = page.next_batch.clone();
             more.connect_clicked(weak!(self as dialog, move |more| {
-                // One page at a time. The answer draws the section again.
                 more.set_sensitive(false);
                 dialog.load_space(dialog.current_details(), next.clone());
             }));
@@ -92,7 +86,6 @@ impl RoomDirectoryDialog {
         }
     }
 
-    /// `from` continues a previous page.
     pub(super) fn load_space(&self, generation: u64, from: Option<String>) {
         let (Some(client), Some(data)) = (self.client(), self.data()) else {
             return;
@@ -103,7 +96,7 @@ impl RoomDirectoryDialog {
             self,
             async move { crate::matrix::public_hierarchy(&client, space_id, from).await },
             move |dialog, answer| {
-                // A panic counts as a failed page. The redraw brings Get More Rooms back.
+                // A panic counts as a failed page, so the redraw brings Get More Rooms back.
                 let answer = answer
                     .map_err(|stopped| stopped.to_string())
                     .and_then(|page| page.map_err(|error| error.to_string()));
@@ -133,7 +126,6 @@ impl RoomDirectoryDialog {
     }
 }
 
-// The `via` of its child event, the server of its ID, then the servers that reach the space.
 fn space_via(
     data: &Data,
     room: &crate::domain::directory::PublicRoom,
@@ -153,7 +145,6 @@ fn space_via(
     via
 }
 
-// Adds the rooms of a later `page` that `held` lacks, with their routes.
 fn merge_page(held: &mut crate::matrix::HierarchyPage, page: crate::matrix::HierarchyPage) {
     for room in page.rooms {
         if !held

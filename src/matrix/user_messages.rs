@@ -1,5 +1,4 @@
-//! One user's messages in a room, paged backward with an envelope sender filter (works in
-//! encrypted rooms). Homeservers can ignore it, so each event is rechecked. Loads are bounded.
+//! Homeservers can ignore the sender filter, so each event is rechecked.
 
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::ruma::api::client::filter::RoomEventFilter;
@@ -12,14 +11,13 @@ use super::search::{classify, SearchError, SearchHit};
 
 const REQUEST_LIMIT: u32 = 50;
 
-// Target messages per load. The user asks for the next load.
 const WANTED: usize = 20;
 
-// Requests per load. A cap keeps one load inside the homeserver's rate limits.
+// A cap keeps one load inside the homeserver's rate limits.
 const MAX_REQUESTS: u8 = 4;
 
-/// Events read across the loads of one list. A message and its edit can arrive in separate
-/// requests, so each load re-collapses all of them.
+/// A message and its edit can arrive in separate requests, so each load re-collapses all events
+/// read.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct UserEvents(Vec<Listed>);
 
@@ -61,8 +59,7 @@ impl UserEvents {
 
 #[derive(Debug, Default)]
 pub(crate) struct UserMessagePage {
-    /// All messages loaded so far, newest first. Replaces the previous list: a later request can
-    /// bring an edit or redaction.
+    /// Replaces the previous list: a later request can bring an edit or redaction.
     pub hits: Vec<SearchHit>,
     pub next: Option<String>,
     pub read: UserEvents,
@@ -156,8 +153,7 @@ mod tests {
     #[async_test]
     async fn test_load_marks_action() {
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id).sender(*BOB);
         let chunk = vec![
             f.emote("waves").into_raw_timeline(),
@@ -181,8 +177,7 @@ mod tests {
         use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id).sender(*BOB);
         // `/messages` returns newest first when paging backward.
         let chunk = vec![
@@ -219,8 +214,7 @@ mod tests {
         use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id).sender(*BOB);
         let chunk = vec![f
             .text_msg("* new words")
@@ -283,8 +277,7 @@ mod tests {
         use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation as Content;
 
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id).sender(*BOB);
         let edit = |words: &str, id: &matrix_sdk::ruma::EventId, ts: u64| {
             f.text_msg(format!("* {words}"))
@@ -323,8 +316,7 @@ mod tests {
         use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation as Content;
 
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id).sender(*BOB);
         let edit = f
             .text_msg("* newest")
@@ -378,8 +370,7 @@ mod tests {
         };
 
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id).sender(*BOB);
         let edit = f
             .text_msg("* secret")
@@ -414,8 +405,7 @@ mod tests {
         use matrix_sdk::ruma::event_id;
 
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id).sender(*BOB);
         let chunk = vec![
             f.text_msg("in the thread")
@@ -440,7 +430,8 @@ mod tests {
             page.hits[0].opens(),
             HitTarget::Thread {
                 room_id: "!room:localhost",
-                root: "$root"
+                root: "$root",
+                event_id: "$reply",
             }
         );
         assert!(matches!(page.hits[1].opens(), HitTarget::Message { .. }));
@@ -449,8 +440,7 @@ mod tests {
     #[async_test]
     async fn test_load_lists_person_newest_first() {
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let (chunk, _) = events(room_id);
         server
             .mock_room_messages()
@@ -472,8 +462,7 @@ mod tests {
     #[async_test]
     async fn test_full_load_returns_older_token() {
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id);
         let chunk: Vec<_> = (0..WANTED + 5)
             .map(|n| {
@@ -501,8 +490,7 @@ mod tests {
     #[async_test]
     async fn test_stuck_token_stops_load() {
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let (chunk, _) = events(room_id);
         server
             .mock_room_messages()
@@ -523,8 +511,7 @@ mod tests {
     #[async_test]
     async fn test_homeserver_that_refuses_is_error() {
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (_server, room) = crate::test_support::mock_server_room(room_id).await;
         // No mock is mounted, so the homeserver answers 404.
         let error = load(&room, &BOB, None, UserEvents::default())
             .await

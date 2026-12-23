@@ -1,11 +1,7 @@
-//! `DuckDuckGo` Instant Answer provider (keyless). Returns the abstract as the lead
-//! result and flattens `RelatedTopics`, nested topic groups included, into the rest.
-
 use serde::Deserialize;
 
 use super::SearchResult;
 
-// The Instant Answer response, with only the fields that Breve reads. Keys are PascalCase.
 #[derive(Deserialize)]
 struct Response {
     #[serde(default, rename = "Heading")]
@@ -24,7 +20,6 @@ struct Topic {
     text: String,
     #[serde(default, rename = "FirstURL")]
     first_url: String,
-    // An entry can be a group of nested topics rather than a direct result.
     #[serde(default, rename = "Topics")]
     topics: Vec<Topic>,
 }

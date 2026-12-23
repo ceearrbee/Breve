@@ -5,7 +5,7 @@ use matrix_sdk::ruma::events::room::message::{
 use matrix_sdk::ruma::events::AnyTimelineEvent;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{event_id, owned_mxc_uri, room_id, OwnedEventId};
-use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomMessagesResponseTemplate};
+use matrix_sdk::test_utils::mocks::RoomMessagesResponseTemplate;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::JoinedRoomBuilder;
 
@@ -94,8 +94,7 @@ fn not_cancelled() -> (Arc<AtomicUsize>, Arc<AtomicBool>) {
 fn last_edit_read_per_kind() {
     on_app_runtime(async {
         let room_id = room_id!("!export:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id).sender(*ALICE);
         let edit = |body: &str| RoomMessageEventContentWithoutRelation::text_plain(body);
         let chunk = vec![
@@ -286,8 +285,7 @@ async fn export_of(chunk: Vec<Raw<AnyTimelineEvent>>) -> Export {
 
 async fn export_in(version: Option<&str>, chunk: Vec<Raw<AnyTimelineEvent>>) -> Export {
     let room_id = room_id!("!purge:localhost");
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let room = match version {
         None => server.sync_joined_room(&client, room_id).await,
         Some(version) => {
@@ -512,8 +510,7 @@ async fn export_with_cache(
     chunk: Vec<Raw<AnyTimelineEvent>>,
 ) -> Export {
     let room_id = room_id!("!cache:localhost");
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let ids: Vec<OwnedEventId> = cached
         .iter()
         .filter_map(|event| event.get_field("event_id").ok().flatten())
@@ -797,8 +794,7 @@ fn action_and_edit_keep_form() {
 fn canceled_export_asks_nothing() {
     on_app_runtime(async {
         let room_id = room_id!("!export:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         server
             .mock_room_messages()
             .ok(RoomMessagesResponseTemplate::default())
@@ -818,8 +814,7 @@ fn canceled_export_asks_nothing() {
 fn endless_history_hits_page_limit() {
     on_app_runtime(async {
         let room_id = room_id!("!export:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         // A new token per page. The repeat check doesn't end it.
         let pages = AtomicUsize::new(0);
         wiremock::Mock::given(wiremock::matchers::method("GET"))
@@ -849,8 +844,7 @@ fn endless_history_hits_page_limit() {
 fn export_pages_open_cache_once() {
     on_app_runtime(async {
         let room_id = room_id!("!opens:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let pages = AtomicUsize::new(0);
         wiremock::Mock::given(wiremock::matchers::method("GET"))
             .and(wiremock::matchers::path_regex(r"/messages$"))
@@ -892,8 +886,7 @@ fn export_pages_open_cache_once() {
 fn refused_first_page_is_error() {
     on_app_runtime(async {
         let room_id = room_id!("!export:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (_server, room) = crate::test_support::mock_server_room(room_id).await;
         let (progress, cancel) = not_cancelled();
         assert!(collect(room, progress, cancel).await.is_err());
     });

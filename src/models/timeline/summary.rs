@@ -12,11 +12,8 @@ const ORDER: [u8; 6] = [
     room_event::OTHER,
 ];
 
-// Kinds counted by user. Someone who joined twice counts once. The invite class also
-// includes join requests and the ban class includes unbans, which count events.
 const COUNTED_BY_USER: [u8; 2] = [room_event::JOINED, room_event::LEFT];
 
-// `subjects` holds the user ID each row is about, in the order of `classes`.
 fn room_event_summary(classes: &[u8], subjects: &[&str]) -> String {
     ORDER
         .iter()
@@ -28,8 +25,7 @@ fn room_event_summary(classes: &[u8], subjects: &[&str]) -> String {
         .join(" · ")
 }
 
-// Counts users for a kind in `COUNTED_BY_USER`, otherwise events. A row with no subject
-// counts as its own user.
+// Counts users for a kind in `COUNTED_BY_USER`, otherwise events.
 fn class_count(class: u8, classes: &[u8], subjects: &[&str]) -> u32 {
     let rows = classes
         .iter()
@@ -61,8 +57,7 @@ fn phrase(class: u8, n: u32) -> String {
     }
 }
 
-/// Row indexes of each visible run, in order. A row the filter drops, such as a hidden kind or
-/// an `ItemKind::Other` row, doesn't end a run. The timeline shows nothing there.
+/// A row the filter drops doesn't end a run.
 pub(super) fn visible_runs(
     kinds: &[ItemKind],
     classes: &[u8],
@@ -99,8 +94,6 @@ pub(super) fn run_holding(
         .find(|run| run.contains(&at))
 }
 
-/// Leader of the visible run around the hidden row at `at`, meaning a row of the run comes
-/// before it and another after it. A jump to that row stops on the leader.
 pub(super) fn leader_around(
     kinds: &[ItemKind],
     classes: &[u8],
@@ -117,8 +110,6 @@ pub(super) fn leader_around(
         .map(|run| run[0])
 }
 
-/// Leader of the collapsed run that hides the row at `at`, whether the run contains it or
-/// surrounds a hidden kind. `None` if that run shows all its rows, per `expanded`.
 pub(super) fn collapsed_leader(
     kinds: &[ItemKind],
     classes: &[u8],
@@ -135,29 +126,21 @@ pub(super) fn collapsed_leader(
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct RunPlace {
-    /// Rows in the run, on the leader of a run with an arrow. 0 on every other row.
     pub(super) count: u32,
-    /// Summary of the run, on the leader of a run with an arrow.
     pub(super) summary: String,
-    /// All rows show when the room is open or the user expanded the run.
     pub(super) expanded: bool,
-    /// While the room is open, the arrow closes the room events instead of folding the run.
     pub(super) open: bool,
     pub(super) collapsed: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct RunMark {
-    /// Anchors a run the user expanded. Every row of the run is an anchor at expansion time.
     pub(super) anchor: bool,
-    /// Led a run that the last collapse left collapsed.
     pub(super) collapsed_leader: bool,
 }
 
-// A run counts as expanded if it contains an anchor and no leader of a collapsed run. Every
-// row of an expanded run is an anchor, which keeps a run whose leader is hidden expanded. A run
-// merged from an expanded and a collapsed part stays collapsed. When a run splits, each part
-// with an anchor stays expanded and a part of only later rows collapses.
+// A run merged from an expanded and a collapsed part stays collapsed. Every row of an expanded run
+// is an anchor, so a run whose leader is hidden stays expanded.
 fn expanded_by_reader(marks: impl Iterator<Item = RunMark>) -> bool {
     let (mut anchor, mut collapsed) = (false, false);
     for mark in marks {
@@ -167,13 +150,6 @@ fn expanded_by_reader(marks: impl Iterator<Item = RunMark>) -> bool {
     anchor && !collapsed
 }
 
-/// The collapse state of each row. `subjects` holds the user ID each row is about. `mark` returns
-/// the state the user left on the row at an index (see [`RunMark`]).
-///
-/// Runs, counts and summaries come from the rows the filter keeps. A hidden kind doesn't
-/// count and an `ItemKind::Other` row doesn't split a run. In an open room each run has an
-/// arrow, which closes the room events. In a closed room, a run of two or more rows collapses
-/// under its leader and its arrow expands only that run. A run of one is a plain line.
 pub(super) fn collapse_places(
     kinds: &[ItemKind],
     classes: &[u8],
@@ -211,7 +187,6 @@ pub(super) fn collapse_places(
     places
 }
 
-/// True for a row of a collapsed run, or the run's leader, which shows only the summary.
 pub(super) fn collapse_hides_line(collapsed: bool, count: u32, expanded: bool) -> bool {
     collapsed || (count > 0 && !expanded)
 }
@@ -222,10 +197,6 @@ pub(crate) struct RoomEventLook {
     pub(crate) arrow: bool,
 }
 
-/// `count` is the count from its `RunPlace`, and `expanded` says its run shows every row.
-///
-/// A room event is a line, but the leader of a collapsed run shows only the run's summary.
-/// Only a leader with a count has the arrow.
 pub(crate) fn room_event_look(kind: ItemKind, count: u32, expanded: bool) -> RoomEventLook {
     let room_event = kind == ItemKind::Technical;
     let arrow = room_event && count > 0;

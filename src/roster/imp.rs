@@ -1,3 +1,4 @@
+use gettextrs::gettext;
 use std::cell::{OnceCell, RefCell};
 
 use super::*;
@@ -30,7 +31,6 @@ pub struct RosterView {
     #[template_child]
     pub icon_strip_requests_count: TemplateChild<gtk::Label>,
     pub(crate) counts: Counts,
-    /// Handler IDs of the current session, which are disconnected when it ends.
     pub session_handlers: RefCell<Vec<(gtk::gio::ListModel, glib::SignalHandlerId)>>,
     #[template_child]
     pub header_start_controls: TemplateChild<gtk::WindowControls>,
@@ -119,7 +119,6 @@ pub struct RosterView {
     pub first_run_page: TemplateChild<adw::StatusPage>,
     #[template_child]
     pub sync_failed_page: TemplateChild<adw::StatusPage>,
-    /// Sync failed to start, so an empty list shows `sync_failed_page`.
     pub sync_failed: std::cell::Cell<bool>,
     #[template_child]
     pub loading_page: TemplateChild<adw::StatusPage>,
@@ -146,24 +145,22 @@ pub struct RosterView {
     #[template_child]
     pub unified_list: TemplateChild<gtk::ListView>,
     pub grouped_model: OnceCell<gtk::TreeListModel>,
-    /// Avatars-only stage, so a heading bound now hides its text.
     pub avatars_only: std::rc::Rc<std::cell::Cell<bool>>,
     pub(crate) tree: TreeState,
     pub(crate) roster: OnceCell<Roster>,
     pub(crate) client: RefCell<Option<Client>>,
     pub(crate) profile_watch: std::cell::Cell<bool>,
     pub(crate) auto_recovery_prompted: std::cell::Cell<bool>,
-    /// Latest recovery state. The banner button asks for a key or opens the Encryption page.
     pub(crate) current_recovery: std::cell::Cell<crate::matrix::RecoveryAffordance>,
     pub(crate) on_room_activated: RefCell<Option<RoomActivatedCallback>>,
+    pub(crate) on_thread_activated: RefCell<Option<super::ThreadActivatedCallback>>,
     pub(crate) on_collapse: RefCell<Option<CollapseCallback>>,
-    /// Own record of the stage, as a hidden GTK widget can still report itself visible.
+    /// Kept here as a hidden GTK widget can still report itself visible.
     pub(crate) collapse: std::cell::Cell<crate::domain::layout::Collapse>,
     pub(crate) space: SpaceState,
     pub(crate) diff_task: RefCell<Option<glib::JoinHandle<()>>>,
     pub(crate) recovery_task: RefCell<Option<glib::JoinHandle<()>>>,
     pub(crate) applied_layout: std::cell::Cell<crate::settings::RosterLayout>,
-    /// Set while the narrow breakpoint drives the collapse. The handler persists nothing.
     pub(crate) suppress_collapse_persist: std::cell::Cell<bool>,
     pub(crate) widths: MinWidths,
     pub search_base_page: std::cell::RefCell<Option<String>>,
@@ -182,7 +179,7 @@ impl ObjectSubclass for RosterView {
     type ParentType = adw::Bin;
 
     fn class_init(klass: &mut Self::Class) {
-        // `Notice` and `HeaderRow` are in the template, so register their types before the bind.
+        // Template types must be registered before `bind_template`.
         crate::support::notice::Notice::ensure_type();
         super::header_layout::HeaderRow::ensure_type();
         klass.bind_template();
@@ -223,13 +220,19 @@ impl ObjectImpl for RosterView {
         self.connect_row_metrics_watch();
         self.obj().watch_scrolls();
         self.obj().mount_checklist();
+        crate::support::advanced::hide_blocked_launchers(&*self.first_run_page);
         self.finish(roster);
     }
 }
 
 impl RosterView {
-    // Watches a narrow key list. This is the app's largest list.
     fn connect_row_metrics_watch(&self) {
+        use crate::settings::{
+            ROSTER_CALL_MARK, ROSTER_SPACE_DOT, ROSTER_SPACE_NAME, ROSTER_UNREAD_COUNT,
+            SPACE_RAIL_COLOURS,
+        };
+
+        self.apply_rail_colours();
         crate::support::widgets::settings_listener_for(
             &*self.obj(),
             "roster-metrics",
@@ -237,8 +240,34 @@ impl RosterView {
             glib::clone!(
                 #[weak(rename_to = this)]
                 self.obj(),
-                move |_| this.imp().refresh_row_metrics()
+                move |keys| {
+                    this.imp().apply_rail_colours();
+                    if keys.iter().any(|key| *key != SPACE_RAIL_COLOURS.name) {
+                        this.imp().refresh_row_metrics();
+                        if keys.contains(&ROSTER_UNREAD_COUNT.name) {
+                            this.recompute_space_badges();
+                        }
+                        let home_marks = [
+                            ROSTER_CALL_MARK,
+                            ROSTER_SPACE_DOT,
+                            ROSTER_SPACE_NAME,
+                            ROSTER_UNREAD_COUNT,
+                        ];
+                        if home_marks.iter().any(|mark| keys.contains(&mark.name)) {
+                            if let Some(home) = this.built_home() {
+                                home.restyle();
+                            }
+                        }
+                    }
+                }
             ),
+        );
+    }
+
+    pub(super) fn apply_rail_colours(&self) {
+        self.obj().set_class(
+            "space-rail-plain",
+            !crate::settings::SPACE_RAIL_COLOURS.get(),
         );
     }
 
@@ -246,7 +275,6 @@ impl RosterView {
     pub(super) fn refresh_row_metrics(&self) {
         let factory = row_factory();
         self.open_list.set_factory(Some(&factory));
-        // The tree shares the unified list and keeps one factory, and a new model rebinds its rows.
         let layout = self.applied_layout.get();
         match layout {
             crate::settings::RosterLayout::Tree => {
@@ -276,29 +304,25 @@ impl RosterView {
         self.connect_window_title(roster);
         self.connect_empty_line(roster);
 
-        // Bound once, so a change of layout stacks no binding.
+        // Bound only once, so a change of layout stacks no binding.
         self.bind_open_section(roster);
 
-        let layout = crate::settings::roster_layout();
+        let layout = crate::settings::ROSTER_LAYOUT.get();
         self.applied_layout.set(layout);
         self.apply_roster_layout(layout, roster);
     }
 
-    /// Unified is one list by activity, tree nests spaces, rooms and threads in one list widget,
-    /// anything else is grouped sections. Safe to rerun for a live layout change.
     pub(super) fn apply_roster_layout(
         &self,
         layout: crate::settings::RosterLayout,
         roster: &Roster,
     ) {
-        // The tree hides the icon strip, the way out of a space filter, and lists every space. The
-        // filter must clear.
+        // The tree hides the icon strip, the way out of a space filter, so the filter must clear.
         if layout == crate::settings::RosterLayout::Tree && self.space.has_selection() {
             self.obj().clear_space_filter(ViewMode::All);
         }
         self.refresh_recency_active(crate::settings::roster_sort());
         self.refresh_chat_nav_class();
-        // Spaces are the tree's root level. It needs no icon strip.
         self.space_buttons
             .set_visible(layout != crate::settings::RosterLayout::Tree);
         self.unified_list
@@ -328,7 +352,6 @@ impl RosterView {
         }
     }
 
-    // Bound once, so [`Self::refresh_chat_nav_class`] reapplies the setting.
     fn bind_open_section(&self, roster: &Roster) {
         let obj = self.obj();
         self.refresh_open_section();
@@ -343,31 +366,27 @@ impl RosterView {
     pub(super) fn refresh_open_section(&self) {
         let count = self.roster.get().map_or(0, |r| r.open.n_items());
         self.open_section.set_visible(super::open_section_visible(
-            crate::settings::chat_navigation(),
+            crate::settings::CHAT_NAVIGATION.get(),
             count,
         ));
     }
 
-    /// Sets `.roster-nav` when the roster is the room switcher, as with no tab strip the open room
-    /// needs a stronger mark than `.active`.
     pub(super) fn refresh_chat_nav_class(&self) {
         self.refresh_open_section();
         self.obj().set_class(
             "roster-nav",
-            crate::settings::chat_navigation() == crate::settings::ChatNavigation::Roster,
+            crate::settings::CHAT_NAVIGATION.get() == crate::settings::ChatNavigation::Roster,
         );
     }
 
-    // Tints recency on activity-sorted lists (sections, unified), while the tree keeps space order.
     fn refresh_recency_active(&self, mode: SortMode) {
-        let on = crate::settings::roster_layout() != crate::settings::RosterLayout::Tree
+        let on = crate::settings::ROSTER_LAYOUT.get() != crate::settings::RosterLayout::Tree
             && mode == SortMode::Activity;
         for list in [&self.unified_list, &self.open_list] {
             list.set_class("recency-active", on);
         }
     }
 
-    // Counts unread conversations in the title, like `Breve (3)`, when none is on screen.
     // Reads the Home model, which no filter narrows.
     fn connect_window_title(&self, roster: &Roster) {
         roster.connect_unread_total(crate::application::publish_unread_total);
@@ -385,16 +404,16 @@ impl RosterView {
         });
     }
 
-    // The unread button shows the count and a click opens the most important conversation. Both
-    // read the Home model. They agree under a space or search.
     fn connect_catch_up(&self, roster: &Roster) {
         let unread = roster.home_unread.clone();
         let revealer = self.catch_up_revealer.get();
         let content = self.catch_up_content.get();
+        let button = self.catch_up_button.get();
         let update = move |model: &gtk::FilterListModel| {
             let n = model.n_items();
             revealer.set_reveal_child(n > 0);
             content.set_label(&crate::home::digest::catch_up_label(n));
+            button.set_tooltip_text(Some(&crate::home::digest::catch_up_description(n)));
         };
         update(&unread);
         unread.connect_items_changed(move |model, _, _, _| update(model));
@@ -427,10 +446,10 @@ impl RosterView {
                 #[strong]
                 unified,
                 move || {
-                    // Skip the invites and the unified list, the first two models.
+                    // Skips the first two models, invites and the unified list.
                     let sections: u32 = all.iter().skip(2).map(gtk::FilterListModel::n_items).sum();
                     let total = super::liveliness::listed_total(
-                        crate::settings::roster_layout(),
+                        crate::settings::ROSTER_LAYOUT.get(),
                         invites.n_items(),
                         unified.n_items(),
                         sections,
@@ -442,7 +461,6 @@ impl RosterView {
                     let state =
                         roster_emptiness(total, search_active, showing_all, imp.list_loaded.get());
                     loading.set_visible(state == RosterEmptiness::Loading);
-                    // An empty list after a failed sync doesn't mean a new account.
                     let empty = state == RosterEmptiness::FirstRun;
                     let failed = imp.sync_failed.get();
                     first_run.set_visible(empty && !failed);
@@ -450,18 +468,16 @@ impl RosterView {
                         invites.n_items(),
                     )));
                     imp.sync_failed_page.set_visible(empty && failed);
-                    // Show the line on the rooms page only.
                     let on_rooms =
                         imp.content_stack.visible_child_name().as_deref() == Some("rooms");
                     line.set_visible(state == RosterEmptiness::FilteredEmpty && on_rooms);
                     if line.is_visible() {
                         let term = imp.search_entry.text();
                         if term.is_empty() {
-                            line.set_label(&gettextrs::gettext("No conversations in this list."));
+                            line.set_label(&gettext("No conversations in this list."));
                         } else {
                             line.set_label(
-                                &gettextrs::gettext("No conversations match “%s”")
-                                    .replace("%s", &term),
+                                &gettext("No conversations match “%s”").replace("%s", &term),
                             );
                         }
                     }
@@ -475,12 +491,9 @@ impl RosterView {
             let update = update.clone();
             model.connect_items_changed(move |_, _, _, _| update());
         }
-        // A search can change the view without changing rows. It also updates.
         self.search_entry.connect_search_changed(move |_| update());
     }
 
-    // Invites, unified, then the five sections. [`super::liveliness::listed_total`] picks the
-    // total by layout. A live layout change needs no rewire.
     fn empty_state_models(roster: &Roster) -> Vec<gtk::FilterListModel> {
         vec![
             roster.invites.clone(),
@@ -493,8 +506,6 @@ impl RosterView {
         ]
     }
 
-    // Plays the invite sound on arrival and reads each invite's risk from the store. A ban or
-    // rule naming the inviter collapses the invite into Possible Spam.
     fn connect_invites(&self, roster: &Roster) {
         let previous = self.counts.invite_baseline.clone();
         roster
@@ -541,11 +552,11 @@ impl RosterView {
         }
         self.sidebar_toggle
             .connect_toggled(weak!(obj, move |button| {
-                let label = gettextrs::gettext(super::collapse::toggle_label(button.is_active()));
+                let label = gettext(super::collapse::toggle_label(button.is_active()));
                 button.set_tooltip_text(Some(&label));
                 button.update_property(&[gtk::accessible::Property::Label(&label)]);
-                // Skip while the collapse drives the toggle, which already wrote the setting
-                // and applied the stage.
+                // The collapse that drives this toggle already wrote the setting and applied the
+                // stage.
                 if obj.imp().suppress_collapse_persist.get() {
                     return;
                 }
@@ -575,8 +586,7 @@ impl RosterView {
     fn connect_search(&self) {
         let obj = self.obj();
 
-        // A tree rebuild is O(rooms + spaces) and runs once per burst of typing. The filter itself
-        // is cheap and stays immediate.
+        // A tree rebuild is O(rooms + spaces), so it runs once per burst of typing.
         let rebuild = crate::support::debounce::coalesce(
             SEARCH_REBUILD_MS,
             weak!(obj, move || obj.rebuild_tree()),
@@ -592,9 +602,8 @@ impl RosterView {
                 rebuild();
                 imp.user_search_revealer.set_reveal_child(!term.is_empty());
                 if !term.is_empty() {
-                    imp.user_search_content.set_label(
-                        &gettextrs::gettext("Find people matching “%s”").replace("%s", &term),
-                    );
+                    imp.user_search_content
+                        .set_label(&gettext("Find people matching “%s”").replace("%s", &term));
                 }
                 let current = imp
                     .content_stack
@@ -620,7 +629,6 @@ impl RosterView {
 
         obj.setup_self_card();
 
-        // Unlock asks for the recovery key. Create and reset open Security.
         self.recovery_note
             .connect_button_clicked(weak!(obj, move |_| {
                 if obj.imp().current_recovery.get() == crate::matrix::RecoveryAffordance::Unlock {
@@ -633,7 +641,6 @@ impl RosterView {
                 }
             }));
 
-        // The sort menu's radio items share one string state.
         let saved = crate::settings::roster_sort();
         let sort = gtk::gio::SimpleAction::new_stateful(
             "sort",
@@ -644,7 +651,6 @@ impl RosterView {
             let Some(name) = target.and_then(glib::Variant::get::<String>) else {
                 return;
             };
-            // The active item re-sorts nothing.
             if action.state().and_then(|state| state.get::<String>()) == Some(name.clone()) {
                 return;
             }
@@ -663,14 +669,14 @@ impl RosterView {
         }
         self.refresh_recency_active(mode);
         let label = if mode == SortMode::Activity {
-            gettextrs::gettext("Activity")
+            gettext("Activity")
         } else {
-            gettextrs::gettext("Name")
+            gettext("Name")
         };
         self.sort_button.set_label(&label);
         self.sort_button
             .update_property(&[gtk::accessible::Property::Label(
-                &gettextrs::gettext("Sort order: {order}").replace("{order}", &label),
+                &gettext("Sort order: {order}").replace("{order}", &label),
             )]);
     }
 
@@ -678,9 +684,8 @@ impl RosterView {
     fn finish(&self, roster: Roster) {
         let obj = self.obj();
         self.roster.set(roster).expect("roster is set once");
-        // Here, as the saved order needs the model.
         self.apply_sort(crate::settings::roster_sort());
-        // Coalesced. The recompute is O(spaces x rooms), and sliding sync emits
+        // Coalesced as the recompute is O(spaces x rooms) and sliding sync emits
         // `items_changed` once per room diff.
         if let Some(roster) = self.roster.get() {
             roster.connect_rooms_changed(crate::support::debounce::coalesce(
@@ -689,19 +694,16 @@ impl RosterView {
             ));
             obj.connect_home_launcher();
         }
-        // An order, a pin or a mute from another device, or a late first read.
         crate::application::listen(
             &*obj,
             crate::application::Signal::SpaceOrder,
             weak!(obj, move || obj.refresh_arrangement()),
         );
-        // The account's invite avatar setting, which Element shares.
         crate::application::listen(
             &*obj,
             crate::application::Signal::MediaPreview,
             weak!(obj, move || obj.follow_invite_avatar_setting()),
         );
-        // A nickname names a direct message here. A profile edit must reach this list.
         crate::application::listen(
             &*obj,
             crate::application::Signal::Contacts,
@@ -718,8 +720,7 @@ impl RosterView {
 impl WidgetImpl for RosterView {}
 impl BinImpl for RosterView {}
 
-// Returns `(page, base)`. A query shows "rooms" and records the base once, and an empty query
-// returns to the base, or to the current page when none is recorded.
+// Returns `(page, base)`. `base` is the page to return to when the query is emptied.
 fn search_transition(base: Option<String>, current: &str, query: &str) -> (String, Option<String>) {
     if query.trim().is_empty() {
         let page = base.unwrap_or_else(|| current.to_owned());
@@ -730,7 +731,6 @@ fn search_transition(base: Option<String>, current: &str, query: &str) -> (Strin
     }
 }
 
-// A started read is shared. A list change starts reads only for new invites.
 fn check_invite_risks(invites: &gtk::FilterListModel) {
     let rooms: Vec<matrix_sdk::Room> = crate::support::list_model::items::<RoomObject>(invites)
         .filter_map(|room| room.room())

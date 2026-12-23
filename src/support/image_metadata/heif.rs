@@ -1,9 +1,8 @@
-//! Metadata removal for HEIC and AVIF. A removed part becomes zeros, so offsets stay valid.
+//! A removed part becomes zeros, so offsets stay valid.
 
 use std::collections::HashSet;
 use std::ops::Range;
 
-// Item types that draw the picture: coded images, tiles, crops, overlays and tone maps.
 const ITEM_KEEP: [[u8; 4]; 14] = [
     *b"hvc1", *b"hev1", *b"lhv1", *b"av01", *b"avc1", *b"vvc1", *b"evc1", *b"j2k1", *b"unci",
     *b"mski", *b"grid", *b"iovl", *b"iden", *b"tmap",
@@ -14,20 +13,17 @@ const ITEM_DROP: [[u8; 4]; 4] = [*b"Exif", *b"mime", *b"uri ", SKIPPED];
 const META_KEEP: [[u8; 4]; 9] = [
     *b"hdlr", *b"pitm", *b"iloc", *b"iinf", *b"iref", *b"iprp", *b"idat", *b"dinf", *b"grpl",
 ];
-// Properties that describe the picture: titles, tags, alternative text, capture and edit times.
 const PROPERTY_DROP: [[u8; 4]; 7] = [
     *b"udes", *b"altt", *b"crtt", *b"mdft", *b"itai", *b"taic", *b"uuid",
 ];
 const SKIPPED: [u8; 4] = *b"skip";
 
-/// MIME type of a HEIC or AVIF file from its brands. `None` for any other file, such as an MP4.
 pub(super) fn mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.get(4..8)? != b"ftyp" {
         return None;
     }
     let size = usize::try_from(u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?)).ok()?;
     let brands = bytes.get(8..size)?;
-    // The minor version sits between the major brand and the compatible ones.
     let named = |wanted: &[&[u8; 4]]| {
         brands
             .as_chunks()
@@ -104,7 +100,6 @@ fn parts(bytes: &[u8], span: Range<usize>) -> Option<Vec<Part>> {
     Some(found)
 }
 
-// A full box starts with a version byte and three flag bytes.
 fn full_body(part: &Part) -> Option<Range<usize>> {
     let start = part.body.start.checked_add(4)?;
     (start <= part.body.end).then_some(start..part.body.end)
@@ -144,7 +139,6 @@ fn items(bytes: &[u8], info: &Part) -> Option<Vec<Item>> {
             reader.uint(2)?;
             let kind_at = reader.at;
             let kind = bytes.get(kind_at..kind_at + 4)?.try_into().ok()?;
-            // Versions 0 and 1 name no item type.
             let known = version >= 2 && (ITEM_KEEP.contains(&kind) || ITEM_DROP.contains(&kind));
             known.then_some(Item {
                 id,
@@ -156,15 +150,13 @@ fn items(bytes: &[u8], info: &Part) -> Option<Vec<Item>> {
         .collect()
 }
 
-// Bytes that one file may make the cleaner touch, shared by all its item tables.
 fn budget(bytes: &[u8]) -> Option<usize> {
     bytes.len().checked_add(super::MAX_SHARED)
 }
 
-// What each extent costs on top of its length, so tiny extents can't pile up ranges.
+// Each extent costs this on top of its length, so tiny extents can't pile up ranges.
 const EXTENT_COST: usize = 1024;
 
-// File ranges of each item. `None` for a layout whose ranges can't be resolved here.
 fn places(
     bytes: &[u8],
     table: &Part,
@@ -204,7 +196,7 @@ fn places(
         for _ in 0..reader.uint(2)? {
             reader.uint(index_width)?;
             let from = start.checked_add(reader.uint(offset_width)?)?;
-            // Zero means "to the end of the source", which would cover other items.
+            // A length of zero means "to the end of the source", which would cover other items.
             let length = reader.uint(length_width).filter(|length| *length > 0)?;
             let range = from..from.checked_add(length)?;
             bytes.get(range.clone())?;
@@ -256,7 +248,7 @@ fn clean_meta(bytes: &[u8], out: &mut [u8], meta: &Part, left: &mut usize) -> Op
             out[range.clone()].fill(0);
         }
     }
-    // After the zeros, so a range that two items share stays with the one that draws.
+    // Copied after the zeroing, so a range that two items share stays with the one that draws.
     for (_, ranges) in places.iter().filter(|(id, _)| drawn.contains(id)) {
         for range in ranges {
             out[range.clone()].copy_from_slice(&bytes[range.clone()]);
@@ -272,8 +264,6 @@ fn clean_meta(bytes: &[u8], out: &mut [u8], meta: &Part, left: &mut usize) -> Op
     Some(())
 }
 
-// An image sequence. Drops the user data and the times of the movie and of each track.
-// `levels` is the number of boxes that may nest below this one.
 fn clean_movie(
     bytes: &[u8],
     out: &mut [u8],
@@ -309,7 +299,6 @@ fn clean_movie(
                 }
                 out[times].fill(0);
             }
-            // A track of positions or times. Its samples are in `mdat` with the pictures.
             b"hdlr" if bytes.get(part.body.start + 8..part.body.start + 12)? == b"meta" => {
                 return None;
             }
@@ -319,11 +308,9 @@ fn clean_movie(
     Some(())
 }
 
-/// The file without metadata, or `None` for a damaged file or a layout it can't follow.
 pub(super) fn clean(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut top = Vec::new();
     let mut at = 0;
-    // Some cameras append a trailer with no box around it. The file ends before it.
     while let Some(part) = part_at(bytes, at, bytes.len()) {
         at = part.body.end;
         top.push(part);
@@ -340,10 +327,8 @@ pub(super) fn clean(bytes: &[u8]) -> Option<Vec<u8>> {
             b"ftyp" if part.start == 0 => {}
             b"meta" => {}
             b"moov" => clean_movie(bytes, &mut out, part.body.clone(), 2, &mut left)?,
-            // The samples of a sequence are not items, so its data stays.
             b"mdat" if movie => {}
             b"mdat" => out[part.body.clone()].fill(0),
-            // Fragments, which hold the places of a sequence's samples.
             b"moof" => return None,
             _ => blank(&mut out, part),
         }

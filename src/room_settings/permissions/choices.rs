@@ -1,5 +1,4 @@
-//! Choices for a power rule are the roles the user can give, the current level and a custom level.
-//! This is pure logic with no widgets.
+use gettextrs::gettext;
 
 use crate::matrix::power::{Role, ADMIN, MODERATOR};
 
@@ -7,7 +6,6 @@ use crate::matrix::power::{Role, ADMIN, MODERATOR};
 pub(super) struct Choices {
     pub levels: Vec<i64>,
     pub selected: usize,
-    /// True if the user can change the rule, meaning its level isn't above theirs.
     pub sensitive: bool,
 }
 
@@ -17,8 +15,6 @@ impl Choices {
     }
 }
 
-/// A role above the user's level isn't offered. The current level is always an item, even if no
-/// role matches it.
 pub(super) fn rule_choices(current: i64, own: i64, default: i64) -> Choices {
     let mut levels = Vec::new();
     for level in [ADMIN, MODERATOR, default] {
@@ -46,7 +42,7 @@ pub(super) fn label(level: i64, default: i64) -> String {
         MODERATOR => Role::Moderator,
         level if level == default => Role::Member,
         level => {
-            return gettextrs::gettext("Custom · {level}").replace("{level}", &level.to_string());
+            return gettext("Custom · {level}").replace("{level}", &level.to_string());
         }
     };
     format!("{} · {level}", crate::domain::roles::label(role))

@@ -1,5 +1,5 @@
-//! Writes room packs (`im.ponies.room_emotes`) and the packs enabled in every room. Each write
-//! reads the event first and changes only its own part, and a failed read writes nothing.
+//! Each write reads the event first and changes only its own part, and a failed read writes
+//! nothing.
 
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::StaticEventContent as _;
@@ -11,7 +11,7 @@ use crate::domain::image_packs::{
     EmoteRoomsEventContent, ImagePackRoomsEventContent, PackImage, RoomImagePackEventContent,
 };
 
-// Each edit writes the whole event back, so concurrent edits would lose one.
+// Edits write the whole event, so concurrent ones lose data.
 static EDIT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(crate) async fn can_edit_room_pack(room: &Room) -> bool {
@@ -21,7 +21,6 @@ pub(crate) async fn can_edit_room_pack(room: &Room) -> bool {
     )
 }
 
-// Reads from the homeserver, not the store, and returns an empty pack if absent.
 async fn current_pack(room: &Room, state_key: &str) -> Result<RoomImagePackEventContent, String> {
     match fetch_key::<RoomImagePackEventContent>(room, state_key).await {
         Fetched::Present(content) => Ok(content),
@@ -30,7 +29,6 @@ async fn current_pack(room: &Room, state_key: &str) -> Result<RoomImagePackEvent
     }
 }
 
-/// `change` returns `false` when it changed nothing, and then nothing is written.
 pub(crate) async fn edit_room_pack(
     room: &Room,
     state_key: &str,
@@ -61,8 +59,7 @@ pub(crate) async fn remove_room_image(
     .await
 }
 
-/// Merges `im.ponies.emote_rooms` and the stable `m.image_pack.rooms`, deduplicated, as (room ID,
-/// state key).
+/// Returns (room ID, state key) pairs.
 pub(crate) async fn packs_on_everywhere(client: &Client) -> Vec<(OwnedRoomId, String)> {
     let mut out: Vec<(OwnedRoomId, String)> = Vec::new();
     let account = client.account();
@@ -100,9 +97,8 @@ pub(crate) async fn packs_on_everywhere(client: &Client) -> Vec<(OwnedRoomId, St
     out
 }
 
-/// On writes the list of the pack's type (`im.ponies.emote_rooms` for `ponies`, else
-/// `m.image_pack.rooms` via the SDK). Off clears both lists, as either turns a pack on. A failure
-/// on one list doesn't stop the other.
+/// Off clears both lists (`im.ponies.emote_rooms` and `m.image_pack.rooms`), as either turns a pack
+/// on.
 pub(crate) async fn set_pack_everywhere(
     client: &Client,
     room_id: &RoomId,
@@ -191,9 +187,8 @@ mod tests {
 
     #[async_test]
     async fn test_unreadable_room_pack_refuses_write() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!unread:example.org")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!unread:example.org")).await;
         answer(&server, "GET", PACK, ResponseTemplate::new(500)).await;
         let url = mxc_uri!("mxc://hs/a").to_owned();
         assert!(remove_room_image(&room, "", &url).await.is_err());
@@ -202,9 +197,8 @@ mod tests {
 
     #[async_test]
     async fn test_removal_drops_only_that_image() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!pack:example.org")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!pack:example.org")).await;
         answer(
             &server,
             "GET",
@@ -238,9 +232,8 @@ mod tests {
 
     #[async_test]
     async fn test_removal_of_nothing_writes_nothing() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!none:example.org")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!none:example.org")).await;
         answer(
             &server,
             "GET",
@@ -259,8 +252,7 @@ mod tests {
     // Writes `im.ponies.emote_rooms` and keeps existing entries.
     #[async_test]
     async fn test_pack_turns_on_everywhere() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         answer(
             &server,
             "GET",
@@ -288,8 +280,7 @@ mod tests {
 
     #[async_test]
     async fn test_unreadable_switch_writes_nothing() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         answer(&server, "GET", EVERYWHERE, ResponseTemplate::new(500)).await;
         assert!(
             set_pack_everywhere(&client, room_id!("!a:example.org"), "", true, true)
@@ -301,8 +292,7 @@ mod tests {
 
     #[async_test]
     async fn test_stable_pack_turns_on_list() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let none = ResponseTemplate::new(404).set_body_json(json!({
             "errcode": "M_NOT_FOUND",
             "error": "Account data not found",
@@ -333,8 +323,7 @@ mod tests {
     // Another client may have listed the pack in either list.
     #[async_test]
     async fn test_pack_off_in_both_lists() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let listed = || {
             ResponseTemplate::new(200).set_body_json(json!({
                 "rooms": { "!a:example.org": { "cats": {} } }
@@ -357,8 +346,7 @@ mod tests {
 
     #[async_test]
     async fn test_ponies_failure_clears_list_anyway() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         answer(&server, "GET", EVERYWHERE, ResponseTemplate::new(500)).await;
         let listed = ResponseTemplate::new(200).set_body_json(json!({
             "rooms": { "!a:example.org": { "cats": {} } }

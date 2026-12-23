@@ -1,7 +1,5 @@
-//! Message menu built from `row_menu` of `chat_row.blp`, with More and Moderate submenus.
-//! The ⋮ button omits the actions its hover bar already shows.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 use gtk::prelude::*;
 
@@ -25,8 +23,7 @@ fn hiding(label: &str, action: &str) -> gio::MenuItem {
 
 pub(super) const REACTION_ROW: &str = "reactions";
 
-// A right-click on selected text or a link keeps the label's menu (Copy, Copy Link Address).
-// `GtkLabel` shows the "pointer" cursor only over a link. `current_uri` follows the caret instead.
+// `GtkLabel` shows the "pointer" cursor only over a link; `current_uri` follows the caret instead.
 pub(super) fn text_menu_wins(label: &gtk::Label) -> bool {
     label.selection_bounds().is_some()
         || label
@@ -38,19 +35,9 @@ pub(super) fn text_menu_wins(label: &gtk::Label) -> bool {
 fn quick_section(offers: Offers) -> gio::Menu {
     let quick = gio::Menu::new();
     for (shown, label, action, accel) in [
-        (
-            offers.reply,
-            gettextrs::gettext("_Reply"),
-            "reply",
-            Some("<Control>r"),
-        ),
-        (
-            offers.thread,
-            gettextrs::gettext("Reply in _Thread"),
-            "thread",
-            None,
-        ),
-        (offers.edit, gettextrs::gettext("E_dit"), "edit", Some("e")),
+        (offers.reply, gettext("_Reply"), "reply", Some("<Control>r")),
+        (offers.thread, gettext("Reply in _Thread"), "thread", None),
+        (offers.edit, gettext("E_dit"), "edit", Some("e")),
     ] {
         if shown {
             quick.append_item(&keyed(&label, action, accel));
@@ -59,20 +46,18 @@ fn quick_section(offers: Offers) -> gio::Menu {
     quick
 }
 
-// Items hide while their action is disabled.
 fn bot_submenu() -> gio::Menu {
     let bot = gio::Menu::new();
     for (label, action) in [
-        (gettextrs::gettext("_Ban…"), "bot-ban"),
-        (gettextrs::gettext("_Remove…"), "bot-kick"),
-        (gettextrs::gettext("_Add to Ban List…"), "list-ban"),
+        (gettext("_Ban…"), "bot-ban"),
+        (gettext("_Remove…"), "bot-kick"),
+        (gettext("_Add to Ban List…"), "list-ban"),
     ] {
         bot.append_item(&hiding(&label, action));
     }
     bot
 }
 
-/// The moderation the user can do on this row: mute or unmute its sender, and the bot actions.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Moderation {
     pub(super) mute: bool,
@@ -80,20 +65,16 @@ pub(super) struct Moderation {
 }
 
 fn report_item() -> gio::MenuItem {
-    keyed(&gettextrs::gettext("Rep_ort…"), "report", None)
+    keyed(&gettext("Rep_ort…"), "report", None)
 }
 
-// Only one of Mute in Room and Unmute in Room shows, depending on whether the sender is muted.
 fn moderation_submenu(bot: bool) -> gio::Menu {
     let moderate = gio::Menu::new();
-    moderate.append_item(&hiding(&gettextrs::gettext("_Mute in Room"), "mute-sender"));
-    moderate.append_item(&hiding(
-        &gettextrs::gettext("_Unmute in Room"),
-        "unmute-sender",
-    ));
+    moderate.append_item(&hiding(&gettext("_Mute in Room"), "mute-sender"));
+    moderate.append_item(&hiding(&gettext("_Unmute in Room"), "unmute-sender"));
     moderate.append_item(&report_item());
     if bot {
-        moderate.append_submenu(Some(&gettextrs::gettext("Moderation _Bot")), &bot_submenu());
+        moderate.append_submenu(Some(&gettext("Moderation _Bot")), &bot_submenu());
     }
     moderate
 }
@@ -134,7 +115,7 @@ pub(super) fn model(
         }
         if moderation.mute || moderation.bot {
             tail.append_submenu(
-                Some(&gettextrs::gettext("M_oderate")),
+                Some(&gettext("M_oderate")),
                 &moderation_submenu(moderation.bot),
             );
         } else {
@@ -144,20 +125,14 @@ pub(super) fn model(
     }
     if quick && offers.delete {
         let end = gio::Menu::new();
-        end.append_item(&keyed(
-            &gettextrs::gettext("De_lete…"),
-            "delete",
-            Some("Delete"),
-        ));
+        end.append_item(&keyed(&gettext("De_lete…"), "delete", Some("Delete")));
         menu.append_section(None, &end);
     }
     menu
 }
 
-// The actions of a technical row's menu.
 const TECHNICAL_ROW_ACTIONS: [&str; 2] = ["copy-link", "info"];
 
-// Keeps the items `keep` accepts, flattening each submenu into sections.
 fn kept_sections(section: &gio::MenuModel, keep: fn(&str) -> bool, out: &mut Vec<gio::Menu>) {
     let kept = gio::Menu::new();
     let mut inner = Vec::new();
@@ -221,11 +196,9 @@ impl ChatRow {
         }
     }
 
-    /// Bot settings and power can change while the row is shown, so each open reads them.
     pub(super) fn menu_model(&self, quick: bool) -> gio::Menu {
         self.sync_bot_ban_action();
         let sent = self.imp().event_id.borrow().is_some();
-        // Another view or the Saved Messages window can change the save.
         self.sync_save_actions(sent);
         let imp = self.imp();
         if self.is_earlier() {

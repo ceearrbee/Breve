@@ -1,5 +1,5 @@
-//! Accent tokens. `breve_fill` colors fills and `breve_ink` colors text and lines.
-//! No sheet reads `@accent_color`, and a user stylesheet can override `@accent_bg_color` alone.
+//! `breve_fill` colors fills and `breve_ink` colors text and lines. No sheet reads `@accent_color`,
+//! and a user stylesheet can override `@accent_bg_color` alone.
 
 const NAMED_ACCENTS: &[(&str, &str)] = &[
     ("blue", "#3584e4"),
@@ -10,7 +10,7 @@ const NAMED_ACCENTS: &[(&str, &str)] = &[
     ("purple", "#9141ac"),
 ];
 
-// `None` for `"auto"` or an invalid spec, in which case the system accent applies.
+// `None` for `"auto"` or an invalid spec, so the system accent applies.
 fn accent_hex(spec: &str) -> Option<String> {
     let spec = spec.trim();
     if spec.is_empty() || spec == "auto" {
@@ -27,7 +27,6 @@ fn accent_hex(spec: &str) -> Option<String> {
     }
 }
 
-// libadwaita's dark foreground, for text on a light fill.
 const DARK_FG: &str = "rgba(0, 0, 6, 0.8)";
 const DARK_FG_RGB: [f64; 3] = [0.0, 0.0, 6.0];
 const DARK_FG_ALPHA: f64 = 0.8;
@@ -67,7 +66,7 @@ fn contrast(a: f64, b: f64) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-// Contrast of white and of dark text on fill `rgb`. The translucent dark text mixes with it.
+// The translucent dark text mixes with the fill, so its contrast is computed on the mix.
 fn fg_contrasts(rgb: [f64; 3]) -> (f64, f64) {
     let fill = luminance(rgb);
     let mixed =
@@ -82,8 +81,7 @@ fn accent_fg(hex: &str) -> &'static str {
     }
 }
 
-/// Empty for `"auto"`. A chosen accent sets `breve_fill` and `--accent-bg-color`, which beat a
-/// user stylesheet. Text on the fill uses the foreground with more contrast.
+/// Sets `--accent-bg-color` as well as `breve_fill` to beat a user stylesheet.
 pub(super) fn accent_css(spec: &str) -> String {
     match accent_hex(spec) {
         None => String::new(),
@@ -100,7 +98,6 @@ pub(super) fn accent_css(spec: &str) -> String {
     }
 }
 
-/// Resolved accent fill for painting outside CSS, via a parentless `.breve-fill-probe` label.
 pub(crate) fn fill_rgba() -> gtk::gdk::RGBA {
     use gtk::prelude::WidgetExt as _;
     let probe = gtk::Label::new(None);

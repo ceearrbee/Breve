@@ -1,7 +1,5 @@
-//! Who Reacted: each reaction to a message with the users who sent it. A moderator can
-//! remove another user's reaction, which redacts it.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::{OwnedEventId, OwnedUserId};
 use matrix_sdk::Room;
 
@@ -13,10 +11,9 @@ pub(crate) struct Reactions {
     pub can_remove_others: bool,
 }
 
-/// An image reaction has no text of its own.
 pub(super) fn key_heading(key: &str, count: usize) -> String {
     let shown = if super::row::reactions::is_mxc_key(key) {
-        gettextrs::gettext("A picture")
+        gettext("A picture")
     } else {
         shown_text(key)
     };
@@ -25,19 +22,16 @@ pub(super) fn key_heading(key: &str, count: usize) -> String {
 
 const SHOWN_MAX: usize = 64;
 
-// `text` as the dialog shows it: no control or hidden characters, and truncated. Another
-// user wrote it.
 fn shown_text(text: &str) -> String {
     crate::support::chars::visible(crate::support::chars::prefix(text.trim(), SHOWN_MAX))
 }
 
-/// A moderator can remove any reaction, while users take back their own with the chip.
 pub(super) fn removable(can_remove_others: bool, sender: &str, own: &str) -> bool {
     can_remove_others && sender != own
 }
 
 pub(crate) fn present(parent: &impl IsA<gtk::Widget>, room: &Room, shown: &Reactions) {
-    let window = form_window(&gettextrs::gettext("Who Reacted"));
+    let window = form_window(&gettext("Who Reacted"));
     let page = adw::PreferencesPage::new();
     set_page(&window, &page);
     let own = room.own_user_id().to_string();
@@ -64,7 +58,6 @@ fn reactor_row(
     let row = adw::ActionRow::builder()
         .title(glib::markup_escape_text(&shown_text(sender)))
         .build();
-    // The name loads from the store, with no request.
     if let Ok(user) = OwnedUserId::try_from(sender) {
         let lookup = room.clone();
         let id = sender.to_owned();
@@ -88,14 +81,13 @@ fn reactor_row(
     }
     if removable(shown.can_remove_others, sender, own) {
         let remove = gtk::Button::builder()
-            .label(gettextrs::gettext("Remove"))
+            .label(gettext("Remove"))
             .valign(gtk::Align::Center)
             .css_classes(["flat", "destructive-action"])
             .build();
         crate::support::widgets::name_control(
             &remove,
-            &gettextrs::gettext("Remove the reaction from {person}")
-                .replace("{person}", &shown_text(sender)),
+            &gettext("Remove the reaction from {person}").replace("{person}", &shown_text(sender)),
         );
         let (room, target, key, sender) = (
             room.clone(),
@@ -117,7 +109,6 @@ fn reactor_row(
     row
 }
 
-// A redaction can't be undone.
 fn ask_remove(
     window: &adw::Dialog,
     row: &adw::ActionRow,
@@ -135,9 +126,9 @@ fn ask_remove(
     );
     let (row, button) = (row.downgrade(), button.downgrade());
     let dialog = crate::support::widgets::confirm_dialog(
-        &gettextrs::gettext("Remove This Reaction?"),
-        &gettextrs::gettext("Removes the reaction for everyone in the room."),
-        &gettextrs::gettext("Remove"),
+        &gettext("Remove This Reaction?"),
+        &gettext("Removes the reaction for everyone in the room."),
+        &gettext("Remove"),
         adw::ResponseAppearance::Destructive,
         move || {
             let (Some(row), Some(button)) = (row.upgrade(), button.upgrade()) else {
@@ -157,11 +148,11 @@ fn ask_remove(
                         button.set_sensitive(true);
                         tracing::warn!(%error, "failed to remove a reaction");
                         let words = match error {
-                            crate::matrix::ReactionRemoveError::NotFound => gettextrs::gettext(
+                            crate::matrix::ReactionRemoveError::NotFound => gettext(
                                 "Breve couldn't find this reaction. It may be gone already.",
                             ),
                             crate::matrix::ReactionRemoveError::Failed(_) => {
-                                gettextrs::gettext("The homeserver couldn't remove the reaction")
+                                gettext("The homeserver couldn't remove the reaction")
                             }
                         };
                         crate::support::widgets::toast_near(row, &words);

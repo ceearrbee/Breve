@@ -1,7 +1,5 @@
-//! Previous revisions of an edited message, read from the SDK's local cache without a request.
-//! Edits this device never saw aren't shown.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk_ui::timeline::TimelineEventItemId;
 
 use crate::matrix::{CommandSender, EditRevision, TimelineCommand};
@@ -12,7 +10,7 @@ pub(crate) fn present_edit_history(
     commands: &CommandSender,
     event_id: &str,
 ) {
-    let window = form_window(&gettextrs::gettext("Edit History"));
+    let window = form_window(&gettext("Edit History"));
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::new();
     page.add(&group);
@@ -53,7 +51,7 @@ pub(crate) fn present_edit_history(
 fn not_loaded(group: &adw::PreferencesGroup) {
     group.add(
         &adw::ActionRow::builder()
-            .title(gettextrs::gettext("Couldn't Load the Edit History"))
+            .title(gettext("Couldn't Load the Edit History"))
             .build(),
     );
 }
@@ -64,7 +62,7 @@ fn fill(window: &adw::Dialog, group: &adw::PreferencesGroup, revisions: &[EditRe
         // One revision is the original message, and none means this device lacks the message.
         group.add(
             &adw::ActionRow::builder()
-                .title(gettextrs::gettext("This message hasn't been edited"))
+                .title(gettext("This message hasn't been edited"))
                 .build(),
         );
         return;
@@ -82,7 +80,6 @@ fn fill(window: &adw::Dialog, group: &adw::PreferencesGroup, revisions: &[EditRe
             .subtitle(subtitle_for(position, revision))
             .title_lines(0)
             .build();
-        // Diff marks are visual, so a screen reader needs the change spoken.
         if let Some(before) = before {
             row.upcast_ref::<gtk::Widget>().update_property(&[
                 gtk::accessible::Property::Description(&diff_spoken(&before.body, &revision.body)),
@@ -93,14 +90,13 @@ fn fill(window: &adw::Dialog, group: &adw::PreferencesGroup, revisions: &[EditRe
     }
 }
 
-// A diff of long, unrelated revisions falls back to a coarser one instead of holding the UI.
+// A deadline stops the diff of long, unrelated revisions from holding the UI.
 fn diff_config() -> similar::TextDiffConfig {
     let mut config = similar::TextDiff::configure();
     config.deadline(std::time::Instant::now() + std::time::Duration::from_millis(200));
     config
 }
 
-/// What a screen reader says: the added parts, then the removed parts.
 pub(super) fn diff_spoken(before: &str, after: &str) -> String {
     use similar::ChangeTag;
     let one_line = !before.contains('\n') && !after.contains('\n');
@@ -119,28 +115,23 @@ pub(super) fn diff_spoken(before: &str, after: &str) -> String {
     let (added, removed) = (parts(ChangeTag::Insert), parts(ChangeTag::Delete));
     let mut spoken = Vec::new();
     if !added.is_empty() {
-        spoken.push(gettextrs::gettext("Added: {parts}.").replace("{parts}", &added.join(", ")));
+        spoken.push(gettext("Added: {parts}.").replace("{parts}", &added.join(", ")));
     }
     if !removed.is_empty() {
-        spoken
-            .push(gettextrs::gettext("Removed: {parts}.").replace("{parts}", &removed.join(", ")));
+        spoken.push(gettext("Removed: {parts}.").replace("{parts}", &removed.join(", ")));
     }
     if spoken.is_empty() {
-        return gettextrs::gettext("No change to the text.");
+        return gettext("No change to the text.");
     }
     spoken.join(" ")
 }
 
-// Longest unchanged run of lines a diff shows whole.
 const UNCHANGED_SHOWN: usize = 3;
 
-/// Added text is bold and underlined, removed text struck through and dim, which keeps marks from
-/// relying on color. One line compares words, several compare lines, and a long unchanged run is
-/// a count.
 pub(super) fn diff_markup(before: &str, after: &str) -> String {
     use similar::ChangeTag;
     let one_line = !before.contains('\n') && !after.contains('\n');
-    // Each line ends with a newline. A last line without one would otherwise show as a change.
+    // A last line without a newline would otherwise show as a change.
     let ended = |text: &str| {
         if text.ends_with('\n') {
             text.to_owned()
@@ -173,7 +164,6 @@ pub(super) fn diff_markup(before: &str, after: &str) -> String {
         out.push_str("</span>");
     }
     out.push_str(&unchanged_run(&same, one_line));
-    // Strip the break the comparison added, even inside the last mark.
     let out = out.trim_end_matches('\n');
     match out.strip_suffix("\n</span>") {
         Some(head) => format!("{head}</span>"),
@@ -181,7 +171,6 @@ pub(super) fn diff_markup(before: &str, after: &str) -> String {
     }
 }
 
-// A run of lines over `UNCHANGED_SHOWN` becomes a count, unless the text is one line.
 fn unchanged_run(same: &[String], one_line: bool) -> String {
     if same.len() <= UNCHANGED_SHOWN || one_line {
         return same.concat();
@@ -197,11 +186,10 @@ fn unchanged_run(same: &[String], one_line: bool) -> String {
 }
 
 fn title_for(revisions: usize) -> String {
-    let history = gettextrs::gettext("Edit History");
+    let history = gettext("Edit History");
     if revisions < 2 {
         history
     } else {
-        // The first revision is the message as sent.
         format!("{history} ({})", revisions - 1)
     }
 }
@@ -213,7 +201,7 @@ fn subtitle_for(position: usize, revision: &EditRevision) -> String {
         .filter(|full| !full.is_empty())
         .unwrap_or_default();
     if position == 0 {
-        let sent = gettextrs::gettext("Original message");
+        let sent = gettext("Original message");
         if when.is_empty() {
             sent
         } else {

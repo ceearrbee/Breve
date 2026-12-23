@@ -20,8 +20,6 @@ pub(crate) mod image_packs;
 pub(crate) mod invite_risk;
 pub(crate) mod invite_state;
 pub(crate) mod join_route;
-// Unused until the Access page takes over the join group in `room_settings/access.rs`.
-#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) mod join_rule;
 pub(crate) mod join_sheet;
 pub(crate) mod jump_route;
@@ -41,6 +39,7 @@ pub(crate) mod name_card;
 pub(crate) mod notify_check;
 pub(crate) mod pack_edit;
 pub(crate) mod paging;
+pub(crate) mod parental;
 pub(crate) mod performance;
 pub(crate) mod platform_limits;
 pub(crate) mod popup_guard;
@@ -62,6 +61,7 @@ pub(crate) mod space_path;
 pub(crate) mod spaces_store;
 pub(crate) mod state_change;
 pub(crate) mod trim;
+pub(crate) mod trust_text;
 pub(crate) mod typing;
 pub(crate) mod undecryptable;
 pub(crate) mod unread;

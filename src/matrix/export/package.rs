@@ -1,5 +1,4 @@
-//! Writes a web page's files to a folder, into the page or into a ZIP. Calls block, so run them
-//! off the async threads ([`super::run`]). Every file is mode 0600, as it is decrypted.
+//! Calls block, so run them off the async threads. Every file is mode 0600, as it is decrypted.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -15,12 +14,10 @@ const UNKNOWN_TYPE: &str = "application/octet-stream";
 
 #[derive(Debug)]
 pub(super) enum Sink {
-    /// A folder beside the page. `written` lists each file in it, for a discard.
     Folder {
         dir: PathBuf,
         name: String,
         written: Vec<PathBuf>,
-        /// Stops another export's sweep from touching `dir`.
         live: LiveFolder,
     },
     Embed,
@@ -31,14 +28,14 @@ pub(super) enum Sink {
 }
 
 impl Sink {
-    /// An existing folder is never reused. An earlier export stays whole.
+    /// An existing folder is never reused, so an earlier export stays whole.
     pub(super) fn folder(parent: &Path, stem: &str) -> Result<Self, Failure> {
         super::sweep::sweep(parent, std::time::SystemTime::now());
         let name = naming::free_folder(stem, |name| {
             parent.join(name).exists() || parent.join(partial_name(name)).exists()
         });
-        // A hidden name until the end. A quit or crash leaves no folder of decrypted
-        // files that looks finished.
+        // A hidden name until the end, so a quit or crash leaves no folder of decrypted files that
+        // looks finished.
         let dir = parent.join(partial_name(&name));
         crate::support::paths::private_dir_builder().create(&dir)?;
         if let Err(error) = crate::support::paths::write_private(&dir.join(MARK), b"") {
@@ -90,8 +87,6 @@ impl Sink {
         }
     }
 
-    /// Writes `page` as the page called `stem` and closes the output. Returns the folder
-    /// of files, if any. A failure removes what the sink wrote.
     pub(super) fn finish(
         self,
         staging: &Path,
@@ -114,8 +109,7 @@ impl Sink {
                     Ok(()) => {
                         remove_mark(&dir);
                         let shown = dir.with_file_name(&name);
-                        // A rename onto a folder that appeared in the meantime fails if
-                        // that folder holds anything.
+                        // The rename fails if a non-empty folder appeared meanwhile.
                         match std::fs::rename(&dir, &shown) {
                             Ok(()) => return Ok(Some(shown)),
                             Err(error) => {
@@ -152,7 +146,6 @@ impl Sink {
         written.map(|()| None)
     }
 
-    /// Only a folder can lose one file and keep the rest, while a ZIP file is one stream.
     pub(super) fn survives_failed_put(&self) -> bool {
         matches!(self, Self::Folder { .. })
     }
@@ -179,8 +172,7 @@ impl Sink {
     }
 }
 
-/// Byte cap on files in one page. Each file grows by a third in the page, which is in memory while
-/// it's written.
+/// Bytes. Each file grows by a third in the page, which is in memory while it's written.
 pub(super) const EMBED_BUDGET: u64 = 100_000_000;
 
 #[derive(Debug)]
@@ -194,7 +186,6 @@ impl EmbedBudget {
         Self { used: 0, limit }
     }
 
-    /// A file that doesn't fit stays a link, and a smaller file after it can still fit.
     pub(super) fn take(&mut self, size: u64) -> bool {
         match self.used.checked_add(size) {
             Some(total) if total <= self.limit => {
@@ -217,7 +208,7 @@ fn remove_mark(dir: &Path) {
     );
 }
 
-/// Removes an export's folder only if it's empty. A file the user put in it keeps the folder.
+/// Removes the folder only if it's empty. A file the user put in it keeps the folder.
 pub(super) fn remove_dir(dir: &Path) {
     remove_mark(dir);
     if let Err(error) = std::fs::remove_dir(dir) {
@@ -249,8 +240,8 @@ fn entry_options(method: CompressionMethod, len: usize) -> SimpleFileOptions {
         .large_file(u64::try_from(len).unwrap_or(u64::MAX) >= u64::from(u32::MAX))
 }
 
-// The event's MIME type counts only if it matches the family of `kind` and has no character that
-// can change the URI.
+// The sender sets the MIME type: it must match the family of `kind` and hold nothing that can
+// change the URI.
 fn data_uri(kind: &str, mime: Option<&str>, bytes: &[u8]) -> String {
     let family = match kind {
         "images" => "image/",

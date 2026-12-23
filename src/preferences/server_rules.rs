@@ -1,14 +1,11 @@
-//! Server Rules dialog over Settings, with a switch for each push rule.
-//! A switch the homeserver rejects resets and shows the reason.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::push::RuleKind;
 
 use crate::matrix::server_rules::{self, ServerRule};
 use crate::support::i18n::N_;
 
-// The name of a predefined rule. A custom rule shows its own ID.
 fn rule_title(id: &str) -> String {
     let name = match id {
         // The master rule is on when every notification is off.
@@ -32,19 +29,17 @@ fn rule_title(id: &str) -> String {
         ".m.rule.encrypted" => N_("Encrypted messages in rooms"),
         _ => return id.to_owned(),
     };
-    gettextrs::gettext(name)
+    gettext(name)
 }
 
 fn kind_words(kind: &RuleKind) -> String {
     match kind {
-        RuleKind::Override => gettextrs::gettext("Override rules"),
-        RuleKind::Content => gettextrs::gettext("Keyword rules"),
-        _ => gettextrs::gettext("Default rules"),
+        RuleKind::Override => gettext("Override rules"),
+        RuleKind::Content => gettext("Keyword rules"),
+        _ => gettext("Default rules"),
     }
 }
 
-// Runs `write` with `widget` disabled so only one write runs at a time. `done` gets whether it
-// succeeded, and a rejection also shows why.
 fn write_then(
     widget: &gtk::Widget,
     toasts: &glib::WeakRef<adw::ToastOverlay>,
@@ -63,7 +58,6 @@ fn write_then(
     let toasts = toasts.clone();
     crate::support::widgets::on_tokio(widget, write, move |widget, result| {
         widget.set_sensitive(true);
-        // Only when nothing took focus while the write ran.
         let unclaimed = widget.root().is_none_or(|root| root.focus().is_none());
         if let Some(focus) = focused.as_ref().and_then(glib::WeakRef::upgrade) {
             if unclaimed {
@@ -73,7 +67,7 @@ fn write_then(
         if let Ok(Err(failure)) = &result {
             if let Some(toasts) = toasts.upgrade() {
                 toasts.add_toast(crate::support::widgets::plain_toast(
-                    &failure.after(&gettextrs::gettext("Couldn't update rule")),
+                    &failure.after(&gettext("Couldn't update rule")),
                 ));
             }
         }
@@ -81,8 +75,6 @@ fn write_then(
     });
 }
 
-// Writes the on or off state of `rule`. If the homeserver rejects it, `back` gets the homeserver's
-// value.
 fn write_enabled(
     widget: &gtk::Widget,
     client: &matrix_sdk::Client,
@@ -179,7 +171,7 @@ fn row_for(
     row.upcast()
 }
 
-// Held weakly so their handlers don't keep the three action switches alive.
+// Weak, so their handlers don't keep the three action switches alive.
 type Switches = [glib::WeakRef<adw::SwitchRow>; 3];
 
 fn read(switches: &Switches) -> Option<server_rules::RuleActions> {
@@ -191,8 +183,7 @@ fn read(switches: &Switches) -> Option<server_rules::RuleActions> {
     })
 }
 
-// Sets the switches to `actions`. `drawing` stays set meanwhile and keeps their handlers from
-// writing.
+// `drawing` stays set while the switches are set, so their handlers don't write.
 fn show(switches: &Switches, drawing: &std::cell::Cell<bool>, actions: server_rules::RuleActions) {
     let [notify, sound, highlight] = switches.each_ref().map(glib::WeakRef::upgrade);
     let (Some(notify), Some(sound), Some(highlight)) = (notify, sound, highlight) else {
@@ -203,12 +194,10 @@ fn show(switches: &Switches, drawing: &std::cell::Cell<bool>, actions: server_ru
     sound.set_active(actions.sound);
     highlight.set_active(actions.highlight);
     drawing.set(false);
-    // A sound or a highlight applies only with a notification.
     sound.set_sensitive(actions.notify);
     highlight.set_sensitive(actions.notify);
 }
 
-// Notify, sound and highlight switches, written together as the rule's actions.
 fn add_action_switches(
     row: &adw::ExpanderRow,
     client: &matrix_sdk::Client,
@@ -216,9 +205,9 @@ fn add_action_switches(
     toasts: &glib::WeakRef<adw::ToastOverlay>,
 ) {
     let titles = [
-        gettextrs::gettext("Send a notification"),
-        gettextrs::gettext("Play a sound"),
-        gettextrs::gettext("Highlight the message"),
+        gettext("Send a notification"),
+        gettext("Play a sound"),
+        gettext("Highlight the message"),
     ];
     let rows = titles.map(|title| {
         let switch = adw::SwitchRow::builder().title(title).build();
@@ -266,7 +255,7 @@ fn add_action_switches(
 
 pub(super) fn present(parent: &impl IsA<gtk::Widget>, client: matrix_sdk::Client) {
     let group = adw::PreferencesGroup::builder()
-        .description(gettextrs::gettext(
+        .description(gettext(
             "Your homeserver's rules decide which events notify you, on each device.",
         ))
         .build();
@@ -278,14 +267,14 @@ pub(super) fn present(parent: &impl IsA<gtk::Widget>, client: matrix_sdk::Client
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(&toasts));
     let dialog = adw::Dialog::builder()
-        .title(gettextrs::gettext("Server Rules"))
+        .title(gettext("Server Rules"))
         .content_width(520)
         .content_height(640)
         .child(&view)
         .build();
     crate::support::dialog::close_on_ctrl_w(&dialog);
     let loading = adw::ActionRow::builder()
-        .title(gettextrs::gettext("Loading rules…"))
+        .title(gettext("Loading rules…"))
         .build();
     group.add(&loading);
     let reader = client.clone();
@@ -298,7 +287,7 @@ pub(super) fn present(parent: &impl IsA<gtk::Widget>, client: matrix_sdk::Client
             if rules.is_empty() {
                 group.add(
                     &adw::ActionRow::builder()
-                        .title(gettextrs::gettext("The homeserver returned no rules"))
+                        .title(gettext("The homeserver returned no rules"))
                         .build(),
                 );
             }
@@ -312,14 +301,18 @@ pub(super) fn present(parent: &impl IsA<gtk::Widget>, client: matrix_sdk::Client
 
 impl super::imp::Preferences {
     pub(super) fn setup_server_rules_row(&self) {
-        self.server_rules_group
-            .set_title(&gettextrs::gettext("Server rules"));
+        self.server_rules_group.set_title(&gettext("Server rules"));
         let row = &self.server_rules_row;
-        row.set_title(&gettextrs::gettext("Server rules"));
+        row.set_title(&gettext("Server rules"));
         row.set_activatable(true);
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         self.server_rules_group.add(row);
-        // Before the keywords, after the sounds.
+        let prefs = self.obj().downgrade();
+        crate::support::advanced::bind_when(&self.server_rules_group, move || {
+            prefs
+                .upgrade()
+                .is_some_and(|prefs| prefs.imp().client.borrow().is_some())
+        });
         let at = (0u32..)
             .map_while(|index| {
                 self.notifications_page

@@ -94,3 +94,18 @@ fn sign_out_closes_session_settings() {
     assert!(before.is_visible(), "window stays before sign-in");
     before.destroy();
 }
+
+#[test]
+fn well_known_row_needs_advanced_options() {
+    if !crate::test_support::use_build_schema() {
+        return;
+    }
+    skip_without_gtk!();
+    crate::support::parent_lock::hold(None);
+    crate::settings::ADVANCED_OPTIONS.set(false);
+    let prefs = Preferences::default();
+    let row = prefs.imp().no_well_known_row.get();
+    assert!(!row.get_visible());
+    crate::settings::ADVANCED_OPTIONS.set(true);
+    assert!(crate::test_support::pump_until(|| row.get_visible()));
+}

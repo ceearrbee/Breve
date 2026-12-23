@@ -1,13 +1,12 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use matrix_sdk::ruma::api::client::profile::{get_profile, AvatarUrl, DisplayName};
+use matrix_sdk::ruma::api::client::profile::{AvatarUrl, DisplayName};
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::exports::http::StatusCode;
 use matrix_sdk::ruma::{OwnedMxcUri, OwnedUserId, UserId};
 use matrix_sdk::{Client, Room};
 
-/// A failed read is `Err`, and an empty list is `Ok`.
 pub(crate) async fn ignored_users(client: &Client) -> Result<Vec<String>, String> {
     use matrix_sdk::ruma::events::ignored_user_list::IgnoredUserListEventContent;
     let raw = client
@@ -58,7 +57,7 @@ pub(crate) async fn set_ignored(client: &Client, user_id: &str, ignore: bool) ->
     }
 }
 
-/// Smallest direct target that is a Matrix user. The choice is stable across reads.
+/// Smallest ID, so the choice is stable across reads.
 pub(crate) fn dm_partner(room: &Room) -> Option<OwnedUserId> {
     partner_of(room.direct_targets().iter().map(|id| id.as_user_id()))
 }
@@ -68,13 +67,10 @@ fn partner_of<'a>(targets: impl IntoIterator<Item = Option<&'a UserId>>) -> Opti
 }
 
 pub(crate) struct UserProfile {
-    /// The account profile, with both parts `None` when the read failed.
     pub profile: crate::domain::profile_header::Profile,
     pub fields: Vec<super::ProfileField>,
     pub reached: bool,
-    /// Retry can help after a transport failure, rate limit or 5xx, but a 403 or 404 is final.
     pub retry: bool,
-    /// The homeserver answered 401, so the session is no longer valid.
     pub signed_out: bool,
 }
 
@@ -89,7 +85,7 @@ pub(crate) async fn user_profile(client: &Client, user_id: &str) -> UserProfile 
         Some(id) => match client.account().fetch_user_profile_of(id).await {
             Ok(response) => Some(response),
             Err(error) => {
-                // The error text can hold the request path, which names the user.
+                // The error text can name the user.
                 let status = error.as_client_api_error().map(|api| api.status_code);
                 tracing::warn!(?status, "failed to load user profile");
                 retry = retry_can_help(status);
@@ -124,12 +120,8 @@ pub(crate) async fn user_profile(client: &Client, user_id: &str) -> UserProfile 
 
 pub(crate) async fn profile_name(client: &Client, user_id: &UserId) -> String {
     let response = client.account().fetch_user_profile_of(user_id).await.ok();
-    name_or_localpart(response.as_ref(), user_id.as_str())
-}
-
-fn name_or_localpart(response: Option<&get_profile::v3::Response>, user_id: &str) -> String {
     let name: Option<String> = response.and_then(|r| r.get_static::<DisplayName>().ok().flatten());
-    name_or_localpart_of(name.as_deref(), user_id)
+    name_or_localpart_of(name.as_deref(), user_id.as_str())
 }
 
 fn name_or_localpart_of(name: Option<&str>, user_id: &str) -> String {
@@ -140,7 +132,6 @@ fn name_or_localpart_of(name: Option<&str>, user_id: &str) -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ProfileAvatar {
-    /// The homeserver didn't answer, so ask again later.
     Unknown,
     Absent,
     Present(OwnedMxcUri),
@@ -148,12 +139,11 @@ pub(crate) enum ProfileAvatar {
 
 const AVATAR_TTL: Duration = Duration::from_secs(600);
 
-// Answers of this session, which the next account must not read.
+// Cleared per session, so the next account doesn't read them.
 static PROFILE_AVATARS: crate::support::session_scope::Scoped<
     HashMap<OwnedUserId, (Instant, ProfileAvatar)>,
 > = crate::support::session_scope::Scoped::new(HashMap::new);
 
-/// One small request instead of the room member list. Answers are kept for [`AVATAR_TTL`].
 pub(crate) async fn profile_avatar(client: &Client, user_id: &UserId) -> ProfileAvatar {
     if let Some(known) = cached_avatar(user_id) {
         return known;
@@ -280,13 +270,11 @@ mod tests {
 
     #[tokio::test]
     async fn one_read_gives_name_fields() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use serde_json::json;
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/profile/[^/]*bo[^/]*$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -310,12 +298,10 @@ mod tests {
 
     #[tokio::test]
     async fn refused_profile_read_not_reached() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/profile/"))
             .respond_with(ResponseTemplate::new(500))
@@ -330,12 +316,10 @@ mod tests {
 
     #[tokio::test]
     async fn missing_profile_offers_no_retry() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/profile/"))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
@@ -356,12 +340,10 @@ mod tests {
 
     #[tokio::test]
     async fn status_401_ends_session() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"/profile/"))
             .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({

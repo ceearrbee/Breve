@@ -1,19 +1,16 @@
-//! One-time tips: the one fact to know about a feature, shown when the user first meets it. Call
-//! sites use [`maybe_show`].
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
+use crate::domain::trust_text::Topic;
 use crate::onboarding::card::{self, Card, CardSpec};
 use crate::onboarding::catalog;
 use crate::onboarding::state::{self, TipId};
 
 const fn preferred_position(id: TipId) -> gtk::PositionType {
     match id {
-        // The composer is at the bottom of the window and the card goes over it.
         TipId::RoomOpened | TipId::EncryptedRoom | TipId::SendFailed | TipId::DraftKept => {
             gtk::PositionType::Top
         }
-        // Every other target is in a header or at the top of a list and the card goes below.
         TipId::ThreadOpened
         | TipId::WidgetsPanel
         | TipId::InviteArrived
@@ -38,9 +35,14 @@ pub(crate) fn maybe_show(id: TipId, view: &crate::chat::ChatView, encrypted_room
 fn due(id: TipId, encrypted_room: bool) -> bool {
     let ctx = state::TipContext {
         encrypted_room,
+        message_sent: crate::onboarding::checklist_card::message_sent(),
         running: crate::onboarding::running(),
     };
-    state::should_show_tip(id, &state::decode_seen(&crate::settings::tips_seen()), &ctx)
+    state::should_show_tip(
+        id,
+        &state::decode_seen(&crate::settings::ONBOARDING_TIPS_SEEN.get()),
+        &ctx,
+    )
 }
 
 // Shows the tip for `id` once beside `target`, for a place that isn't a conversation (buddy list,
@@ -60,9 +62,9 @@ fn maybe_show_at(id: TipId, target: &gtk::Widget, encrypted_room: bool) {
 const READ_TIME: std::time::Duration = std::time::Duration::from_secs(3);
 
 fn mark_seen(id: TipId) {
-    let seen = state::decode_seen(&crate::settings::tips_seen());
+    let seen = state::decode_seen(&crate::settings::ONBOARDING_TIPS_SEEN.get());
     if let Some(next) = state::mark(&seen, id.as_key()) {
-        crate::settings::set_tips_seen(&state::encode_seen(&next));
+        crate::settings::ONBOARDING_TIPS_SEEN.set(&state::encode_seen(&next));
     }
 }
 
@@ -145,7 +147,6 @@ fn arm_dismissal(card: &Card, target: &gtk::Widget, read: std::rc::Rc<dyn Fn()>)
     crate::support::widgets::on_destroy(target, move || dismiss_held(&held));
 }
 
-// Removes the held card from the screen and releases it. A second call does nothing.
 fn dismiss_held(held: &HeldCard) {
     let Some(popover) = held.borrow_mut().take() else {
         return;
@@ -163,18 +164,32 @@ fn dismiss(popover: &gtk::Popover) {
 
 fn build_card(id: TipId) -> Card {
     let (body, action) = catalog::tip_copy(id);
-    card::build(&CardSpec {
+    let card = card::build(&CardSpec {
         title: catalog::tip_title(id),
         body,
         progress: None,
         dismiss: None,
         back: false,
-        forward: gettextrs::gettext("Close"),
+        forward: gettext("Close"),
         action: action.map(|label| card::CardAction {
             label,
             action_name: Some(action_name(id)),
         }),
-    })
+    });
+    if id == TipId::EncryptedRoom {
+        add_learn_button(&card);
+    }
+    card
+}
+
+// It also closes the card, which would stay on top of the dialog.
+fn add_learn_button(card: &Card) {
+    let forward = &card.forward;
+    let learn = crate::dialogs::encryption_explained::learn_button(Topic::Rooms);
+    learn.connect_clicked(weak!(forward, move |_| forward.emit_clicked()));
+    if let Some(content) = card.popover.child().and_downcast::<gtk::Box>() {
+        content.append(&learn);
+    }
 }
 
 const fn action_name(id: TipId) -> &'static str {
@@ -185,10 +200,9 @@ const fn action_name(id: TipId) -> &'static str {
     }
 }
 
-/// Clears every seen tip and walk-offer answer so they all show again. Used by the settings row.
 pub(crate) fn reset() {
-    crate::settings::set_tips_seen(&[]);
-    crate::settings::set_walks_seen(&[]);
+    crate::settings::ONBOARDING_TIPS_SEEN.set(&[]);
+    crate::settings::ONBOARDING_WALKS_SEEN.set(&[]);
 }
 
 #[cfg(test)]
@@ -205,6 +219,30 @@ mod tests {
             .child()
             .is_some_and(|content| holds_action(&content, "app.security"));
         assert!(named, "verification button");
+    }
+
+    #[gtk::test]
+    fn encryption_tip_explains_then_closes() {
+        skip_without_gtk!();
+        let card = build_card(TipId::EncryptedRoom);
+        let content = card.popover.child().expect("card content");
+        let learn = content
+            .last_child()
+            .and_downcast::<gtk::Button>()
+            .expect("a button under the card");
+        assert_eq!(
+            learn.action_name().as_deref(),
+            Some("app.explain-encryption")
+        );
+        assert_eq!(
+            learn.action_target_value().and_then(|v| v.get::<String>()),
+            Some("rooms".to_owned())
+        );
+        let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let seen = closed.clone();
+        card.forward.connect_clicked(move |_| seen.set(true));
+        learn.emit_clicked();
+        assert!(closed.get(), "card closes");
     }
 
     fn holds_action(widget: &gtk::Widget, action: &str) -> bool {
@@ -271,7 +309,6 @@ mod tests {
         dismiss(&card.popover);
     }
 
-    // The target outlives the tip: the composer entry lives as long as the conversation.
     #[gtk::test]
     fn tip_freed_by_forward_click() {
         skip_without_gtk!();

@@ -1,8 +1,6 @@
-//! Upgrade card: a replaced room shows it instead of the message box. One button goes to the
-//! new room, joining it first if needed.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::ChatView;
 use crate::models::RoomObject;
@@ -28,19 +26,17 @@ impl ChatView {
         let card = self.imp().successor_card.get();
         if replaced {
             card.set_icon_name(Some("go-next-symbolic"));
-            card.set_title(&gettextrs::gettext("This room has been upgraded"));
-            card.set_subtitle(Some(&gettextrs::gettext(
-                "Earlier messages remain readable above.",
-            )));
-            card.set_button_label(Some(&gettextrs::gettext("Go to New Room")));
+            card.set_title(&gettext("This room has been upgraded"));
+            card.set_subtitle(Some(&gettext("Earlier messages remain readable above.")));
+            card.set_button_label(Some(&gettext("Go to New Room")));
             card.set_suggested(true);
         }
         card.set_revealed(replaced);
         self.sync_composer_bar();
     }
 
-    /// If the account hasn't joined the new room, a question names it before the join. Another
-    /// user wrote the tombstone.
+    /// Another user wrote the tombstone, so an unjoined new room is named in a question before
+    /// joining.
     pub(super) fn go_to_successor(&self) {
         let Some(room) = self.imp().room.borrow().as_ref().and_then(RoomObject::room) else {
             return;
@@ -56,30 +52,32 @@ impl ChatView {
                     view.join_successor();
                     return;
                 }
-                let words = crate::domain::room_link::follow_words(
-                    crate::domain::room_link::Direction::Next,
-                    facts.name.as_deref(),
-                    facts.server.as_deref(),
-                    facts.members,
-                );
-                let weak = view.downgrade();
-                let dialog = crate::support::widgets::confirm_dialog(
-                    &words.heading,
-                    &words.body,
-                    &words.verb,
-                    adw::ResponseAppearance::Suggested,
-                    move || {
-                        if let Some(view) = weak.upgrade() {
-                            view.join_successor();
-                        }
-                    },
-                );
-                dialog.present(Some(view));
+                view.ask_to_join_successor(&facts);
             },
         );
     }
 
-    // Saves and moves the draft of `old` to `new_room`, then empties the composer if it moved.
+    fn ask_to_join_successor(&self, facts: &crate::matrix::LinkFacts) {
+        let words = crate::domain::room_link::follow_words(
+            crate::domain::room_link::Direction::Next,
+            facts.name.as_deref(),
+            facts.server.as_deref(),
+            facts.members,
+        );
+        let dialog = crate::support::widgets::confirm_dialog(
+            &words.heading,
+            &words.body,
+            &words.verb,
+            adw::ResponseAppearance::Suggested,
+            weak!(self as view, move || view.join_successor()),
+        );
+        crate::support::parent_prompt::when_allowed(
+            self.upcast_ref(),
+            crate::domain::parental::Limit::Joining,
+            weak!(self as view, move || dialog.present(Some(&view))),
+        );
+    }
+
     // A thread or another room in the view by then keeps its composer.
     fn carry_draft_to(&self, old: &str, new_room: &str) {
         let composer = self.imp().thread_root.borrow().is_none()
@@ -120,7 +118,7 @@ impl ChatView {
                         tracing::warn!(%error, "failed to join new room");
                         crate::support::widgets::toast_near(
                             view,
-                            &gettextrs::gettext("Breve couldn't join the new room"),
+                            &gettext("Breve couldn't join the new room"),
                         );
                     }
                 }
@@ -133,6 +131,28 @@ impl ChatView {
 mod tests {
     use adw::prelude::*;
     use adw::subclass::prelude::*;
+
+    #[test]
+    fn successor_join_needs_parent() {
+        skip_without_gtk!();
+        let (view, _asked) = crate::chat::tests::view_with_command();
+        let host = adw::Window::builder().content(&view).build();
+        host.present();
+        let facts = crate::matrix::LinkFacts {
+            name: None,
+            server: None,
+            members: None,
+            joined: false,
+        };
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        crate::support::parent_lock::lock();
+        view.ask_to_join_successor(&facts);
+        assert!(host.visible_dialog().is_none(), "joining is blocked");
+        crate::support::parent_lock::hold(None);
+        view.ask_to_join_successor(&facts);
+        assert!(host.visible_dialog().is_some());
+        host.destroy();
+    }
 
     #[test]
     fn successor_card_replaces_message_box() {

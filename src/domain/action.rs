@@ -2,7 +2,6 @@ pub(crate) fn action_lead(sender: &str) -> String {
     format!("* {sender} ")
 }
 
-/// An action as plain text: "* name action".
 pub(crate) fn action_text(sender: &str, body: &str) -> String {
     format!("* {sender} {body}")
 }

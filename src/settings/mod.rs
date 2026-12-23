@@ -1,5 +1,4 @@
-//! Wrapper over the app's `gio::Settings`, which aborts without a schema (as in a unit test), so
-//! it probes for the schema first. A read then gives the default and a write does nothing.
+//! `gio::Settings` aborts without a schema (as in a unit test), so probe for the schema first.
 
 use gtk::prelude::*;
 use std::collections::HashMap;
@@ -13,9 +12,7 @@ mod choices;
 mod close;
 pub(crate) mod held;
 mod home_thread;
-mod identity;
 mod keys;
-mod onboarding;
 mod reset;
 mod room_events;
 mod room_look;
@@ -32,9 +29,7 @@ pub(crate) use choice::{row_of, value_at, StoredChoice};
 pub(crate) use choices::*;
 pub(crate) use close::*;
 pub(crate) use home_thread::mark_home_thread;
-pub(crate) use identity::*;
 pub(crate) use keys::*;
-pub(crate) use onboarding::*;
 pub(crate) use reset::{reset_to_defaults, Reach};
 pub(crate) use room_events::*;
 pub(crate) use room_look::*;
@@ -43,12 +38,9 @@ pub(crate) use session::*;
 
 thread_local! {
     static SETTINGS: Settings = Settings::load();
-    // Read-through cache for boolean keys, which a row reads on each bind. Kept outside `SETTINGS`
-    // so the backend `changed` handler clears it without re-entry.
+    // Kept outside `SETTINGS` so the backend `changed` handler clears it without re-entry.
     static BOOL_CACHE: std::cell::RefCell<HashMap<&'static str, bool>> =
         std::cell::RefCell::default();
-    // Same for choice keys a row reads on each bind, such as `message-style`. Holds the value's
-    // index in `StoredChoice::ALL`.
     static CHOICE_CACHE: std::cell::RefCell<HashMap<&'static str, u32>> =
         std::cell::RefCell::default();
 }
@@ -75,12 +67,11 @@ pub(super) fn cache_choice<C: StoredChoice>(key: &'static str, value: C) {
     });
 }
 
-/// Clears every key, as a theme change can change a themed key's value with no write to it.
+/// A theme change can change a themed key's value with no write to it, so clear every key.
 pub(crate) fn forget_cached_choices() {
     CHOICE_CACHE.with(|cache| cache.borrow_mut().clear());
 }
 
-/// Clears both caches, as a theme change moves the default of a themed flag and of a choice.
 pub(crate) fn forget_themed_values() {
     forget_cached_choices();
     BOOL_CACHE.with(|cache| cache.borrow_mut().clear());
@@ -92,30 +83,19 @@ pub(super) fn invalidate_bool(key: &str) {
     });
 }
 
-/// Two-way bind of `window`'s size and maximized state. No-op without the schema.
 pub(crate) fn bind_window_state<W: IsA<gtk::Window> + IsA<glib::Object>>(window: &W) {
     SETTINGS.with(|s| s.bind_window_state(window));
 }
 
-/// Same for a standalone chat window, with its own keys. Wayland doesn't let a client set the
-/// position and only the size is saved.
+/// Wayland doesn't let a client set the position, so only the size is saved.
 pub(crate) fn bind_chat_window_state<W: IsA<gtk::Window> + IsA<glib::Object>>(window: &W) {
     SETTINGS.with(|s| s.bind_chat_window_state(window));
 }
 
-/// Whether an install keeps the separate windows that were the default before the single window
-/// with tabs. An answered welcome card marks an earlier install. `stored` is true for a user
-/// choice: a stored value, or a stamp that a Reset to Defaults leaves behind.
+/// An answered welcome card marks an earlier install. `stored` is true for a stored value, or a
+/// stamp that a Reset to Defaults leaves behind.
 pub(super) fn retains_old_default(stored: bool, welcomed: bool) -> bool {
     !stored && welcomed
-}
-
-pub(crate) fn roster_layout() -> RosterLayout {
-    SETTINGS.with(Settings::roster_layout)
-}
-
-pub(crate) fn set_roster_layout(value: RosterLayout) {
-    SETTINGS.with(|s| s.set_roster_layout(value));
 }
 
 pub(crate) fn roster_sort() -> crate::models::SortMode {
@@ -127,18 +107,9 @@ pub(crate) fn set_roster_sort(mode: crate::models::SortMode) {
     ROSTER_SORT.set(mode.as_key());
 }
 
-pub(crate) fn chat_navigation() -> ChatNavigation {
-    SETTINGS.with(Settings::chat_navigation)
-}
-
-pub(crate) fn set_chat_navigation(value: ChatNavigation) {
-    SETTINGS.with(|s| s.set_chat_navigation(value));
-}
-
-/// When false, Ctrl+Enter sends and Enter inserts a newline.
 pub(crate) fn send_on_enter() -> bool {
     SETTINGS
-        .with(|s| s.user_bool(SEND_ON_ENTER.name))
+        .with(|s| s.user(SEND_ON_ENTER.name))
         .unwrap_or(true)
 }
 
@@ -146,8 +117,7 @@ pub(crate) fn single_window_enabled() -> bool {
     SINGLE_WINDOW.get()
 }
 
-/// Buddy-list collapse stage. With no stored stage it comes from the two older switches, which
-/// express only three of the four stages, and is then written once.
+/// With no stored stage it comes from the two older switches and is then written once.
 pub(crate) fn roster_collapse() -> crate::domain::layout::Collapse {
     let name = ROSTER_COLLAPSE.get();
     if let Some(collapse) = crate::domain::layout::Collapse::of_name(&name) {
@@ -183,7 +153,6 @@ pub(crate) fn layout_toggles() -> crate::domain::layout::Toggles {
     }
 }
 
-/// An absent or unknown value is the default.
 pub(crate) fn catch_up_sort() -> crate::home::sort::HomeSort {
     crate::home::sort::from_key(&HOME_SORT_WAITING.get())
 }
@@ -202,30 +171,22 @@ pub(crate) fn set_layout_toggles(toggles: crate::domain::layout::Toggles) {
     apply_group_by_space(toggles.group_by_space);
 }
 
-// "Group rooms by space" selects the spaces-tree layout and also sets `roster-layout`. A preset
-// and the switch both use this path. It remembers the layout from before the tree and switching
-// off restores the user's earlier list.
 fn apply_group_by_space(enabled: bool) {
     let Some(change) = crate::domain::layout::layout_for_group_toggle(
         enabled,
-        roster_layout(),
-        roster_layout_before_tree(),
+        ROSTER_LAYOUT.get(),
+        RosterLayout::parse(&ROSTER_LAYOUT_BEFORE_TREE.get()),
     ) else {
         return;
     };
     if let Some(remember) = change.remember {
         SETTINGS.with(|s| s.set_choice(ROSTER_LAYOUT_BEFORE_TREE.name, remember));
     }
-    set_roster_layout(change.layout);
+    ROSTER_LAYOUT.set(change.layout);
 }
 
-fn roster_layout_before_tree() -> Option<RosterLayout> {
-    RosterLayout::parse(&ROSTER_LAYOUT_BEFORE_TREE.get())
-}
-
-/// Runs `callback` once per burst of changes to `keys`, on the next idle; `None` without the
-/// schema. A destroyed widget must call [`disconnect`]: the process-wide `gio::Settings`
-/// outlives it. `what` names the listener in the log and never holds message content.
+/// Runs `callback` once per burst of changes to `keys`; `None` without the schema. A destroyed
+/// widget must call [`disconnect`]. `what` never holds message content.
 pub(crate) fn connect_changed(
     what: &'static str,
     keys: &'static [&'static str],
@@ -463,6 +424,20 @@ mod tests {
         assert!(wakes(CHAT_VIEW_KEYS, "message-style"));
         assert!(wakes(CHAT_VIEW_KEYS, "room-show-joins"));
         assert!(!wakes(ROSTER_METRICS_KEYS, "roster-layout"));
+        for key in [
+            "roster-recency-tint",
+            "roster-fresh-edge",
+            "roster-space-dot",
+            "roster-space-name",
+            "space-rail-colours",
+            "roster-open-window-edge",
+            "roster-typing-dots",
+            "roster-call-mark",
+            "roster-lock-mark",
+            "roster-unread-count",
+        ] {
+            assert!(wakes(ROSTER_METRICS_KEYS, key), "{key} restyles the rows");
+        }
         assert!(wakes(LAYOUT_KEYS, "home-surface"));
         assert!(wakes(LAYOUT_KEYS, "roster-layout"));
         assert!(!wakes(LAYOUT_KEYS, "message-style"));

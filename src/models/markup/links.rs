@@ -1,8 +1,6 @@
 use super::plain::push_escaped;
 use crate::domain::web_links::find_links;
 
-/// Appends `text`, escaped for Pango, with each link in an `<a href>`. Returns whether
-/// `text` held a link.
 pub(crate) fn linkify_into(out: &mut String, text: &str) -> bool {
     let links = find_links(text);
     let mut at = 0;

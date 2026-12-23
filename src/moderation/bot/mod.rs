@@ -1,4 +1,3 @@
-//! Send Bot Ban, Unban and Kick: a command for a moderation bot such as Draupnir or Mjolnir.
 //! Breve never changes a room's membership itself.
 
 pub(crate) mod config;
@@ -7,6 +6,7 @@ pub(crate) mod list;
 pub(crate) mod route;
 pub(crate) mod template;
 
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -18,7 +18,6 @@ use config::BotConfig;
 use route::{Refusal, Route};
 pub(crate) use template::BotAction;
 
-/// Each refusal comes before the confirm dialog, in a notice that stays until the user closes it.
 pub(crate) fn begin(
     parent: &impl IsA<gtk::Widget>,
     room: &Room,
@@ -71,8 +70,6 @@ pub(crate) fn offers(room_id: &str, action: BotAction) -> bool {
     usable(config::load(room_id)).is_ok_and(|config| config.offers(action))
 }
 
-// Returns `held` when it can make a command: on, with a bot room and a valid template.
-// Off settings give `Refusal::Off` and missing ones give `Refusal::NotSetUp`.
 fn usable(held: Option<BotConfig>) -> Result<BotConfig, Refusal> {
     let config = held.ok_or(Refusal::NotSetUp)?;
     if !config.enabled {
@@ -120,8 +117,6 @@ fn ask(
     );
 }
 
-// Sends the confirmed command even when `parent` is gone, and the outcome goes to the active
-// window.
 fn send(parent: glib::WeakRef<gtk::Widget>, route: Route, text: String, name: &str, session: u64) {
     if !crate::matrix::session_is(session) {
         return;
@@ -160,14 +155,13 @@ fn send(parent: glib::WeakRef<gtk::Widget>, route: Route, text: String, name: &s
 }
 
 fn failed_words(name: &str, room: &str) -> String {
-    gettextrs::gettext("Couldn't send the command for {name} to {room}.")
+    gettext("Couldn't send the command for {name} to {room}.")
         .replace("{name}", name)
         .replace("{room}", room)
 }
 
-// The text names the bot's room, where the answer arrives.
 fn sent_words(name: &str, room: &str) -> String {
-    gettextrs::gettext("Sent the command for {name} to {room}. Check there for the bot's reply.")
+    gettext("Sent the command for {name} to {room}. Check there for the bot's reply.")
         .replace("{name}", name)
         .replace("{room}", room)
 }

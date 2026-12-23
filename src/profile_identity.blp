@@ -83,7 +83,7 @@ template $ProfileIdentity: Adw.PreferencesPage {
       ]
     }
 
-    // From the member event; hidden for a person who is not in the room.
+    // From the member event. Hidden for a person who is not in the room.
     Adw.ActionRow role_row {
       title: _("Role in this room");
       visible: false;
@@ -105,6 +105,17 @@ template $ProfileIdentity: Adw.PreferencesPage {
     Adw.ActionRow id_row {
       title: _("User ID");
       subtitle-selectable: true;
+
+      styles [
+        "property",
+      ]
+    }
+
+    // Shown for the contact of the direct message the profile was opened from.
+    Adw.ActionRow calls_row {
+      title: _("Calls");
+      subtitle: _("Breve doesn't have voice or video calls");
+      visible: false;
 
       styles [
         "property",

@@ -1,6 +1,3 @@
-//! Picks the page of a loading list (loading, failed, empty, no match or the list) so a slow
-//! homeserver doesn't read as an empty room. Stacks name their pages with [`Page::name`].
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Phase {
     #[default]
@@ -30,7 +27,7 @@ impl Page {
     }
 }
 
-/// Rows on screen always win. A reload that runs or fails keeps the visible rows.
+/// Rows on screen always win: a reload that runs or fails keeps the visible rows.
 pub(crate) fn page(phase: Phase, visible: u32, searching: bool) -> Page {
     if visible > 0 {
         return Page::List;

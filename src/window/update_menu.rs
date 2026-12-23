@@ -1,13 +1,9 @@
-//! The update item atop each main menu's Settings section (check in `application/updates.rs`), and
-//! the dot on the button while it holds something unseen: the menu on a first run, or an update.
-
 use gtk::gio;
 use gtk::prelude::*;
 
 const UPDATE_ACTION: &str = "app.download-update";
 const MARK: &str = "menu-news";
 
-// The section that holds Settings. The update item is inserted at its top.
 fn settings_section(menu: &gio::MenuModel) -> Option<gio::Menu> {
     (0..menu.n_items()).find_map(|index| {
         let section = menu
@@ -34,7 +30,6 @@ fn update_position(section: &gio::Menu) -> Option<i32> {
     })
 }
 
-// Sets `label` on the update item, or removes the item for `None`.
 fn place_update_item(menu: &gio::MenuModel, label: Option<&str>) {
     let Some(section) = settings_section(menu) else {
         return;
@@ -43,7 +38,6 @@ fn place_update_item(menu: &gio::MenuModel, label: Option<&str>) {
         let current = section
             .item_attribute_value(position, gio::MENU_ATTRIBUTE_LABEL, None)
             .and_then(|value| value.get::<String>());
-        // The same label stays put, so an open menu doesn't redraw.
         if current.as_deref() == label {
             return;
         }
@@ -54,7 +48,6 @@ fn place_update_item(menu: &gio::MenuModel, label: Option<&str>) {
     }
 }
 
-// What the menu holds that may be unseen, as stored in `MAIN_MENU_SEEN`.
 fn news(version: Option<&str>) -> String {
     version.map_or_else(|| "menu".to_owned(), |version| format!("update {version}"))
 }
@@ -88,10 +81,8 @@ fn shown_version() -> Option<String> {
     crate::application::latest_release().map(|release| release.version)
 }
 
-// Gives a main menu button of any window the update item and the dot, and keeps them current.
 pub(crate) fn follow_updates(button: &gtk::MenuButton) {
     show_update_on(button, shown_version().as_deref());
-    // On close too: an update that arrives while the menu is open shows in it.
     button.connect_active_notify(|button| {
         main_menu_seen();
         show_update_on(button, shown_version().as_deref());
@@ -104,7 +95,6 @@ pub(crate) fn follow_updates(button: &gtk::MenuButton) {
     });
 }
 
-// `None` removes the item and the mark.
 pub(crate) fn show_update_on(button: &gtk::MenuButton, version: Option<&str>) {
     if let Some(menu) = button.menu_model() {
         let label = version.map(crate::shell::updates::menu_label);
@@ -123,14 +113,12 @@ pub(crate) fn show_update_on(button: &gtk::MenuButton, version: Option<&str>) {
     }
 }
 
-// A main menu was opened, or the update downloaded: what the menu holds counts as seen.
 pub(crate) fn main_menu_seen() {
     let seen = crate::settings::MAIN_MENU_SEEN.get();
     crate::settings::MAIN_MENU_SEEN.set(&seen_after_open(&seen, shown_version().as_deref()));
     crate::application::emit(crate::application::Signal::Update);
 }
 
-// The tour showed the main menu.
 pub(crate) fn main_menu_toured() {
     let seen = crate::settings::MAIN_MENU_SEEN.get();
     crate::settings::MAIN_MENU_SEEN.set(&seen_after_tour(&seen));

@@ -1,6 +1,3 @@
-//! Knocks and invites, sent and received. A knock is `m.room.member` with membership `knock`,
-//! answered by an invite or a kick. Sweeps across rooms read the store.
-
 use matrix_sdk::ruma::events::room::member::{MembershipState, OriginalSyncRoomMemberEvent};
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
@@ -23,8 +20,6 @@ pub(crate) struct Knock {
 #[derive(Clone, Debug)]
 pub(crate) struct SentKnock {
     pub room_id: String,
-    /// For a room the user isn't in this can be only the ID, and the room summary fills in the
-    /// rest.
     pub name: String,
 }
 
@@ -37,7 +32,7 @@ pub(crate) struct SentInvite {
     pub can_cancel: bool,
 }
 
-/// Syncs the member list first: a room from the room list can have no members synced yet.
+/// A room from the room list can have no members synced yet.
 pub(crate) async fn room_knocks(room: &Room) -> Vec<Knock> {
     if let Err(error) = room.sync_members().await {
         tracing::warn!(%error, "failed to sync members before reading knocks");
@@ -149,7 +144,6 @@ pub(crate) async fn sent_invites(client: &Client) -> Vec<SentInvite> {
         let room_name = room_label(&room);
         for member in members {
             let target = member.user_id();
-            // Someone else's pending invite is withdrawn with a kick. Power decides.
             out.push(SentInvite {
                 room_id: room.room_id().to_string(),
                 room_name: room_name.clone(),
@@ -188,8 +182,8 @@ pub(crate) async fn accept_knock(room: &Room, user_id: &UserId) -> Result<(), Me
     Ok(())
 }
 
-/// Refuses a knock or takes back an invite with a kick, as the spec does, so the user can ask
-/// again. `Ok(false)`: it was already answered and nothing was sent.
+/// A kick refuses a knock or takes back an invite, as in the spec. `Ok(false)`: already answered,
+/// nothing sent.
 pub(crate) async fn withdraw(room: &Room, user_id: &UserId) -> Result<bool, MembersError> {
     let answered = room
         .get_member_no_sync(user_id)
@@ -207,12 +201,10 @@ pub(crate) async fn withdraw(room: &Room, user_id: &UserId) -> Result<bool, Memb
     Ok(true)
 }
 
-// Accepting a knock is an invitation, so this gates the accept button.
 fn can_invite(power_levels: &RoomPowerLevels, user: &UserId) -> bool {
     power_levels.user_can_invite(user)
 }
 
-/// Falls back to the room ID, so the label is never empty and the row can be acted on.
 pub(crate) fn room_label(room: &Room) -> String {
     let id = room.room_id().to_string();
     let name = room
@@ -222,7 +214,6 @@ pub(crate) fn room_label(room: &Room) -> String {
     super::room_name_or(name.as_deref().unwrap_or_default(), &id)
 }
 
-// The reason is trimmed and an empty one becomes `None`, so the row shows no empty line.
 fn reason_of(reason: Option<&str>) -> Option<String> {
     reason
         .map(str::trim)
@@ -337,7 +328,7 @@ mod sdk_tests {
 
     use matrix_sdk::ruma::events::room::member::{MembershipState, RoomMemberEventContent};
     use matrix_sdk::ruma::{int, room_id, user_id, RoomVersionId};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 
@@ -348,8 +339,7 @@ mod sdk_tests {
         let room_id = room_id!("!room:localhost");
         let stranger = user_id!("@stranger:localhost");
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let own = client
             .user_id()
             .expect("the client is signed in")
@@ -407,9 +397,7 @@ mod sdk_tests {
         let stranger = user_id!("@stranger:localhost");
         let admin = user_id!("@admin:localhost");
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server.sync_joined_room(&client, room_id).await;
+        let (server, client, room) = crate::test_support::mock_client_room(room_id).await;
 
         let f = EventFactory::new().room(room_id);
         let mut levels = BTreeMap::from([(admin.to_owned(), int!(100))]);
@@ -442,8 +430,7 @@ mod sdk_tests {
     async fn test_joined_invitee_not_kicked() {
         let room_id = room_id!("!room:localhost");
         let friend = user_id!("@bob:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let f = EventFactory::new().room(room_id);
         server
             .sync_room(
@@ -466,8 +453,7 @@ mod sdk_tests {
     async fn test_pending_invite_kicked() {
         let room_id = room_id!("!room:localhost");
         let friend = user_id!("@bob:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let f = EventFactory::new().room(room_id);
         server
             .sync_room(

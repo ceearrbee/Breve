@@ -1,6 +1,4 @@
-//! Device verification by SAS emoji or QR code. A tokio task owns the SDK request and its SAS or QR
-//! verification, and the UI gets [`VerificationUpdate`]s and sends [`VerificationControl`]s.
-
+use gettextrs::gettext;
 use std::pin::Pin;
 
 use futures_util::{Stream, StreamExt};
@@ -23,19 +21,16 @@ pub(crate) enum VerificationUpdate {
     },
     Asked,
     Ready,
-    /// QR code: `width` modules per row, `true` for dark. Emoji remain available.
+    /// `width` modules per row, `true` for dark.
     Qr {
         width: usize,
         modules: Vec<bool>,
     },
-    /// The other device scanned the code. The user must confirm.
     QrScanned,
-    /// The other device can't compare emoji, so only the QR code remains.
     NoEmoji,
     Sas {
         emojis: Vec<(String, String)>,
     },
-    /// `own` is true when the verified device belongs to this account, not another user.
     Done {
         own: bool,
     },
@@ -59,18 +54,14 @@ pub(crate) enum VerificationControl {
 pub(crate) type VerificationUpdateReceiver = UnboundedReceiver<VerificationUpdate>;
 pub(crate) type VerificationControlSender = UnboundedSender<VerificationControl>;
 
-/// Incoming request from [`listen_incoming`]: another device of this account, or another user in a
-/// room.
 #[derive(Debug, Clone)]
 pub(crate) struct IncomingVerification {
     pub user_id: OwnedUserId,
     pub flow_id: String,
-    /// The request comes from this account. It verifies a device.
     pub own: bool,
     pub name: Option<String>,
 }
 
-// Only requests the other side started that are still open go to the user.
 fn worth_asking(we_started: bool, finished: bool) -> bool {
     !we_started && !finished
 }
@@ -81,7 +72,6 @@ fn addressed_to(to: &matrix_sdk::ruma::UserId, own: Option<&matrix_sdk::ruma::Us
 
 pub(crate) type IncomingReceiver = UnboundedReceiver<IncomingVerification>;
 
-/// Forwards to-device (other device) and in-room (other user) requests to the UI for the session.
 pub(crate) fn listen_incoming(client: &Client) -> IncomingReceiver {
     let (tx, rx) = mpsc::unbounded_channel();
     let to_device_tx = tx.clone();
@@ -91,7 +81,7 @@ pub(crate) fn listen_incoming(client: &Client) -> IncomingReceiver {
             async move {
                 // A to-device request verifies a device of this account. Other users ask in a room.
                 if client.user_id() != Some(&*ev.sender) {
-                    // No user ID is logged. A support log shows the drop but not the sender.
+                    // No user ID is logged.
                     tracing::debug!("dropped to-device verification request from another account");
                     return;
                 }
@@ -115,8 +105,7 @@ pub(crate) fn listen_incoming(client: &Client) -> IncomingReceiver {
                     .await
                     .ok()
                     .flatten()
-                    // The name goes into a title and a notification, so strip direction marks
-                    // and hidden characters.
+                    // Shown in a title and notification, so strip hidden and direction characters.
                     .and_then(|member| super::names::shown_name(member.display_name()));
                 forward(&client, &tx, ev.sender, ev.event_id.to_string(), name).await;
             }
@@ -220,8 +209,7 @@ pub(crate) async fn accept_incoming(
         .get_verification_request(&user_id, &flow_id)
         .await
         .ok_or_else(|| EncryptionError::new("the verification request has expired"))?;
-    // A request that waited for a window can already be over, so its driver would hear no
-    // further change.
+    // A finished request sends the driver no further change.
     if request.is_done() || request.is_cancelled() {
         return Err(EncryptionError::new("the verification request has expired"));
     }
@@ -269,8 +257,7 @@ async fn drive(
         qr: None,
         qr_changes: None,
     };
-    // Our own request is `Created`. Any other first state goes through the same steps as a change;
-    // a request that is already over ends here.
+    // A request that is already over ends here.
     let first = match flow.request.state() {
         VerificationRequestState::Created { .. } => {
             flow.send(VerificationUpdate::Asked);
@@ -326,8 +313,8 @@ impl Flow {
                     return self.try_qr_then_sas().await;
                 }
             }
-            // A flow holds one of each. The one held is the echo of our own step, and its own
-            // changes already reach us.
+            // The verification already held is the echo of our own step, and its changes already
+            // reach us.
             VerificationRequestState::Transitioned { verification } => match verification {
                 Verification::SasV1(started) if self.sas.is_none() => self.adopt_sas(started),
                 Verification::QrV1(qr) if self.qr.is_none() => self.adopt_qr(qr),
@@ -360,9 +347,7 @@ impl Flow {
                 self.adopt_sas(started);
                 Next::Go
             }
-            // The request ended during the call. Its own state change follows.
             Ok(None) if self.request.is_done() || self.request.is_cancelled() => Next::Go,
-            // The other side offers no emoji. With no code either, nothing is left.
             Ok(None) if self.qr.is_some() => {
                 self.send(VerificationUpdate::NoEmoji);
                 Next::Go
@@ -373,7 +358,7 @@ impl Flow {
                     self.request.cancel().await,
                 );
                 self.send(VerificationUpdate::Cancelled {
-                    reason: gettextrs::gettext(
+                    reason: gettext(
                         "The other device can't compare emoji or scan a code from this device.",
                     ),
                 });
@@ -427,7 +412,6 @@ impl Flow {
             Some(SasState::Done { .. }) => return self.finish(),
             Some(SasState::Cancelled(info)) => return self.cancelled(info.reason()),
             Some(_) => {}
-            // The stream ended, so stop polling it and await the request instead.
             None => self.sas_changes = None,
         }
         Next::Go
@@ -464,8 +448,8 @@ impl Flow {
     }
 }
 
-// `Ok(false)` ends the flow: the user canceled or the dialog went away. After a QR scan the
-// answer applies to the code before the emoji, and the dialog then asks about the scan.
+// `Ok(false)` ends the flow. After a QR scan the answer applies to the code before the emoji, and
+// the dialog then asks about the scan.
 async fn answer(
     control: Option<VerificationControl>,
     request: &VerificationRequest,
@@ -475,7 +459,6 @@ async fn answer(
     match (control, scanned, sas) {
         (Some(VerificationControl::Accept), _, _) => request.accept().await.map(|()| true),
         (Some(VerificationControl::Confirm), Some(qr), _) => qr.confirm().await.map(|()| true),
-        // The cancel comes back on the stream of the code, and ends the flow there.
         (Some(VerificationControl::Mismatch), Some(qr), _) => qr.cancel().await.map(|()| true),
         (Some(VerificationControl::Confirm), None, Some(sas)) => sas.confirm().await.map(|()| true),
         (Some(VerificationControl::Mismatch), None, Some(sas)) => {
@@ -494,7 +477,6 @@ async fn answer(
     }
 }
 
-// Cancels the flow for the other side too and reports the failure to the dialog.
 async fn fail(
     request: &VerificationRequest,
     update_tx: &UnboundedSender<VerificationUpdate>,
@@ -509,7 +491,7 @@ async fn fail(
     // The SDK keeps the type of this error private, so only its text tells it apart.
     let update = if error.contains("private cross-signing keys don't match") {
         VerificationUpdate::Cancelled {
-            reason: gettextrs::gettext(
+            reason: gettext(
                 "This device's keys don't match your account. Enter your recovery key, then verify again.",
             ),
         }

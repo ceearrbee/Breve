@@ -1,5 +1,5 @@
-//! Reads the room's power levels from the homeserver just before a change. State has no
-//! compare-and-swap, so writing from the local store could undo another user's newer change.
+//! State has no compare-and-swap, so writing from the local store could undo another user's newer
+//! change.
 
 use matrix_sdk::ruma::events::room::power_levels::{
     RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
@@ -33,7 +33,7 @@ impl Held {
         ))
     }
 
-    /// Creators from room version 12 on. Earlier rooms put the creator's level in the map instead.
+    /// Room version 12+ creators. Earlier rooms list the creator's level in the map.
     pub(super) fn privileged_creators(&self) -> &[OwnedUserId] {
         if self.rules.explicitly_privilege_room_creators {
             &self.creators
@@ -43,7 +43,7 @@ impl Held {
     }
 }
 
-/// With no power levels event, starts from the spec defaults, which keep the creator at full power.
+/// Spec defaults keep the creator at full power.
 pub(super) async fn fetch(room: &Room) -> Result<Held, PowerError> {
     let rules = room
         .clone_info()

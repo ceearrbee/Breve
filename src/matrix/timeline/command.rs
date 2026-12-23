@@ -1,5 +1,3 @@
-//! Commands from the GTK side to the task that owns a timeline, each served in one place.
-
 use std::path::PathBuf;
 
 use matrix_sdk::room::edit::EditedContent;
@@ -24,7 +22,6 @@ pub(crate) enum ReplyBody {
     Markdown(String),
     Emote(String),
     Plain(String),
-    /// An explicit HTML body (`/html`, `/spoiler`). `emote` sends it as `m.emote`.
     Html {
         plain: String,
         html: String,
@@ -38,7 +35,6 @@ pub(crate) enum TimelineCommand {
     PaginateForward,
     Send(String),
     Emote(String),
-    /// `emote` sends it as `m.emote` instead of `m.text`.
     SendHtml {
         plain: String,
         html: String,
@@ -46,7 +42,6 @@ pub(crate) enum TimelineCommand {
     },
     SendPlain(String),
     Reply(OwnedEventId, ReplyBody, bool),
-    /// The caption doubles as alt text. A set `in_reply_to` makes it a reply.
     SendAttachment {
         path: PathBuf,
         mime: String,
@@ -54,8 +49,7 @@ pub(crate) enum TimelineCommand {
         in_reply_to: Option<OwnedEventId>,
         clean: bool,
     },
-    /// MSC3245 voice message. The private file at `path` is removed after the read; `waveform`
-    /// holds values in 0..1.
+    /// The private file at `path` is removed after the read; `waveform` holds values in 0..1.
     SendVoice {
         path: PathBuf,
         length: std::time::Duration,
@@ -65,18 +59,17 @@ pub(crate) enum TimelineCommand {
     SendSticker(Box<StickerEventContent>),
     /// Retry decrypting these megolm sessions after keys arrive. Matrix has no key request API.
     RetryDecryption(Vec<String>),
-    /// The send queue sends in order, and a wedged request blocks the rest. Restarting the queue
-    /// clears no wedge.
+    /// The send queue sends in order, so a wedged request blocks it. Restarting the queue clears no
+    /// wedge.
     RetrySend(TimelineEventItemId),
     DiscardSend(TimelineEventItemId),
     Typing(bool),
-    /// Sends the receipt and the fully-read marker, which moves the "New messages" line. `public`
-    /// false sends `m.read.private`. `stamp` comes back in [`TimelineStatus::Receipt`].
+    /// `public` false sends `m.read.private`. `stamp` comes back in [`TimelineStatus::Receipt`].
     MarkRead {
         public: bool,
         stamp: u64,
     },
-    /// The fully-read marker stays. The "New messages" line keeps messages that arrive while the
+    /// The fully-read marker stays, so the "New messages" line keeps messages that arrive while the
     /// room is open.
     SendReadReceipt {
         public: bool,
@@ -88,7 +81,6 @@ pub(crate) enum TimelineCommand {
         id: TimelineEventItemId,
         reason: Option<String>,
     },
-    /// `stable` is true if the start was a stable `m.poll.start`.
     SendPollResponse {
         poll_id: String,
         answers: Vec<String>,
@@ -100,13 +92,11 @@ pub(crate) enum TimelineCommand {
         kind: PollKind,
         max_selections: u8,
     },
-    /// No further votes count after this. `stable` is the same flag as in `SendPollResponse`.
     EndPoll {
         poll_id: String,
         stable: bool,
     },
     Pin(String),
-    /// Moves the fully-read marker to the message before this event (MSC2867).
     MarkUnreadFrom(String),
     Report {
         event_id: String,
@@ -116,28 +106,22 @@ pub(crate) enum TimelineCommand {
         geo_uri: String,
         in_reply_to: Option<OwnedEventId>,
     },
-    /// Oldest first. The timeline lives in the task, so the answer comes back on a one-shot
-    /// channel.
+    /// Revisions come oldest first.
     EditHistory {
         id: TimelineEventItemId,
         reply: tokio::sync::oneshot::Sender<Vec<EditRevision>>,
     },
-    /// Votes and ends of a stable poll from `/relations`. Runs in its own task and doesn't block a
-    /// send.
+    /// Runs in its own task and doesn't block a send.
     PollRelations {
         poll_id: OwnedEventId,
         reply: tokio::sync::oneshot::Sender<Vec<super::FetchedRelation>>,
     },
-    /// The nearest shown event at or before the fully-read marker, or the user's latest
-    /// receipt in a room with no marker.
     FullyRead {
         reply: tokio::sync::oneshot::Sender<Option<String>>,
     },
 }
 
 impl TimelineCommand {
-    /// True for commands the user asked for. The view reports a user command that can't be sent.
-    /// It sends the other commands itself (typing, receipts, loads, reads).
     pub(crate) fn asked_by_user(&self) -> bool {
         !matches!(
             self,
@@ -215,7 +199,6 @@ fn report_unsent<T, E: Into<super::send::Failure>>(
     }
 }
 
-// The composer text of a message, as typed.
 fn unsent_text(command: &TimelineCommand) -> Option<String> {
     match command {
         TimelineCommand::Send(text)
@@ -234,7 +217,7 @@ fn unsent_text(command: &TimelineCommand) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EditRevision {
     pub body: String,
-    /// Send time in ms; `None` for a local echo, which has no timestamp.
+    /// `None` for a local echo, which has no timestamp.
     pub ms: Option<u64>,
 }
 
@@ -290,7 +273,6 @@ pub(super) async fn handle_command(
             timeline.toggle_reaction(&id, &key).await,
         ),
         TimelineCommand::Edit(id, body) => {
-            // The message keeps its type. An action stays an action.
             let action = is_action_item(timeline, &id).await;
             let content = EditedContent::RoomMessage(edit_content(body, action));
             report_status(
@@ -324,8 +306,8 @@ pub(super) async fn handle_command(
                 let _ = reply.send(super::poll_relations::fetch(&room, poll_id).await);
             });
         }
-        // `handle_send` took every command that sends an event. They are named here so a new
-        // command that neither match serves doesn't compile.
+        // Sending commands are named here so a new command that neither match serves doesn't
+        // compile.
         TimelineCommand::Send(_)
         | TimelineCommand::Emote(_)
         | TimelineCommand::SendHtml { .. }
@@ -351,7 +333,6 @@ async fn handle_send(
     let unsent = unsent_text(&command);
     let (action, result) = match command {
         TimelineCommand::Send(body) => {
-            // Markdown (with plain fallback) + MSC3952 mentions.
             let content = markdown_with_mentions(body).into();
             (FailedAction::Send, sent(timeline.send(content).await))
         }
@@ -428,16 +409,13 @@ async fn handle_send(
     None
 }
 
-/// Reads the SDK cache, no request. An event with no edit gives one revision.
 pub(super) async fn edit_revisions(
     timeline: &Timeline,
     id: &TimelineEventItemId,
 ) -> Vec<EditRevision> {
     let TimelineEventItemId::EventId(event_id) = id else {
-        // A local echo has no event ID yet. It has no history either.
         return Vec::new();
     };
-    // An action reads "* name action". A revision needs the sender's name.
     let sender = timeline
         .item_by_event_id(event_id)
         .await
@@ -460,7 +438,6 @@ pub(super) async fn edit_revisions(
     }
 }
 
-/// Load one more page, past the skip-window calls that add nothing. See `paginate_to`.
 pub(super) async fn paginate(
     timeline: &Timeline,
     status_tx: &UnboundedSender<TimelineStatus>,
@@ -497,7 +474,6 @@ async fn page(
     }
 }
 
-/// The live timeline holds the newest message. It reaches the end at once.
 pub(super) async fn paginate_forward(
     timeline: &Timeline,
     status_tx: &UnboundedSender<TimelineStatus>,
@@ -522,9 +498,9 @@ fn read_receipt(public: bool) -> ReceiptType {
     }
 }
 
-/// Sends the receipt and the fully-read marker. The one rule for a room read, shared by the
-/// timeline, the roster and notifications. A thread moves only its own receipt: the room's marker
-/// isn't among its events and the SDK can't keep it forward.
+/// The one rule for a room read, shared by the timeline, the roster and notifications. A thread
+/// moves only its own receipt: the room's marker isn't among its events and the SDK can't keep it
+/// forward.
 pub(crate) async fn mark_read(timeline: &Timeline, public: bool) -> Result<(), matrix_sdk::Error> {
     timeline.mark_as_read(read_receipt(public)).await?;
     if !timeline.is_threaded() {
@@ -533,7 +509,20 @@ pub(crate) async fn mark_read(timeline: &Timeline, public: bool) -> Result<(), m
     Ok(())
 }
 
-// Where `target` is among `events`, in timeline order.
+pub(crate) async fn mark_thread_read(
+    room: &matrix_sdk::Room,
+    thread: crate::matrix::notify_actions::NotifThread,
+    public: bool,
+) -> Result<(), matrix_sdk::Error> {
+    use matrix_sdk::ruma::events::receipt::ReceiptThread;
+    room.send_single_receipt(
+        read_receipt(public),
+        ReceiptThread::Thread(thread.root),
+        thread.latest,
+    )
+    .await
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Before<'a> {
     Event(&'a matrix_sdk::ruma::OwnedEventId),
@@ -552,8 +541,6 @@ fn event_before<'a>(
     }
 }
 
-// The fully-read marker goes to the message before `event_id` and the room gets the unread mark.
-// The first loaded message moves no marker.
 async fn mark_unread_from(
     timeline: &Timeline,
     event_id: String,
@@ -582,7 +569,7 @@ async fn mark_unread_from(
         .await?;
     }
     // The receipt above clears the mark, and `set_unread_flag` reads a state the sync hasn't
-    // changed yet. The mark therefore goes as account data.
+    // changed yet. So the mark goes as account data.
     let user = room
         .client()
         .user_id()

@@ -2,8 +2,7 @@ use wildmatch::WildMatch;
 
 use super::super::invite_risk::{server_rule_matches, too_broad};
 
-/// The entity matches `room_id` or an alias exactly, or as a glob unless the glob is too broad.
-/// IDs compare case-sensitively.
+/// A glob that is too broad is ignored. IDs compare case-sensitively.
 pub(crate) fn room_rule_matches(entity: &str, room_id: &str, aliases: &[String]) -> bool {
     let candidates = std::iter::once(room_id).chain(aliases.iter().map(String::as_str));
     if !entity.contains(['*', '?']) {
@@ -16,7 +15,7 @@ pub(crate) fn room_rule_matches(entity: &str, room_id: &str, aliases: &[String])
     candidates.into_iter().any(|id| rule.matches(id))
 }
 
-/// Matches the server in the room ID (before version 12) or the server in an alias.
+/// A version 12 room ID has no server name.
 pub(crate) fn server_rule_names_room(entity: &str, room_id: &str, aliases: &[String]) -> bool {
     std::iter::once(room_id)
         .chain(aliases.iter().map(String::as_str))

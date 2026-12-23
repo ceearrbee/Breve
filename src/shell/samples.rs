@@ -1,8 +1,7 @@
-//! Real row widgets with sample users and messages for onboarding. The model objects have no client
-//! and send no request, and samples ignore pointer and focus (see [`make_static`]).
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
+use crate::domain::trust_text::RoomLock;
 use crate::models::{ItemKind, RoomObject, TimelineItemObject};
 use crate::support::i18n::N_;
 
@@ -11,9 +10,7 @@ pub(crate) struct SampleRoom {
     pub(crate) name: &'static str,
     pub(crate) last_message: &'static str,
     pub(crate) unread: u32,
-    /// Minutes since the last message. A small value plays the active-conversation animation.
     pub(crate) minutes_ago: u64,
-    /// Other user's status line in a direct message. It is empty for a room.
     pub(crate) status: &'static str,
 }
 
@@ -99,7 +96,6 @@ pub(crate) const THREAD: [SampleLine; 2] = [
     },
 ];
 
-/// Makes `widget` ignore pointer and focus and hides it from screen readers.
 pub(crate) fn make_static(widget: &gtk::Widget) {
     widget.set_can_target(false);
     widget.set_can_focus(false);
@@ -108,21 +104,11 @@ pub(crate) fn make_static(widget: &gtk::Widget) {
 }
 
 pub(crate) fn framed(child: &impl IsA<gtk::Widget>) -> gtk::Box {
-    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    if let Some(class) = crate::appearance::room_skin_class(&crate::appearance::app_skin()) {
-        frame.add_css_class(&class);
-    }
-    frame.add_css_class("card");
-    frame.add_css_class("view");
-    frame.add_css_class("onboarding-sample");
-    frame.set_overflow(gtk::Overflow::Hidden);
-    frame.append(child);
+    let frame = framed_live(child);
     make_static(frame.upcast_ref());
     frame
 }
 
-/// Like [`framed`] but takes pointer and keyboard input. Wrap rows that belong to no real room,
-/// such as message rows, with [`make_static`].
 pub(crate) fn framed_live(child: &impl IsA<gtk::Widget>) -> gtk::Box {
     let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
     if let Some(class) = crate::appearance::room_skin_class(&crate::appearance::app_skin()) {
@@ -136,14 +122,12 @@ pub(crate) fn framed_live(child: &impl IsA<gtk::Widget>) -> gtk::Box {
     frame
 }
 
-/// Static message row for examples that add a message the user typed.
 pub(crate) fn message_line(sender: &str, body: &str, own: bool) -> gtk::Widget {
     let (row, _) = message_row_with_replies(sender, body, own, false, 0);
     make_static(&row);
     row
 }
 
-/// Message rows that ignore the pointer, for use inside an interactive example.
 pub(crate) fn still_messages(lines: &[SampleLine]) -> gtk::Box {
     let list = message_list(lines);
     make_static(list.upcast_ref());
@@ -157,14 +141,14 @@ pub(crate) fn buddy_list(rooms: &[SampleRoom]) -> gtk::Box {
     for (index, sample) in rooms.iter().enumerate() {
         let room: RoomObject = glib::Object::new();
         room.set_room_id(format!("!sample{index}:example.org"));
-        room.set_display_name(gettextrs::gettext(sample.name));
-        room.set_last_message(gettextrs::gettext(sample.last_message));
+        room.set_display_name(gettext(sample.name));
+        room.set_last_message(gettext(sample.last_message));
         room.set_unread_count(sample.unread);
         room.set_has_unread(sample.unread > 0);
         room.set_last_ts(now.saturating_sub(sample.minutes_ago * 60_000));
         if !sample.status.is_empty() {
             room.set_is_direct(true);
-            room.set_partner_status(gettextrs::gettext(sample.status));
+            room.set_partner_status(gettext(sample.status));
         }
         let row = crate::roster::row::RoomRow::default();
         row.bind(&room);
@@ -173,12 +157,71 @@ pub(crate) fn buddy_list(rooms: &[SampleRoom]) -> gtk::Box {
     framed(&list)
 }
 
+pub(crate) fn marks() -> gtk::Widget {
+    let now = crate::support::time::now_ms();
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    list.add_css_class("roster-list");
+    if crate::settings::ROSTER_RECENCY_TINT.get() {
+        list.add_css_class("recency-active");
+    }
+    let room = |id: &str, name: &str, preview: &str, minutes_ago: u64| {
+        let room: RoomObject = glib::Object::new();
+        room.set_room_id(id);
+        room.set_display_name(gettext(name));
+        room.set_last_message(gettext(preview));
+        room.set_last_ts(now.saturating_sub(minutes_ago * 60_000));
+        room
+    };
+    let typing = room(
+        "!marks-typing:localhost",
+        N_("Priya Shah"),
+        N_("The slides are ready."),
+        1,
+    );
+    typing.set_is_direct(true);
+    typing.set_lock(RoomLock::Encrypted);
+    typing.set_unread_count(2);
+    typing.set_has_unread(true);
+    let call = room(
+        "!marks-call:localhost",
+        N_("Book Club"),
+        N_("Sam: Chapter four for Thursday?"),
+        40,
+    );
+    call.set_parent_space_id("!readers:localhost");
+    call.set_parent_space_name(gettext("Readers"));
+    call.set_call_count(3);
+    call.set_lock(RoomLock::Open);
+    let apart = room(
+        "!marks-apart:localhost",
+        N_("Family"),
+        N_("Mom: Are you coming on Sunday?"),
+        180,
+    );
+    apart.set_is_open_apart(true);
+    apart.set_unread_count(4);
+    apart.set_has_unread(true);
+    apart.set_has_mention(true);
+    let quiet = room(
+        "!marks-quiet:localhost",
+        N_("Garden Plot"),
+        N_("Sam: Watering is done."),
+        60 * 30,
+    );
+    for room in [&typing, &call, &apart, &quiet] {
+        let row = crate::roster::row::RoomRow::default();
+        row.bind(room);
+        row.show_typing(room == &typing);
+        list.append(&row);
+    }
+    framed(&list).upcast()
+}
+
 #[cfg(test)]
 pub(crate) fn message_row(sender: &str, body: &str, own: bool, mention: bool) -> gtk::Widget {
     message_row_with_replies(sender, body, own, mention, 0).0
 }
 
-// Returns the row and its item, with `replies` thread replies.
 fn message_row_with_replies(
     sender: &str,
     body: &str,
@@ -204,7 +247,7 @@ fn message_row_with_replies(
 pub(crate) fn reply(sender: &str, quoted: &str, answer: &str) -> gtk::Box {
     let item: TimelineItemObject = glib::Object::new();
     item.set_kind(ItemKind::Message);
-    item.set_sender(gettextrs::gettext("You"));
+    item.set_sender(gettext("You"));
     item.set_timestamp("14:36");
     item.set_body(answer);
     item.set_is_own(true);
@@ -233,8 +276,8 @@ fn message_list(lines: &[SampleLine]) -> gtk::Box {
     }
     for line in lines {
         let (row, _) = message_row_with_replies(
-            &gettextrs::gettext(line.sender),
-            &gettextrs::gettext(line.body),
+            &gettext(line.sender),
+            &gettext(line.body),
             line.own,
             false,
             line.replies,
@@ -242,6 +285,23 @@ fn message_list(lines: &[SampleLine]) -> gtk::Box {
         list.append(&row);
     }
     list
+}
+
+pub(crate) fn message_with_trust(trust: crate::models::Trust) -> gtk::Box {
+    let sample = &CONVERSATION[0];
+    let (row, item) = message_row_with_replies(
+        &gettext(sample.sender),
+        &gettext(sample.body),
+        false,
+        false,
+        0,
+    );
+    item.set_trust(trust);
+    item.set_revision(item.revision().wrapping_add(1));
+    if let Some(row) = row.downcast_ref::<crate::chat::ChatRow>() {
+        row.hide_trust_button();
+    }
+    framed(&row)
 }
 
 pub(crate) fn conversation(lines: &[SampleLine]) -> gtk::Box {
@@ -268,7 +328,6 @@ pub(crate) fn tab_strip(titles: &[&str], selected: usize) -> adw::TabBar {
     bar
 }
 
-/// Stands in for the composer in `chat.blp`, which needs a room. It has the same classes and icons.
 #[cfg(test)]
 pub(crate) fn composer() -> gtk::Box {
     let tray = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -283,7 +342,7 @@ pub(crate) fn composer() -> gtk::Box {
         button
     };
     field.append(&icon_button("mail-attachment-symbolic", "action-attach"));
-    let text = gtk::Label::new(Some(&gettextrs::gettext("Write a message…")));
+    let text = gtk::Label::new(Some(&gettext("Write a message…")));
     text.add_css_class("composer-placeholder");
     text.set_xalign(0.0);
     text.set_hexpand(true);

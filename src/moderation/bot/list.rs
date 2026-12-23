@@ -1,7 +1,5 @@
-//! Add to Ban List and Remove from Ban List: a rule in the list room that the bot watches.
-//! The bot bans the user in each room it protects, and Breve changes no membership itself.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Room;
 
 use super::config::{self, BotConfig};
@@ -10,12 +8,11 @@ use crate::matrix::policy::{self, FoundRule, PolicyError};
 use crate::moderation::{outcome, Target};
 
 thread_local! {
-    // (list room, user ID) pairs with a rule write in flight.
     static WRITING: std::cell::RefCell<std::collections::HashSet<(String, String)>> =
         std::cell::RefCell::default();
 }
 
-// A rule write for one user in one list. A second write for the user waits until this drops.
+// A second write for the user in the same list waits until this drops.
 struct Writing((String, String));
 
 impl Writing {
@@ -37,7 +34,6 @@ pub(crate) fn has_list(room_id: &str) -> bool {
     config::load(room_id).is_some_and(|config| config.enabled && config.has_list())
 }
 
-/// The warning on an invite reads these lists.
 pub(crate) fn list_rooms(client: &matrix_sdk::Client) -> Vec<String> {
     let mut lists: Vec<String> = config::all()
         .into_iter()
@@ -68,12 +64,11 @@ fn ready(room: &Room, target: &Target) -> Result<BotConfig, Refusal> {
 fn refuse(parent: &gtk::Widget, refusal: &Refusal) {
     outcome::report_refusal(
         parent,
-        &gettextrs::gettext("Breve can't use the ban list"),
+        &gettext("Breve can't use the ban list"),
         &refusal.words(),
     );
 }
 
-// Each refusal shows in a notice first.
 fn with_list(
     parent: &impl IsA<gtk::Widget>,
     room: &Room,
@@ -108,22 +103,20 @@ pub(crate) fn add(parent: &impl IsA<gtk::Widget>, room: &Room, target: Target) {
     with_list(parent, room, &held, move |parent, route, config| {
         let reason = gtk::Entry::builder()
             .text(&config.reason)
-            .placeholder_text(gettextrs::gettext("Reason (optional)"))
+            .placeholder_text(gettext("Reason (optional)"))
             .input_hints(crate::support::widgets::PROSE)
             .build();
-        reason.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Reason",
-        ))]);
-        let body = gettextrs::gettext(
+        reason.update_property(&[gtk::accessible::Property::Label(&gettext("Reason"))]);
+        let body = gettext(
             "Adds a rule in {room} to ban {name}. Bots watching this list will ban {name} in rooms they protect.",
         )
         .replace("{room}", &route.name)
         .replace("{name}", &target.name);
         let (parent_weak, field) = (parent.downgrade(), reason.clone());
         let dialog = crate::support::widgets::confirm_dialog(
-            &gettextrs::gettext("Add {name} to Ban List?").replace("{name}", &target.name),
+            &gettext("Add {name} to Ban List?").replace("{name}", &target.name),
             &body,
-            &gettextrs::gettext("Add to Ban List"),
+            &gettext("Add to Ban List"),
             adw::ResponseAppearance::Destructive,
             move || {
                 if let Some(parent) = parent_weak.upgrade() {
@@ -141,9 +134,8 @@ pub(crate) fn add(parent: &impl IsA<gtk::Widget>, room: &Room, target: Target) {
     });
 }
 
-// The dialog has closed while a write for the same user is in flight. Tell the user with a toast.
 fn toast_busy(parent: &gtk::Widget) {
-    crate::support::widgets::toast_near(parent, &gettextrs::gettext("Saving changes"));
+    crate::support::widgets::toast_near(parent, &gettext("Saving changes"));
 }
 
 fn write_rule(parent: &gtk::Widget, route: Route, target: Target, reason: String) {
@@ -159,19 +151,19 @@ fn write_rule(parent: &gtk::Widget, route: Route, target: Target, reason: String
             policy::add_user_ban_rule(&list, &user, &reason).await
         })
         .await;
-        let heading = gettextrs::gettext("Couldn't add {name} to the ban list.")
-            .replace("{name}", &target.name);
+        let heading =
+            gettext("Couldn't add {name} to the ban list.").replace("{name}", &target.name);
         match written {
             Ok(()) => outcome::toast_outcome(
                 &parent,
-                &gettextrs::gettext("Added {name} to the ban list in {room}.")
+                &gettext("Added {name} to the ban list in {room}.")
                     .replace("{name}", &target.name)
                     .replace("{room}", &route.name),
             ),
             Err(PolicyError::Glob) => outcome::report_refusal(
                 &parent,
                 &heading,
-                &gettextrs::gettext(
+                &gettext(
                     "The ID contains * or ?, which a rule reads as a pattern. The rule can also ban other people.",
                 ),
             ),
@@ -193,9 +185,9 @@ pub(crate) fn remove(parent: &impl IsA<gtk::Widget>, room: &Room, target: Target
             match found {
                 Ok(rules) if rules.is_empty() => outcome::report_refusal(
                     &parent,
-                    &gettextrs::gettext("The ban list has no rule for {name}")
+                    &gettext("The ban list has no rule for {name}")
                         .replace("{name}", &target.name),
-                    &gettextrs::gettext(
+                    &gettext(
                         "No rule in {room} matches this exact ID. Remove any matching pattern rule in the list room.",
                     )
                     .replace("{room}", &route.name),
@@ -203,7 +195,7 @@ pub(crate) fn remove(parent: &impl IsA<gtk::Widget>, room: &Room, target: Target
                 Ok(rules) => confirm_removal(&parent, route, target, rules),
                 Err(error) => outcome::report_failure(
                     &parent,
-                    &gettextrs::gettext("Couldn't read the ban list."),
+                    &gettext("Couldn't read the ban list."),
                     &error.to_string(),
                 ),
             }
@@ -223,9 +215,9 @@ fn confirm_removal(parent: &gtk::Widget, route: Route, target: Target, rules: Ve
     let parent_weak = parent.downgrade();
     crate::support::widgets::confirm(
         parent,
-        &gettextrs::gettext("Remove {name} from Ban List?").replace("{name}", &target.name),
+        &gettext("Remove {name} from Ban List?").replace("{name}", &target.name),
         &body,
-        &gettextrs::gettext("Remove from Ban List"),
+        &gettext("Remove from Ban List"),
         move || {
             if let Some(parent) = parent_weak.upgrade() {
                 remove_rules(&parent, route.clone(), target.clone(), rules.clone());
@@ -266,19 +258,19 @@ fn remove_rules(parent: &gtk::Widget, route: Route, target: Target, rules: Vec<F
         match removed {
             Ok(()) => outcome::toast_outcome(
                 &parent,
-                &gettextrs::gettext("Removed {name} from the ban list in {room}.")
+                &gettext("Removed {name} from the ban list in {room}.")
                     .replace("{name}", &target.name)
                     .replace("{room}", &route.name),
             ),
             Err((0, error)) => outcome::report_failure(
                 &parent,
-                &gettextrs::gettext("Couldn't remove {name} from the ban list.")
+                &gettext("Couldn't remove {name} from the ban list.")
                     .replace("{name}", &target.name),
                 &error.to_string(),
             ),
             Err((done, error)) => outcome::report_failure(
                 &parent,
-                &gettextrs::gettext("Removed {done} of {all} rules for {name}.")
+                &gettext("Removed {done} of {all} rules for {name}.")
                     .replace("{done}", &done.to_string())
                     .replace("{all}", &all.to_string())
                     .replace("{name}", &target.name),
@@ -294,9 +286,7 @@ mod tests {
     fn second_write_same_user_waits() {
         let (_server, list) =
             glib::MainContext::new().block_on(crate::test_support::on_runtime(async {
-                let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-                let room = crate::test_support::mock_joined_room(
-                    &server,
+                let (server, room) = crate::test_support::mock_server_room(
                     matrix_sdk::ruma::room_id!("!list:localhost"),
                 )
                 .await;

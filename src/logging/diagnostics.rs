@@ -1,4 +1,3 @@
-//! Diagnostics a user copies into a problem report, ending with the tail of the log.
 //! The log can be megabytes, so read it on a worker thread.
 
 use std::path::Path;
@@ -7,7 +6,6 @@ const TAIL_LINES: usize = 120;
 
 const TAIL_BYTES: u64 = 256 * 1024;
 
-// The end of the log, at most `TAIL_BYTES`, from the first whole line. A cut never splits one.
 fn tail_of(path: &Path) -> Option<String> {
     use std::io::{Read, Seek, SeekFrom};
 

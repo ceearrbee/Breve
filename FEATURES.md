@@ -77,6 +77,7 @@ Manual: encryption
 - A recovery key, and resetting a lost identity
 - Send keys only to verified devices, and media settings that follow your account
 - Forgot Password resets your password by email
+- Parental Controls behind a parent password: limits on contacts, content and hours, with one-time unlocks
 
 ## Moderation
 

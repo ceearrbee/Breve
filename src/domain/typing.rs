@@ -1,9 +1,8 @@
-//! Who is typing in each room, for the buddy list marker. A typing event carries the room's
-//! whole list of typists. A missing stop event expires after [`TYPING_EXPIRY_MS`].
+//! A typing event carries the room's whole list of typists. A missing stop event expires after
+//! [`TYPING_EXPIRY_MS`].
 
 use std::collections::HashMap;
 
-/// A room whose last typing event is this old counts as quiet.
 pub(crate) const TYPING_EXPIRY_MS: u64 = 30_000;
 
 pub(crate) fn others<'a>(
@@ -43,7 +42,6 @@ impl TypingRooms {
         }
     }
 
-    /// Returns the IDs of the rooms removed.
     pub(crate) fn expire(&mut self, now_ms: u64) -> Vec<String> {
         let gone: Vec<String> = self
             .rooms

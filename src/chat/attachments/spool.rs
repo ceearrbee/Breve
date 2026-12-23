@@ -1,5 +1,3 @@
-//! Reads a clipboard stream to the end, capped by total size and by time between reads.
-
 use std::time::Duration;
 
 use gtk::prelude::*;

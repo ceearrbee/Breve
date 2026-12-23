@@ -1,10 +1,10 @@
-//! Watchers of an open conversation for typing notices and failed sends. Each holds the view
-//! weakly and upgrades per event. A closed tab ends its loop and a room switch aborts the old one.
+//! Watchers hold the view weakly. A closed tab ends its loop and a room switch aborts the old one.
+
+use gettextrs::gettext;
 
 use super::*;
 
 impl ChatView {
-    /// Aborts the old room's watcher so its SDK subscription ends.
     pub(super) fn watch_typing(&self, sdk_room: Room) {
         self.drive_typing(crate::matrix::watch_typing(sdk_room));
     }
@@ -19,7 +19,6 @@ impl ChatView {
         super::imp::rewatch(&self.imp().typing_watch, handle);
     }
 
-    /// Toasts a failed send even for a row out of view, and the row keeps retry and discard.
     pub(super) fn watch_send_errors(&self, sdk_room: Room) {
         self.drive_send_errors(crate::matrix::watch_send_errors(sdk_room));
     }
@@ -30,9 +29,9 @@ impl ChatView {
     {
         let handle = crate::support::runtime::drive(self, opener, |view, is_recoverable| {
             let message = if is_recoverable {
-                gettextrs::gettext("Not sent. Breve will try again when reconnected")
+                gettext("Not sent. Breve will try again when reconnected")
             } else {
-                gettextrs::gettext("Couldn't send the message")
+                gettext("Couldn't send the message")
             };
             if crate::settings::FAILURE_SOUND.get() {
                 crate::shell::sound::play(crate::shell::sound::Event::SendFailed);
@@ -47,7 +46,6 @@ impl ChatView {
         super::imp::rewatch(&self.imp().send_error_watch, handle);
     }
 
-    /// Each name is a control. One click copies the user ID, two open the profile.
     pub(super) fn apply_typing(&self, typists: &[crate::matrix::Typist]) {
         let typists = self.collapse_typists(typists);
         let typists = typists.as_slice();
@@ -60,12 +58,10 @@ impl ChatView {
         self.build_typing_names(typists, &head, &middle);
         let label = self.imp().typing_label.get();
         label.set_label(&tail);
-        // The live region announces the whole phrase, not only the words after the names.
         label.update_property(&[gtk::accessible::Property::Label(&sentence)]);
         self.apply_typing_text(&sentence);
     }
 
-    // Names a user once however many of their accounts type, and the first account stands for them.
     fn collapse_typists(&self, typists: &[crate::matrix::Typist]) -> Vec<crate::matrix::Typist> {
         let room_id = self
             .imp()
@@ -91,7 +87,6 @@ impl ChatView {
         .collect()
     }
 
-    // Rebuilt on each notice, and the bar shows at most two names.
     fn build_typing_names(&self, typists: &[crate::matrix::Typist], head: &str, middle: &str) {
         let box_ = self.imp().typing_names.get();
         crate::support::widgets::empty_box(&box_);
@@ -110,17 +105,17 @@ impl ChatView {
         }
     }
 
-    // The second click cancels the copy the first click armed (see [`name_click`]).
+    // The first click arms a copy. A second one within the pause cancels it and opens the profile.
     fn typing_name(&self, typist: &crate::matrix::Typist) -> gtk::Button {
         let button = gtk::Button::builder()
             .label(typing_name_text(&typist.name))
             .css_classes(["flat", "caption", "typing-name"])
             .valign(gtk::Align::Center)
-            .tooltip_text(gettextrs::gettext(
+            .tooltip_text(gettext(
                 "Click to copy username. Double-click to open profile.",
             ))
             .build();
-        // User-supplied name, so it must not set the bar's width.
+        // A user-supplied name must not set the bar's width.
         if let Some(label) = button.child().and_downcast::<gtk::Label>() {
             label.set_ellipsize(gtk::pango::EllipsizeMode::End);
         }
@@ -133,35 +128,32 @@ impl ChatView {
             pending,
             #[strong]
             user_id,
-            move |button| match name_click(pending.take()) {
-                NameClick::OpenProfile(armed) => {
-                    armed.remove();
-                    view.open_typist_profile(&user_id);
-                }
-                NameClick::ArmCopy => {
-                    let armed = glib::timeout_add_local_once(
-                        double_click_pause(),
-                        glib::clone!(
-                            #[weak]
-                            button,
-                            #[weak]
-                            view,
-                            #[strong]
-                            user_id,
-                            #[strong]
-                            pending,
-                            move || {
-                                pending.set(None);
-                                button.clipboard().set_text(&user_id);
-                                crate::support::widgets::toast_near(
-                                    &view,
-                                    &gettextrs::gettext("Username copied to the clipboard"),
-                                );
-                            }
-                        ),
-                    );
-                    pending.set(Some(armed));
-                }
+            move |button| if let Some(armed) = pending.take() {
+                armed.remove();
+                view.open_typist_profile(&user_id);
+            } else {
+                let armed = glib::timeout_add_local_once(
+                    double_click_pause(),
+                    glib::clone!(
+                        #[weak]
+                        button,
+                        #[weak]
+                        view,
+                        #[strong]
+                        user_id,
+                        #[strong]
+                        pending,
+                        move || {
+                            pending.set(None);
+                            button.clipboard().set_text(&user_id);
+                            crate::support::widgets::toast_near(
+                                &view,
+                                &gettext("Username copied to the clipboard"),
+                            );
+                        }
+                    ),
+                );
+                pending.set(Some(armed));
             }
         ));
         button
@@ -174,7 +166,6 @@ impl ChatView {
         crate::new_conversation::present_profile(self, &room.client(), user_id, Some(room));
     }
 
-    /// Shows the bar while someone types. `.stopped` fades it, then it hides unless typing resumes.
     pub(super) fn apply_typing_text(&self, text: &str) {
         let imp = self.imp();
         let generation = imp.typing_generation.bump();

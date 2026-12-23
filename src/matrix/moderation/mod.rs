@@ -1,6 +1,3 @@
-//! Kicks, bans and unbans a member, and redacts their messages on a kick or ban.
-//! It tries the homeserver purge ([`purge`]) first and then redacts the local event cache.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use matrix_sdk::ruma::{OwnedUserId, UserId};
@@ -14,7 +11,7 @@ mod purge;
 
 pub(crate) use purge::FlagOutcome;
 
-/// Most messages redacted per action. Each message also takes its edits.
+/// Each message also takes its edits.
 pub(crate) const REDACT_CAP: usize = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +50,6 @@ pub(crate) struct BannedMember {
     pub reason: Option<String>,
 }
 
-/// A failed redaction doesn't fail the request, and the report states the count.
 pub(crate) async fn apply(room: &Room, request: &Request) -> Result<Report, MembersError> {
     let reason = request.reason.as_deref();
     if request.redact && request.action.can_redact_with() {
@@ -77,8 +73,7 @@ pub(crate) async fn apply(room: &Room, request: &Request) -> Result<Report, Memb
     Ok(Report::default())
 }
 
-/// [`apply`] for each request in turn, with one result per request. It ends when the session does
-/// or when `stop` is set, and the requests it didn't send have no result.
+/// A session end or `stop` ends the loop, and the requests not sent have no result.
 pub(crate) async fn apply_many(
     room: &Room,
     requests: &[Request],
@@ -94,7 +89,6 @@ pub(crate) async fn apply_many(
         let result = apply_paced(room, request, pacing, stop).await;
         let held_back = matches!(&result, Err(MembersError::Sdk(error))
             if super::media_limiter::rate_limit(error).is_some());
-        // The homeserver didn't act on this person, so a stop leaves them with no result too.
         if held_back && stop.load(Ordering::Relaxed) {
             break;
         }
@@ -103,8 +97,8 @@ pub(crate) async fn apply_many(
     results
 }
 
-// Retries only a rate limit, which changed nothing. After a timeout the kick may have worked, and
-// a second one would report a false refusal. A set `stop` ends the wait with the rate limit.
+// Retry only a rate limit, which changed nothing. After a timeout the kick may have worked, and a
+// second one would report a false refusal.
 pub(crate) async fn apply_paced(
     room: &Room,
     request: &Request,
@@ -130,9 +124,8 @@ pub(crate) async fn apply_paced(
     }
 }
 
-// Newest cached messages first, up to `REDACT_CAP`. Each edit is its own event, so a message
-// goes with its edits and the cap never leaves the original of a redacted edit. Sequential:
-// parallel redactions trip the rate limit.
+// Each edit is its own event, so a message goes with its edits and the cap never leaves the
+// original of a redacted edit. Sequential, as parallel redactions trip the rate limit.
 async fn redact_recent(room: &Room, user: &UserId, reason: Option<&str>) -> Report {
     let messages = newest_messages(read_redactable(room, user.as_str()).await, REDACT_CAP);
     redact_messages(messages, PACING, |id: String| async move {
@@ -150,9 +143,8 @@ async fn redact_recent(room: &Room, user: &UserId, reason: Option<&str>) -> Repo
     .await
 }
 
-// A rate limit retries only the limited event, so none is sent twice. After a timeout the
-// event may be gone already, and redacting it again is harmless. A message fails if any of its
-// events fails after its retries.
+// A rate limit retries only the limited event, so none is sent twice. After a timeout the event may
+// be gone already, and redacting it again is harmless.
 async fn redact_messages<F, Fut>(
     messages: Vec<Vec<String>>,
     pacing: Pacing,
@@ -185,7 +177,7 @@ fn newest_messages(messages: Vec<Vec<String>>, cap: usize) -> Vec<Vec<String>> {
     messages.into_iter().rev().take(cap).collect()
 }
 
-/// Empty if the user can't ban, and `Err` if the list didn't load, which isn't the same as no bans.
+/// Empty if the user can't ban. `Err` if the list didn't load, which isn't the same as no bans.
 pub(crate) async fn banned(
     room: &Room,
 ) -> Result<Vec<BannedMember>, crate::domain::error_text::Failure> {
@@ -232,8 +224,7 @@ pub(crate) async fn banned(
     Ok(banned)
 }
 
-/// The auth rules need both the ban level and the kick level, so a kick level above the ban
-/// level means no unban.
+/// The auth rules need both the ban level and the kick level to unban.
 pub(crate) fn can_unban(
     power_levels: &matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels,
     user: &matrix_sdk::ruma::UserId,
@@ -250,9 +241,7 @@ mod tests {
 
     #[test]
     fn unban_needs_ban_kick_levels() {
-        use matrix_sdk::ruma::events::room::power_levels::{
-            RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-        };
+        use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
         use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
         use matrix_sdk::ruma::{int, user_id};
 
@@ -262,11 +251,7 @@ mod tests {
             content.ban = int!(50);
             content.kick = kick;
             content.users.insert(me.to_owned(), int!(50));
-            RoomPowerLevels::new(
-                RoomPowerLevelsSource::Original(content),
-                &AuthorizationRules::V11,
-                Vec::new(),
-            )
+            crate::test_support::levels_of(content)
         };
         assert!(can_unban(&levels(int!(50)), me));
         assert!(!can_unban(&levels(int!(75)), me), "removal above the ban");

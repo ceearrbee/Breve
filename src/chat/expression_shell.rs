@@ -1,9 +1,5 @@
-//! Popover that contains the expression picker.
-
 use adw::prelude::*;
 
-/// A pick inside the picker closes the popover that contains it (see
-/// [`PickerShell::containing`]).
 pub(super) const CLASS: &str = "expression-popover";
 
 #[derive(Clone, Debug)]
@@ -29,7 +25,6 @@ impl PickerShell {
         self.0.popdown();
     }
 
-    /// For handlers that hold only a weak reference.
     pub(super) fn close_widget(widget: &gtk::Widget) {
         if let Some(popover) = widget.downcast_ref::<gtk::Popover>() {
             popover.popdown();

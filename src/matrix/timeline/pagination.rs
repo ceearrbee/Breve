@@ -1,22 +1,17 @@
-//! Back-paginates older history a page at a time, under a budget.
-
 use matrix_sdk_ui::Timeline;
 
 use super::PAGE_SIZE;
 
 pub(crate) struct Paginated {
     pub(crate) reached_start: bool,
-    /// Pages requested. A caller can bound a run across retries.
     pub(crate) pages: u16,
-    /// The run stopped on a stale event cache. See [`crate::matrix::cache_repair`].
     pub(crate) stalled_on_cache: bool,
-    /// The run stopped on an error; "nothing older" is not known.
+    /// After an error, "nothing older" is not known.
     pub(crate) failed: bool,
 }
 
-/// Back-paginates until `target_total` items, the start, a page with no progress, or `page_budget`
-/// pages. `paginate_backwards` can move only the skip window without adding an item. The loop
-/// counts items. Reactions and edits add none. The budget caps a burst of `/messages` calls.
+/// Counts items: `paginate_backwards` can move only the skip window, and reactions and edits add
+/// none. `page_budget` caps a burst of `/messages` calls.
 pub(crate) async fn paginate_to(
     timeline: &Timeline,
     target_total: usize,
@@ -49,7 +44,6 @@ pub(crate) async fn paginate_to(
             Ok(false) => {
                 let len = timeline.items().await.len();
                 if len == last_len {
-                    // No progress means the cache is empty or has no token.
                     break;
                 }
                 last_len = len;

@@ -1,6 +1,3 @@
-//! Homeserver facts for Diagnostics. They cover the Matrix versions, the unstable features Breve
-//! reads and the endpoints the homeserver didn't serve this run (`super::support`).
-
 use matrix_sdk::Client;
 
 const READ_FEATURES: &[&str] = &[

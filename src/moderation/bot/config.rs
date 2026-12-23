@@ -1,31 +1,24 @@
-//! The ban bot of one room. It names the bot, where its commands go and the default command text.
-//! It is stored device-local in gsettings, beside `src/settings/room_look.rs`, and holds no secret.
+//! The ban bot of one room. Stored device-local in gsettings and holds no secret.
 
 use serde::{Deserialize, Serialize};
 
 use super::template::{self, BotAction, Preset, TemplateError, Values};
 
-/// The settings of one room. A missing field reads as empty and an unknown one is ignored.
+/// A missing field reads as empty and an unknown one is ignored.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct BotConfig {
-    /// Send Bot Ban is on for this room. Off keeps the other fields, but no menu offers the ban.
     pub enabled: bool,
     pub preset: String,
     pub custom: String,
-    /// The user's unban command. Empty means the custom bot offers no unban.
     pub custom_unban: String,
-    /// The user's kick command. Empty means the custom bot offers no kick.
     pub custom_kick: String,
     pub bot_room: String,
-    /// The ban list, as the bot names it. Empty means the bot chooses.
     pub list: String,
     pub reason: String,
-    /// The bot's user ID. A power-level change that weakens it asks first, and an empty ID skips
-    /// the check.
+    /// The bot's user ID. A power-level change that weakens it asks first. An empty ID skips the
+    /// check.
     pub bot_account: String,
-    /// The ban list room the bot watches, by ID or alias. Add to Ban List writes a rule there.
-    /// Empty means no menu offers it.
     pub list_room: String,
 }
 
@@ -38,19 +31,15 @@ impl BotConfig {
         !self.bot_room.trim().is_empty()
     }
 
-    fn custom_for(&self, action: BotAction) -> &str {
-        match action {
-            BotAction::Ban => &self.custom,
-            BotAction::Unban => &self.custom_unban,
-            BotAction::Kick => &self.custom_kick,
-        }
-    }
-
     pub(crate) fn template(&self, action: BotAction) -> Result<String, TemplateError> {
         if let Some(preset) = self.preset().template(action) {
             return Ok(preset.to_owned());
         }
-        let custom = self.custom_for(action);
+        let custom = match action {
+            BotAction::Ban => &self.custom,
+            BotAction::Unban => &self.custom_unban,
+            BotAction::Kick => &self.custom_kick,
+        };
         template::validate(custom)?;
         Ok(custom.trim().to_owned())
     }
@@ -96,23 +85,20 @@ const EXAMPLE_REASON: &str = "spam";
 
 impl BotConfig {
     pub(crate) fn preview(&self, action: BotAction) -> Result<String, TemplateError> {
-        let reason = if self.reason.trim().is_empty() {
-            EXAMPLE_REASON
-        } else {
-            &self.reason
-        };
         // With no list, a ban with a reason isn't sent, so the example has none.
         let reason = if self.list.trim().is_empty() {
             ""
+        } else if self.reason.trim().is_empty() {
+            EXAMPLE_REASON
         } else {
-            reason
+            &self.reason
         };
         self.command(action, EXAMPLE_USER, reason, "!room:example.org")
     }
 }
 
 pub(crate) fn load(room_id: &str) -> Option<BotConfig> {
-    decode(&crate::settings::room_bot_ban(room_id)?)
+    decode(&crate::settings::ROOM_BOT_BAN.get(room_id)?)
 }
 
 pub(crate) fn all() -> Vec<(String, BotConfig)> {
@@ -123,11 +109,11 @@ pub(crate) fn all() -> Vec<(String, BotConfig)> {
 }
 
 pub(crate) fn save(room_id: &str, config: &BotConfig) {
-    crate::settings::set_room_bot_ban(room_id, Some(&encode(config)));
+    crate::settings::ROOM_BOT_BAN.set(room_id, Some(&encode(config)));
 }
 
 pub(crate) fn clear(room_id: &str) {
-    crate::settings::set_room_bot_ban(room_id, None);
+    crate::settings::ROOM_BOT_BAN.set(room_id, None);
 }
 
 fn encode(config: &BotConfig) -> String {

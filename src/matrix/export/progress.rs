@@ -1,6 +1,3 @@
-//! Progress of a running export. The export writes it on the SDK runtime, and the dialog reads a
-//! [`Snapshot`] on a timer.
-
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -10,7 +7,6 @@ pub(crate) enum Stage {
     Downloading,
 }
 
-/// Counters of one export. Each is written by one task and read by the dialog.
 #[derive(Debug, Default)]
 pub(crate) struct ExportProgress {
     pub(crate) messages: Arc<AtomicUsize>,
@@ -35,7 +31,6 @@ impl ExportProgress {
         self.downloading.store(true, Ordering::Relaxed);
     }
 
-    /// `bytes` is 0 where the file stays a link.
     pub(crate) fn file_done(&self, bytes: u64) {
         self.files_done.fetch_add(1, Ordering::Relaxed);
         self.bytes_done.fetch_add(bytes, Ordering::Relaxed);

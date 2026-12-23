@@ -1,16 +1,13 @@
-//! Walks GIF blocks without a decoder to get the frame count and the largest frame area. A
-//! frame can exceed the logical screen, and the loader allocates by frame.
+//! A frame can exceed the logical screen, and the loader allocates by frame.
 
 use super::header::le_u16;
 
 pub(crate) struct Gif {
     pub(crate) width: u32,
     pub(crate) height: u32,
-    /// `None` when the walk stops at a cut or an unknown block.
     pub(crate) frames: Option<usize>,
 }
 
-/// `None` for another format or a header too short to hold the logical screen.
 pub(crate) fn scan(bytes: &[u8]) -> Option<Gif> {
     if !bytes.starts_with(b"GIF87a") && !bytes.starts_with(b"GIF89a") {
         return None;
@@ -24,8 +21,6 @@ pub(crate) fn scan(bytes: &[u8]) -> Option<Gif> {
     Some(gif)
 }
 
-// Counts image descriptors and widens `gif` to each. A file that ends without a trailer
-// keeps the frames counted so far.
 fn walk(bytes: &[u8], gif: &mut Gif) -> Option<usize> {
     let mut at = 13 + color_table(*bytes.get(10)?);
     let mut frames = 0_usize;
@@ -38,9 +33,7 @@ fn walk(bytes: &[u8], gif: &mut Gif) -> Option<usize> {
             // Some encoders leave pad bytes between blocks. Only zero is accepted, and any other
             // unknown block refuses the file.
             0x00 => at += 1,
-            // An extension: label, then sub-blocks.
             0x21 => at = skip_sub_blocks(bytes, at + 2)?,
-            // An image: descriptor, local color table, LZW code size, sub-blocks.
             0x2C => {
                 let edge = |offset: usize| Some(u32::from(le_u16(bytes, at + offset)?));
                 gif.width = gif.width.max(edge(1)? + edge(5)?);
@@ -62,7 +55,6 @@ fn color_table(flags: u8) -> usize {
     }
 }
 
-// The offset after the data sub-blocks at `at` and their zero terminator.
 fn skip_sub_blocks(bytes: &[u8], mut at: usize) -> Option<usize> {
     loop {
         let len = usize::from(*bytes.get(at)?);

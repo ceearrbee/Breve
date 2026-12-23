@@ -1,10 +1,9 @@
-//! A sandbox can't read the host's schemas, so this follows one GNOME setting through the portal.
-//! A host with no portal answers through `GSettings`.
+//! A sandbox can't read the host's schemas, so this goes through the portal. A host with no portal
+//! answers through `GSettings`.
 
 use gtk::gio;
 use gtk::prelude::*;
 
-/// Applies a new value. `false` means the value has the wrong type.
 pub(crate) type Apply = fn(&glib::Variant) -> bool;
 
 thread_local! {
@@ -17,8 +16,8 @@ enum Watch {
     Settings { _settings: gio::Settings },
 }
 
-/// Reads `schema`/`key` once, then calls `apply` on each change. The bus answers later, so
-/// this stays off the start path. With no answer, `apply` is never called.
+/// The bus answers later, so this stays off the start path. With no answer, `apply` is never
+/// called.
 pub(crate) fn follow(schema: &'static str, key: &'static str, apply: Apply) {
     glib::spawn_future_local(async move {
         let watch = match watch_portal(schema, key, apply).await {
@@ -69,7 +68,6 @@ async fn watch_portal(schema: &'static str, key: &'static str, apply: Apply) -> 
     Some(Watch::Portal { _changes: changes })
 }
 
-// `None` when the schema or the key isn't installed.
 fn watch_settings(schema: &str, key: &'static str, apply: Apply) -> Option<Watch> {
     let installed = gio::SettingsSchemaSource::default()?.lookup(schema, true)?;
     if !installed.has_key(key) {

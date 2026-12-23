@@ -24,7 +24,7 @@
     <gui>Add the diagnostics</gui> on to include your app version, system info,
     and recent log lines (no messages or secrets), then use <gui>Copy Report</gui> or <gui>Copy and Open Issues Page</gui> to paste it into
     GitHub. On the Advanced page of Settings, <gui>Log file</gui> (<gui>Open
-    Folder</gui>) and <gui>Copy diagnostics</gui> give quick access to your
+    Folder</gui>) and <gui>Copy diagnostics</gui> give access to your
     logs.</p>
   </section>
 
@@ -44,6 +44,19 @@
       backs off up to five minutes between retries while you contact your
       admin.</p></item>
     </list>
+  </section>
+
+  <section id="refused">
+    <title>When the homeserver refuses something</title>
+    <p>When your homeserver refuses a message, a join or another change, Breve
+    shows the reason the homeserver gave. When the homeserver adds its own
+    explanation, Breve quotes it after “The homeserver said”. The homeserver
+    writes these words, so they're often in English.</p>
+    <p>A homeserver administrator can shadow-ban an account. The homeserver
+    then hides the account's messages from everyone else and still reports
+    each send as a success. Breve gets no error, so it can't tell you. If
+    nobody answers, ask someone in the room whether they see your messages,
+    or ask your homeserver's administrator.</p>
   </section>
 
   <section id="offline">

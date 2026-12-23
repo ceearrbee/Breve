@@ -1,5 +1,4 @@
-//! Mark as Read and Mark as Unread for a buddy-list row. The row changes
-//! immediately, and if the homeserver refuses, the earlier state is restored.
+use gettextrs::gettext;
 
 use super::super::row::RoomRow;
 use super::super::*;
@@ -13,7 +12,7 @@ pub(super) struct ReadState {
 }
 
 impl ReadState {
-    /// Under sliding sync your own read doesn't always emit a `Set`. The row changes at once.
+    /// Under sliding sync your own read doesn't always emit a `Set`, so the row changes at once.
     /// `unread` is the earlier state.
     pub(super) fn after_the_ask(self, unread: bool) -> Self {
         if unread {
@@ -49,8 +48,6 @@ pub(super) fn show_read_state(room: &RoomObject, state: ReadState) {
     room.set_is_marked_unread(state.marked_unread);
 }
 
-/// Marks an `unread` room as read, otherwise sets the manual unread flag. The row changes
-/// before the homeserver answers. A failure restores the earlier state.
 pub(super) fn mark_room_read_state(row: &RoomRow, room: &RoomObject, unread: bool) {
     let Some(sdk_room) = room.room() else {
         return;
@@ -69,7 +66,6 @@ pub(super) fn mark_room_read_state(row: &RoomRow, room: &RoomObject, unread: boo
             }
         })
         .await;
-        // After a sign-out the room belongs to no list, and the toast to no one.
         if !crate::matrix::session_is(session) {
             return;
         }
@@ -79,10 +75,7 @@ pub(super) fn mark_room_read_state(row: &RoomRow, room: &RoomObject, unread: boo
                 show_read_state(&room, held);
             }
             if let Some(row) = row.upgrade() {
-                crate::support::widgets::toast_near(
-                    &row,
-                    &gettextrs::gettext("The read state didn't change"),
-                );
+                crate::support::widgets::toast_near(&row, &gettext("The read state didn't change"));
             }
         }
     });

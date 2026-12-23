@@ -1,6 +1,4 @@
-//! Aliases group of the Access page.
-//! Local aliases (`GET /rooms/{id}/aliases`) load on first expand.
-
+use gettextrs::gettext;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -22,8 +20,8 @@ impl RoomSettingsWindow {
 
     pub(super) fn aliases_group(&self, addresses: &RoomAliases) -> adw::PreferencesGroup {
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Addresses"))
-            .description(gettextrs::gettext(
+            .title(gettext("Addresses"))
+            .description(gettext(
                 "People can join with any address the room shows. The main address comes first.",
             ))
             .build();
@@ -36,7 +34,7 @@ impl RoomSettingsWindow {
         crate::support::paged::append_paged(
             &group,
             Rc::new(addresses.others.clone()),
-            &gettextrs::gettext("Show More Addresses"),
+            &gettext("Show More Addresses"),
             Rc::new(move |alias: &String| match window.upgrade() {
                 Some(window) => window
                     .alias_row(alias, false, can_edit, &own_server)
@@ -45,7 +43,7 @@ impl RoomSettingsWindow {
             }),
         );
         if addresses.main.is_none() && addresses.others.is_empty() && !addresses.can_edit {
-            group.add(&crate::support::widgets::note_row(&gettextrs::gettext(
+            group.add(&crate::support::widgets::note_row(&gettext(
                 "No published addresses",
             )));
         }
@@ -70,8 +68,8 @@ impl RoomSettingsWindow {
         group
     }
 
-    // All alias writes go through here. The group is built again even where the room's addresses
-    // stay the same: the homeserver's own names can change.
+    // The group is rebuilt even when the room's addresses stay the same, as the homeserver's own
+    // names can change.
     fn write_aliases<F, Fut>(&self, write: F)
     where
         F: FnOnce(matrix_sdk::Room) -> Fut + 'static,
@@ -96,7 +94,6 @@ impl RoomSettingsWindow {
         Some(room.own_user_id().server_name().to_string())
     }
 
-    // Copy and Share show for everyone, while Make Main and Remove need `can_edit`.
     fn alias_row(&self, alias: &str, main: bool, can_edit: bool, own: &str) -> adw::ActionRow {
         let row = adw::ActionRow::builder()
             .title(alias)
@@ -105,11 +102,7 @@ impl RoomSettingsWindow {
             .css_classes(["property"])
             .build();
         if can_edit && !main {
-            let make_main = flat_button(
-                "starred-symbolic",
-                &gettextrs::gettext("Set as main"),
-                alias,
-            );
+            let make_main = flat_button("starred-symbolic", &gettext("Set as main"), alias);
             let alias = alias.to_owned();
             make_main.connect_clicked(weak!(self as window, move |_| {
                 let alias = alias.clone();
@@ -128,7 +121,6 @@ impl RoomSettingsWindow {
         row
     }
 
-    // Resolves `alias` once and marks the row if it points to no room or to another room.
     fn check_lead(&self, row: &adw::ActionRow, alias: &str) {
         let Some(room) = self.imp().room.borrow().as_ref().and_then(RoomObject::room) else {
             return;
@@ -165,24 +157,24 @@ impl RoomSettingsWindow {
     }
 
     fn remove_button(&self, alias: &str, main: bool, own: &str) -> gtk::Button {
-        let button = flat_button("list-remove-symbolic", &gettextrs::gettext("Remove"), alias);
+        let button = flat_button("list-remove-symbolic", &gettext("Remove"), alias);
         let on_own = server_of(alias) == own;
         let (alias, own) = (alias.to_owned(), own.to_owned());
         button.connect_clicked(weak!(self as window, move |button| {
                 let body = if on_own {
-                    gettextrs::gettext(
+                    gettext(
                         "The room stops showing this address. The name is free again on {server}, and another room can take it.",
                     )
                     .replace("{server}", &own)
                 } else {
-                    gettextrs::gettext("The room stops showing this address.")
+                    gettext("The room stops showing this address.")
                 };
                 let alias = alias.clone();
                 crate::support::widgets::confirm(
                     button,
-                    &gettextrs::gettext("Remove {address}?").replace("{address}", &alias),
+                    &gettext("Remove {address}?").replace("{address}", &alias),
                     &body,
-                    &gettextrs::gettext("Remove"),
+                    &gettext("Remove"),
                     glib::clone!(
                         #[weak]
                         window,
@@ -204,12 +196,9 @@ impl RoomSettingsWindow {
         button
     }
 
-    // Checks the alias after a typing pause and shows free, taken or unknown.
     fn add_alias_row(&self, own: &str) -> adw::EntryRow {
         let entry = adw::EntryRow::builder()
-            .title(gettextrs::gettext(
-                "Add an address (a name or #name:server)",
-            ))
+            .title(gettext("Add an address (a name or #name:server)"))
             .input_hints(gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::LOWERCASE)
             .show_apply_button(true)
             .build();
@@ -218,7 +207,7 @@ impl RoomSettingsWindow {
             .css_classes(["caption"])
             .build();
         entry.add_suffix(&state);
-        let generation = Rc::new(Cell::new(0u64));
+        let generation = Rc::new(crate::support::generation::Generation::new());
         let own = own.to_owned();
         entry.connect_changed(glib::clone!(
             #[weak(rename_to = window)]
@@ -226,8 +215,7 @@ impl RoomSettingsWindow {
             #[weak]
             state,
             move |entry| {
-                let turn = generation.get().wrapping_add(1);
-                generation.set(turn);
+                let turn = generation.bump();
                 show_check(entry, &state, None);
                 let alias = crate::matrix::parse_alias(&entry.text(), &own);
                 if entry.text().trim().is_empty() {
@@ -247,7 +235,7 @@ impl RoomSettingsWindow {
                     .and_then(RoomObject::room)
                     .map(|room| room.client());
                 glib::timeout_add_local_once(CHECK_PAUSE, move || {
-                    let Some(client) = client.filter(|_| generation.get() == turn) else {
+                    let Some(client) = client.filter(|_| generation.is_current(turn)) else {
                         return;
                     };
                     glib::spawn_future_local(async move {
@@ -256,7 +244,7 @@ impl RoomSettingsWindow {
                         })
                         .await
                         .unwrap_or(crate::matrix::NameCheck::Unknown);
-                        if generation.get() != turn {
+                        if !generation.is_current(turn) {
                             return;
                         }
                         if let (Some(entry), Some(state)) = (entry.upgrade(), state.upgrade()) {
@@ -278,12 +266,11 @@ impl RoomSettingsWindow {
         entry
     }
 
-    // Local aliases load on first expand. The request is rate limited and most visits don't need
-    // it.
+    // Local aliases load on first expand as the request is rate limited.
     fn local_names_row(&self, addresses: &RoomAliases, own: &str) -> adw::ExpanderRow {
         let expander = adw::ExpanderRow::builder()
-            .title(gettextrs::gettext("Names on {server}").replace("{server}", own))
-            .subtitle(gettextrs::gettext(
+            .title(gettext("Names on {server}").replace("{server}", own))
+            .subtitle(gettext(
                 "Addresses registered on your homeserver for this room. Unlisted addresses still work.",
             ))
             .subtitle_lines(3)
@@ -336,14 +323,14 @@ impl RoomSettingsWindow {
     ) {
         let names = match names {
             LocalAliasList::Listed(names) if names.is_empty() => {
-                expander.add_row(&crate::support::widgets::note_row(&gettextrs::gettext(
+                expander.add_row(&crate::support::widgets::note_row(&gettext(
                     "Your homeserver has no name for this room",
                 )));
                 return;
             }
             LocalAliasList::Listed(names) => names,
             LocalAliasList::NotReadable => {
-                expander.add_row(&crate::support::widgets::note_row(&gettextrs::gettext(
+                expander.add_row(&crate::support::widgets::note_row(&gettext(
                     "Your homeserver doesn't let you see these names",
                 )));
                 return;
@@ -354,7 +341,7 @@ impl RoomSettingsWindow {
                 let window = self.downgrade();
                 let own_row: Rc<glib::WeakRef<adw::ActionRow>> = Rc::default();
                 let row = crate::support::widgets::retry_row(
-                    &gettextrs::gettext("Breve couldn't get the names"),
+                    &gettext("Breve couldn't get the names"),
                     glib::clone!(
                         #[strong]
                         own_row,
@@ -380,8 +367,6 @@ impl RoomSettingsWindow {
         }
     }
 
-    // Show on Room appears for aliases the room doesn't list. Delete confirms first. The
-    // homeserver decides who may delete, and a refusal shows like any other write error.
     fn local_name_row(&self, name: &str, shown: bool, can_edit: bool) -> adw::ActionRow {
         let row = adw::ActionRow::builder()
             .title(name)
@@ -389,14 +374,14 @@ impl RoomSettingsWindow {
             .css_classes(["property"])
             .build();
         if shown {
-            row.set_subtitle(&gettextrs::gettext("Published on this room"));
+            row.set_subtitle(&gettext("Published on this room"));
         }
         row.add_suffix(&copy_button(name));
         if !can_edit {
             return row;
         }
         if !shown {
-            let show = flat_button("list-add-symbolic", &gettextrs::gettext("Publish"), name);
+            let show = flat_button("list-add-symbolic", &gettext("Publish"), name);
             let alias = name.to_owned();
             show.connect_clicked(weak!(self as window, move |_| {
                 let alias = alias.clone();
@@ -406,7 +391,7 @@ impl RoomSettingsWindow {
             }));
             row.add_suffix(&show);
         }
-        let delete = flat_button("user-trash-symbolic", &gettextrs::gettext("Delete"), name);
+        let delete = flat_button("user-trash-symbolic", &gettext("Delete"), name);
         let alias = name.to_owned();
         delete.connect_clicked(weak!(self as window, move |button| {
             let alias = alias.clone();
@@ -420,9 +405,9 @@ impl RoomSettingsWindow {
                 .is_some_and(|main| main.as_str() == alias);
             crate::support::widgets::confirm(
                 button,
-                &gettextrs::gettext("Delete {address}?").replace("{address}", &alias),
+                &gettext("Delete {address}?").replace("{address}", &alias),
                 &delete_words(main),
-                &gettextrs::gettext("Delete"),
+                &gettext("Delete"),
                 glib::clone!(
                     #[weak]
                     window,
@@ -451,9 +436,9 @@ fn show_check(entry: &adw::EntryRow, state: &gtk::Label, check: Option<Check>) {
     entry.remove_css_class("success");
     let (text, class) = match check {
         None | Some(Check::Answer(NameCheck::Unknown)) => (String::new(), None),
-        Some(Check::Invalid) => (gettextrs::gettext("Invalid address"), Some("error")),
-        Some(Check::Answer(NameCheck::Free)) => (gettextrs::gettext("Free"), Some("success")),
-        Some(Check::Answer(NameCheck::Taken)) => (gettextrs::gettext("In use"), Some("error")),
+        Some(Check::Invalid) => (gettext("Invalid address"), Some("error")),
+        Some(Check::Answer(NameCheck::Free)) => (gettext("Free"), Some("success")),
+        Some(Check::Answer(NameCheck::Taken)) => (gettext("In use"), Some("error")),
     };
     state.set_text(&text);
     if let Some(class) = class {
@@ -462,14 +447,11 @@ fn show_check(entry: &adw::EntryRow, state: &gtk::Label, check: Option<Check>) {
 }
 
 fn delete_words(main: bool) -> String {
-    let free =
-        gettextrs::gettext("The name no longer leads to this room, and another room can take it.");
+    let free = gettext("The name no longer leads to this room, and another room can take it.");
     if main {
         format!(
             "{} {free}",
-            gettextrs::gettext(
-                "This is the main address. The room will have no main address after this."
-            )
+            gettext("This is the main address. The room will have no main address after this.")
         )
     } else {
         free
@@ -483,12 +465,12 @@ fn server_of(alias: &str) -> &str {
 fn server_line(alias: &str, own: &str, main: bool) -> String {
     let server = server_of(alias);
     let place = if server == own {
-        gettextrs::gettext("On your homeserver")
+        gettext("On your homeserver")
     } else {
-        gettextrs::gettext("On {server}").replace("{server}", server)
+        gettext("On {server}").replace("{server}", server)
     };
     if main {
-        gettextrs::gettext("Main address · {place}").replace("{place}", &place)
+        gettext("Main address · {place}").replace("{place}", &place)
     } else {
         place
     }
@@ -501,8 +483,6 @@ fn suggestion(has_address: bool, room_name: Option<&str>) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-// How long a cached lookup lives. A rebuild after each write would otherwise send a request
-// per alias.
 const LEAD_KEPT: Duration = Duration::from_secs(300);
 
 type LeadKey = (String, String);
@@ -519,7 +499,6 @@ thread_local! {
     > = const { crate::support::session_scope::LocalScoped::new(std::collections::HashMap::new) };
 }
 
-// Drops cached lookups, as a write can change where the room's aliases point.
 fn forget_leads(room_id: &str) {
     LEADS.with_borrow_mut(|leads| leads.retain(|(room, _), _| room != room_id));
     WRITTEN.with_borrow_mut(|written| {
@@ -527,8 +506,7 @@ fn forget_leads(room_id: &str) {
     });
 }
 
-// Caches a lookup that started at `asked`. A failed lookup, or one that a later write made stale,
-// isn't cached and the next rebuild asks again.
+// A failed lookup, or one that a later write made stale, isn't cached.
 fn keep_lead(key: LeadKey, lead: Lead, asked: std::time::Instant) {
     let stale = WRITTEN.with_borrow(|written| written.get(&key.0).is_some_and(|at| *at >= asked));
     if lead == Lead::Unknown || stale {
@@ -552,8 +530,8 @@ fn cached_lead(key: &LeadKey) -> Option<Lead> {
 fn lead_line(base: &str, lead: Lead) -> Option<String> {
     let mark = match lead {
         Lead::Here | Lead::Unknown => return None,
-        Lead::Elsewhere => gettextrs::gettext("Points to a different room"),
-        Lead::Nowhere => gettextrs::gettext("Doesn't point to any room"),
+        Lead::Elsewhere => gettext("Points to a different room"),
+        Lead::Nowhere => gettext("Doesn't point to any room"),
     };
     Some(format!("{base}. {mark}"))
 }
@@ -574,32 +552,24 @@ fn flat_button(icon: &str, label: &str, item: &str) -> gtk::Button {
 }
 
 fn copy_button(alias: &str) -> gtk::Button {
-    let button = flat_button("edit-copy-symbolic", &gettextrs::gettext("Copy"), alias);
+    let button = flat_button("edit-copy-symbolic", &gettext("Copy"), alias);
     let alias = alias.to_owned();
     button.connect_clicked(move |button| {
         button.clipboard().set_text(&alias);
-        crate::support::widgets::toast_near(button, &gettextrs::gettext("Address copied"));
+        crate::support::widgets::toast_near(button, &gettext("Address copied"));
     });
     button
 }
 
 fn share_button(alias: &str) -> gtk::Button {
-    let button = flat_button(
-        "insert-link-symbolic",
-        &gettextrs::gettext("Share Link"),
-        alias,
-    );
+    let button = flat_button("insert-link-symbolic", &gettext("Share Link"), alias);
     let link = matrix_sdk::ruma::RoomAliasId::parse(alias)
         .map(|alias| alias.matrix_to_uri().to_string())
         .ok();
     button.set_sensitive(link.is_some());
     button.connect_clicked(move |button| {
         if let Some(link) = &link {
-            crate::dialogs::share_link::present(
-                button,
-                &gettextrs::gettext("Link to This Room"),
-                link,
-            );
+            crate::dialogs::share_link::present(button, &gettext("Link to This Room"), link);
         }
     });
     button

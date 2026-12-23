@@ -1,33 +1,28 @@
-//! Handles a notification click: opens the room, marks it read, focuses the composer, or replies.
+use gettextrs::gettext;
 
 use super::*;
-use crate::matrix::notify_actions::{NotifAction, NotifEvent};
+use crate::matrix::notify_actions::{NotifAction, NotifEvent, NotifThread};
 
-// `None` if the reply was sent. A reply still in the queue goes out later, so the user mustn't
-// send it again.
+// A reply still in the queue goes out later, so the user mustn't send it again.
 fn reply_notice(delivery: crate::matrix::Delivery) -> Option<(String, String)> {
     match delivery {
         crate::matrix::Delivery::Sent => None,
         crate::matrix::Delivery::Waiting => Some((
-            gettextrs::gettext("Your reply has not been sent yet"),
-            gettextrs::gettext(
-                "It will be sent when the homeserver accepts it. Don't send it again.",
-            ),
+            gettext("Your reply has not been sent yet"),
+            gettext("It will be sent when the homeserver accepts it. Don't send it again."),
         )),
         crate::matrix::Delivery::Failed => Some((
-            gettextrs::gettext("Your reply was not sent"),
-            gettextrs::gettext("Open the conversation to send it again."),
+            gettext("Your reply was not sent"),
+            gettext("Open the conversation to send it again."),
         )),
     }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum LeftRoomResponse {
-    /// Raise the tab that still shows the room and its removal banner.
     Raise,
     Explain,
     RefuseReply,
-    /// Mark as Read has nothing to mark.
     Nothing,
 }
 
@@ -40,8 +35,7 @@ fn left_room_response(action: &NotifAction, has_tab: bool) -> LeftRoomResponse {
     }
 }
 
-// How long a reply from a notification can take before the user is told it wasn't sent. The
-// send queue still holds it after that.
+// The send queue still holds the reply after this wait.
 const REPLY_PATIENCE: std::time::Duration = std::time::Duration::from_mins(2);
 
 /// A later session can contain the same room ID and must not handle a press from session
@@ -50,18 +44,30 @@ pub(super) fn can_respond(generation: u64) -> bool {
     crate::matrix::session_is(generation)
 }
 
+fn late_reply() -> Option<(String, String)> {
+    let opens_at = crate::support::parent_lock::resting_until()?;
+    Some((
+        gettext("Your reply was not sent"),
+        gettext("Breve opens again at {time}.")
+            .replace("{time}", &crate::support::time::hour_label(opens_at)),
+    ))
+}
+
 impl MatrixClientApplication {
     /// The text of a typed reply never reaches a log.
     pub(super) fn handle_notification(&self, event: NotifEvent) {
         let NotifEvent {
             room_id,
+            thread,
             action,
             token,
         } = event;
         if let Some(left) = self.left_room(&room_id) {
             let has_tab = self.shown_room_tab(&room_id).is_some();
             match left_room_response(&action, has_tab) {
-                LeftRoomResponse::Raise => self.raise_left_room(&room_id, token.as_deref()),
+                LeftRoomResponse::Raise => {
+                    raise_left_room_in(&self.windows(), &room_id, token.as_deref());
+                }
                 LeftRoomResponse::Explain => self.explain_removal(left, None),
                 LeftRoomResponse::RefuseReply => self.explain_removal(left, Some(room_id)),
                 LeftRoomResponse::Nothing => {}
@@ -69,22 +75,28 @@ impl MatrixClientApplication {
             return;
         }
         match action {
-            NotifAction::Open => {
-                self.open_room_now(&room_id);
-                self.raise_room(&room_id, token.as_deref(), false);
+            NotifAction::Open | NotifAction::Reply => {
+                let opening = self.open_room_now(&room_id);
+                let compose = action == NotifAction::Reply && thread.is_none();
+                self.raise_room(&room_id, token.as_deref(), compose);
+                if let Some(thread) = thread.filter(|_| opening == super::open::Opening::Chat) {
+                    self.open_room_and_thread(room_id.as_str(), thread.root.as_str(), None);
+                }
             }
-            NotifAction::Reply => {
-                self.open_room_now(&room_id);
-                self.raise_room(&room_id, token.as_deref(), true);
+            NotifAction::MarkRead => self.mark_notified_read(&room_id, thread),
+            NotifAction::ReplyText(text) => {
+                // A notification from before the allowed hours ended stays on screen.
+                if let Some((title, body)) = late_reply() {
+                    let generation = crate::matrix::current_session_generation();
+                    self.notify_reply_failed(room_id, title, body, generation);
+                } else {
+                    self.send_reply(&room_id, text, thread);
+                }
             }
-            NotifAction::MarkRead => self.mark_room_read(&room_id),
-            NotifAction::ReplyText(text) => self.send_reply(&room_id, text),
             NotifAction::Decline => self.decline_ring(&room_id),
         }
     }
 
-    // With `compose`, also focuses the composer. A room that opens later, such as an invite,
-    // raises the buddy list.
     fn raise_room(&self, room_id: &RoomId, token: Option<&str>, compose: bool) {
         let shown = self.shown_room_tab(room_id);
         let window = match &shown {
@@ -105,10 +117,6 @@ impl MatrixClientApplication {
         shown_room_tab_in(&self.windows(), room_id)
     }
 
-    fn raise_left_room(&self, room_id: &RoomId, token: Option<&str>) {
-        raise_left_room_in(&self.windows(), room_id, token);
-    }
-
     fn left_room(&self, room_id: &RoomId) -> Option<matrix_sdk::Room> {
         let client = self.imp().session.borrow().clone()?;
         client
@@ -116,8 +124,6 @@ impl MatrixClientApplication {
             .filter(|room| !super::invite::openable(room.state()))
     }
 
-    // Gives the removal reason, or else that the user isn't in the room. With `reply_to`, a typed
-    // reply wasn't sent. A notification says so, as the window may be hidden.
     fn explain_removal(&self, room: matrix_sdk::Room, reply_to: Option<OwnedRoomId>) {
         let generation = crate::matrix::current_session_generation();
         glib::spawn_future_local(weak!(self as app, async move {
@@ -130,19 +136,16 @@ impl MatrixClientApplication {
             }
             let sentence = match removal {
                 Ok(removal) => removal.map_or_else(
-                    || gettextrs::gettext("You're not in this room."),
+                    || gettext("You're not in this room."),
                     |removal| removal.sentence(),
                 ),
-                // The window already says the action stopped, but a hidden one can't.
                 Err(_) if reply_to.is_none() => return,
-                Err(_) => {
-                    gettextrs::gettext("Action stopped due to an error. See the log for details.")
-                }
+                Err(_) => gettext("Action stopped due to an error. See the log for details."),
             };
             if let Some(room_id) = reply_to {
                 app.notify_reply_failed(
                     room_id,
-                    gettextrs::gettext("Your reply was not sent"),
+                    gettext("Your reply was not sent"),
                     sentence,
                     generation,
                 );
@@ -159,16 +162,23 @@ impl MatrixClientApplication {
         }));
     }
 
-    fn mark_room_read(&self, room_id: &RoomId) {
+    fn mark_notified_read(&self, room_id: &RoomId, thread: Option<NotifThread>) {
         let Some(room) = self.joined_room(room_id) else {
             return;
         };
         let public = crate::settings::public_receipts_in(room_id.as_str());
         crate::support::runtime::spawn_detached(async move {
-            crate::logging::warn_err(
-                "failed to mark notification room read",
-                crate::matrix::mark_read(&room, public).await,
-            );
+            if let Some(thread) = thread {
+                crate::logging::warn_err(
+                    "failed to mark notification thread read",
+                    crate::matrix::timeline::mark_thread_read(&room, thread, public).await,
+                );
+            } else {
+                crate::logging::warn_err(
+                    "failed to mark notification room read",
+                    crate::matrix::mark_read(&room, public).await,
+                );
+            }
         });
     }
 
@@ -184,9 +194,7 @@ impl MatrixClientApplication {
         });
     }
 
-    // No timeline shows the reply. If it isn't sent within [`REPLY_PATIENCE`], show a notification
-    // with a button that opens the room.
-    fn send_reply(&self, room_id: &RoomId, text: String) {
+    fn send_reply(&self, room_id: &RoomId, text: String, thread: Option<NotifThread>) {
         let Some(room) = self.joined_room(room_id) else {
             return;
         };
@@ -194,7 +202,7 @@ impl MatrixClientApplication {
         let generation = crate::matrix::current_session_generation();
         glib::spawn_future_local(weak!(self as app, async move {
             let delivery = crate::support::runtime::spawn_tokio(async move {
-                crate::matrix::send_text_tracked(&room, text, REPLY_PATIENCE).await
+                crate::matrix::send_text_tracked(&room, text, thread.as_ref(), REPLY_PATIENCE).await
             })
             .await
             .unwrap_or(crate::matrix::Delivery::Failed);
@@ -205,8 +213,8 @@ impl MatrixClientApplication {
         }));
     }
 
-    /// Posts the notice for a reply of the session of `generation`. Returns `false` once that
-    /// session has ended, as its Show button would open a room of another account.
+    /// Returns `false` once the session of `generation` has ended, as the Show button would open a
+    /// room of another account.
     pub(super) fn notify_reply_failed(
         &self,
         room_id: OwnedRoomId,
@@ -217,7 +225,7 @@ impl MatrixClientApplication {
         if !can_respond(generation) {
             return false;
         }
-        let button = gettextrs::gettext("Show");
+        let button = gettext("Show");
         let (pressed, mut press) = tokio::sync::mpsc::unbounded_channel();
         crate::support::runtime::spawn_detached(async move {
             if let Err(error) =
@@ -243,7 +251,6 @@ impl MatrixClientApplication {
     }
 }
 
-// Prefers the room's own tab. Reply then focuses the room's composer and not a thread's.
 fn shown_room_tab_in(
     windows: &[gtk::Window],
     room_id: &RoomId,
@@ -271,6 +278,33 @@ fn raise_left_room_in(windows: &[gtk::Window], room_id: &RoomId, token: Option<&
 #[cfg(test)]
 mod tests {
     use super::{can_respond, left_room_response, LeftRoomResponse, NotifAction};
+
+    #[test]
+    fn late_reply_refused_outside_hours() {
+        use crate::domain::parental::{Hours, Settings};
+        use crate::support::parent_lock::hold;
+        // Six hours away, so the clock can't reach them during the test.
+        let from = u8::try_from((glib::DateTime::now_local().expect("now").hour() + 6) % 24)
+            .expect("an hour");
+        let until = (from + 1) % 24;
+        let closed = Settings {
+            hours: Some(Hours { from, until }),
+            ..Default::default()
+        };
+        hold(Some(closed.clone()));
+        let (_, body) = super::late_reply().expect("a refusal");
+        assert!(
+            body.contains(&crate::support::time::hour_label(from)),
+            "{body}"
+        );
+        hold(Some(Settings {
+            enabled: false,
+            ..closed
+        }));
+        assert_eq!(super::late_reply(), None, "main switch off");
+        hold(None);
+        assert_eq!(super::late_reply(), None);
+    }
 
     #[test]
     fn waiting_reply_warns_against_resend() {
@@ -313,10 +347,7 @@ mod tests {
         use adw::subclass::prelude::*;
         use glib::prelude::*;
         skip_without_gtk!();
-        let app = crate::application::MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gtk::gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         let room = |id: &str| -> RoomObject { crate::test_support::room_object(id, id) };
         let window = ChatWindow::new(&app);
         let view = window.imp().tab_view.get();

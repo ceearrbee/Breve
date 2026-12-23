@@ -10,8 +10,6 @@ and running on Wayland. It's laid out like the classic instant messengers: a
 buddy list, a window or tab for each conversation, and dense, colorful rows.
 [README.md](README.md) describes what it does today.
 
-This document explains how the code is organized and what every change needs.
-
 ## Language
 
 Text that users read is plain English in the style of the GNOME Human
@@ -20,17 +18,16 @@ Use verbs, possessives and contractions, and keep sentences short. Comments in
 the code follow their own rules. See [Comments](#comments).
 
 - [docs/ste/STYLE.md](docs/ste/STYLE.md) has the style rules.
+  Read it before writing text.
 - [docs/ste/terms.md](docs/ste/terms.md) has the one term to use for each
   concept in user-facing text.
 - `just ste` reports filler words, Latin abbreviations and British spelling.
   `just check` runs the same check.
 
-Read `docs/ste/STYLE.md` before writing text for this repository.
-
 ## Design and visual language
 
 Breve adds color and density on top of plain Adwaita and follows the GNOME
-HIG. Color, density, avatars and the sender palette set the tone. UI text
+HIG. Color, density, avatars and the sender palette set the tone, and UI text
 stays plain. To make a screen feel warmer, change the visual tokens.
 
 - Use libadwaita widgets and patterns, so the app follows the system's light,
@@ -173,6 +170,7 @@ without an unstable flag. Then it moves to the stable form.
 | Status line | MSC4426 `m.status` (SDK feature `unstable-msc4426`) | Classic presence is off on many homeservers. |
 | Sticker packs Breve writes | MSC2545 as `im.ponies.*` | Other clients only read this form. Breve also reads the stable `m.image_pack`. |
 | Bans that delete messages | MSC4293 | Homeservers without support ignore it, and Breve deletes the messages itself. |
+| Parental Controls invite list | MSC4155 `org.matrix.msc4155.invite_permission_config` | Only this MSC lets invites from some people through. Without the list, Breve writes the stable `m.invite_permission_config`, and it declines refused invites itself. |
 | Voice messages | MSC3245, MSC1767 | Every client that plays voice messages reads this form. |
 | Polls | MSC3381, unstable form | Other clients send this form. Breve also reads and counts the stable form. |
 | Widgets | MSC2762, MSC2873, `im.vector.modular.widgets`, `io.element.widgets.layout`, SDK feature `experimental-widgets` | Widgets have no stable form yet. |

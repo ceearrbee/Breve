@@ -4,7 +4,6 @@ use gtk::gdk;
 
 use crate::support::session_scope::{LocalScoped, LocalScopedKey};
 
-// Each image is at most `crate::models::avatar::PREVIEW_EDGE` square.
 const KEPT: usize = 64;
 
 thread_local! {
@@ -13,7 +12,6 @@ thread_local! {
         const { LocalScoped::new(VecDeque::new) };
 }
 
-/// Beyond [`KEPT`] images, the oldest is dropped.
 pub(crate) fn remember_preview_image(url: &str, picture: &gdk::Paintable) {
     PREVIEW_IMAGES.with_borrow_mut(|pictures| {
         pictures.retain(|(kept, _)| kept != url);

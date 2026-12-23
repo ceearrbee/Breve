@@ -1,7 +1,7 @@
-//! Recent Messages section. Nothing a member wrote shows until the user asks. The section starts
-//! covered at each selection, and shown messages are text only.
+//! Nothing a member wrote shows until the user asks. Shown messages are text only.
 
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::{note, section, Data, PeekState};
 use crate::matrix::room_preview::Preview;
@@ -9,21 +9,21 @@ use crate::room_directory::RoomDirectoryDialog;
 
 impl RoomDirectoryDialog {
     pub(super) fn render_messages(&self, slot: &gtk::Box, data: &Data) {
-        let content = section(slot, &gettextrs::gettext("Recent Messages"));
+        let content = section(slot, &gettext("Recent Messages"));
         if !data.room.world_readable {
-            content.append(&note(&gettextrs::gettext(
+            content.append(&note(&gettext(
                 "Only members can read this room's messages.",
             )));
             return;
         }
         match &data.peek {
             PeekState::Covered => {
-                let warning = gettextrs::gettext(
+                let warning = gettext(
                     "Recent messages can contain text or links that you didn't ask to see. Breve shows text only.",
                 );
                 content.append(&note(&warning));
                 let show = gtk::Button::builder()
-                    .label(gettextrs::gettext("Show Recent Messages"))
+                    .label(gettext("Show Recent Messages"))
                     .halign(gtk::Align::Start)
                     .build();
                 show.update_property(&[gtk::accessible::Property::Description(&warning)]);
@@ -37,30 +37,28 @@ impl RoomDirectoryDialog {
             }
             PeekState::Shown(Preview::Read(peek)) => {
                 if peek.lines.is_empty() {
-                    content.append(&note(&gettextrs::gettext("No recent messages.")));
+                    content.append(&note(&gettext("No recent messages.")));
                 }
                 for line in &peek.lines {
                     content.append(&peek_row(line));
                 }
                 let cover = gtk::Button::builder()
-                    .label(gettextrs::gettext("Hide Messages"))
+                    .label(gettext("Hide Messages"))
                     .halign(gtk::Align::Start)
                     .build();
                 cover.connect_clicked(weak!(self as dialog, move |_| dialog.cover_messages()));
                 content.append(&cover);
             }
-            PeekState::Shown(Preview::NoCopy) => content.append(&note(&gettextrs::gettext(
+            PeekState::Shown(Preview::NoCopy) => content.append(&note(&gettext(
                 "Message previews aren't available until you join.",
             ))),
-            PeekState::Shown(Preview::NotReadable) => content.append(&note(&gettextrs::gettext(
+            PeekState::Shown(Preview::NotReadable) => content.append(&note(&gettext(
                 "Only members can read this room's messages.",
             ))),
             PeekState::Shown(Preview::Unavailable) => {
-                content.append(&note(&gettextrs::gettext(
-                    "Breve couldn't load the messages.",
-                )));
+                content.append(&note(&gettext("Breve couldn't load the messages.")));
                 let again = gtk::Button::builder()
-                    .label(gettextrs::gettext("Try Again"))
+                    .label(gettext("Try Again"))
                     .halign(gtk::Align::Start)
                     .build();
                 again.connect_clicked(weak!(self as dialog, move |_| dialog.reveal_messages()));
@@ -96,8 +94,6 @@ impl RoomDirectoryDialog {
         );
     }
 
-    // Moves focus to the section's last control, such as Hide Messages, after a build removed the
-    // button that had it.
     fn focus_last_in_messages(&self) {
         let last = self
             .slots()
@@ -117,7 +113,6 @@ impl RoomDirectoryDialog {
     }
 }
 
-// The sender, dimmed, and the text. Breve's own text is dimmed too.
 fn peek_row(line: &crate::domain::directory::peek_lines::PeekLine) -> gtk::Box {
     let row = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)

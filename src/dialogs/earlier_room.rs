@@ -1,14 +1,11 @@
-//! Follows an upgraded room back to its predecessor. If the user hasn't joined the predecessor, a
-//! dialog names it first, then the room is joined and opened.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Room;
 
 thread_local! {
     static RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-// Clears [`RUNNING`] when the work ends, even if its window closed first.
 struct Running;
 
 impl Running {
@@ -24,9 +21,7 @@ impl Drop for Running {
     }
 }
 
-/// `busy` is true while a request runs and the caller can disable its control.
 pub(crate) fn follow(anchor: &gtk::Widget, room: Room, busy: impl Fn(bool) + Clone + 'static) {
-    // Ignore a second click while the lookup runs, so only one dialog opens.
     if RUNNING.with(std::cell::Cell::get) {
         return;
     }
@@ -39,14 +34,13 @@ pub(crate) fn follow(anchor: &gtk::Widget, room: Room, busy: impl Fn(bool) + Clo
         move |anchor, facts| {
             drop(running);
             busy(false);
-            // The window already says the action stopped.
             let Ok(facts) = facts else {
                 return;
             };
             let Some(facts) = facts else {
                 crate::support::widgets::toast_near(
                     anchor,
-                    &gettextrs::gettext("Couldn't get the details of the earlier room. Try again."),
+                    &gettext("Couldn't get the details of the earlier room. Try again."),
                 );
                 return;
             };
@@ -72,7 +66,12 @@ pub(crate) fn follow(anchor: &gtk::Widget, room: Room, busy: impl Fn(bool) + Clo
                     }
                 },
             );
-            dialog.present(Some(anchor));
+            let parent = anchor.clone();
+            crate::support::parent_prompt::when_allowed(
+                anchor.upcast_ref(),
+                crate::domain::parental::Limit::Joining,
+                move || dialog.present(Some(&parent)),
+            );
         },
     );
 }
@@ -98,7 +97,7 @@ fn open(anchor: &gtk::Widget, room: Room, busy: impl Fn(bool) + 'static) {
                 Ok(None) => {}
                 Err(error) => crate::moderation::report_failure(
                     anchor,
-                    &gettextrs::gettext("Couldn't open the earlier room."),
+                    &gettext("Couldn't open the earlier room."),
                     &error.to_string(),
                 ),
             }

@@ -1,5 +1,3 @@
-//! Room header facts, re-emitted when the topic, membership, encryption or power levels change.
-
 use matrix_sdk::Room;
 use tokio::sync::mpsc;
 
@@ -8,6 +6,8 @@ pub(crate) struct HeaderFacts {
     pub(crate) topic: Option<String>,
     pub(crate) members: u64,
     pub(crate) encrypted: Option<bool>,
+    /// Anyone can join. False while the join rule isn't known.
+    pub(crate) public: bool,
     pub(crate) can_invite: bool,
 }
 
@@ -16,6 +16,7 @@ pub(crate) async fn header_facts(room: &Room) -> HeaderFacts {
         topic: room.topic(),
         members: room.active_members_count(),
         encrypted: super::encryption_of(room).await,
+        public: super::join_kind_of_room(room) == crate::domain::join_rule::JoinKind::Public,
         can_invite: super::invite_power(room).await.can,
     }
 }
@@ -24,7 +25,6 @@ pub(crate) fn watch_header(room: Room) -> mpsc::UnboundedReceiver<HeaderFacts> {
     watch(room, |room| async move { header_facts(&room).await })
 }
 
-/// What the user's power level permits in room settings.
 // One flag per gated control.
 #[expect(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,7 +66,6 @@ async fn power_levels_text(room: &Room) -> Option<String> {
     })
 }
 
-/// For views that read more levels than [`PowerGates`] holds.
 pub(crate) fn watch_power_levels(room: Room) -> mpsc::UnboundedReceiver<Option<String>> {
     watch(room, |room| async move { power_levels_text(&room).await })
 }
@@ -103,14 +102,13 @@ where
 #[cfg(test)]
 mod tests {
     use matrix_sdk::ruma::room_id;
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 
     #[async_test]
     async fn test_new_topic_reaches_header() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let id = room_id!("!head:localhost");
         let f = EventFactory::new().sender(client.user_id().expect("signed in"));
         let room = server
@@ -137,12 +135,34 @@ mod tests {
     }
 
     #[async_test]
+    async fn test_public_rule_reaches_header() {
+        use matrix_sdk::ruma::events::room::join_rules::JoinRule;
+        let (server, client) = crate::test_support::mock_client().await;
+        let id = room_id!("!open:localhost");
+        let f = EventFactory::new().sender(client.user_id().expect("signed in"));
+        let room = server.sync_joined_room(&client, id).await;
+        let mut facts = super::watch_header(room);
+        assert!(!facts.recv().await.expect("the first facts").public);
+
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(id).add_state_event(f.room_join_rules(JoinRule::Public)),
+            )
+            .await;
+        let next = tokio::time::timeout(std::time::Duration::from_secs(5), facts.recv())
+            .await
+            .expect("in time")
+            .expect("the new facts");
+        assert!(next.public);
+    }
+
+    #[async_test]
     async fn test_power_change_reaches_gates() {
         use matrix_sdk::ruma::{int, user_id, RoomVersionId};
         use std::collections::BTreeMap;
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let own = client.user_id().expect("signed in").to_owned();
         let alice = user_id!("@alice:localhost");
         let id = room_id!("!gates:localhost");
@@ -187,8 +207,7 @@ mod tests {
         use matrix_sdk::ruma::{int, user_id, RoomVersionId};
         use std::collections::BTreeMap;
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let alice = user_id!("@alice:localhost");
         let id = room_id!("!levels:localhost");
         let f = EventFactory::new().room(id);

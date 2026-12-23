@@ -1,5 +1,5 @@
-//! Handles the room state that holds widgets. It reads both event types and writes only the
-//! legacy one. A widget under `m.widget` alone is invisible to every deployed client.
+//! Writes only the legacy type: a widget under `m.widget` alone is invisible to every deployed
+//! client.
 
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::events::StateEventType;
@@ -10,21 +10,18 @@ use serde_json::{Map, Value};
 use super::layout::Layout;
 use super::parse::{apply_layout, changed_content, merge, parse_widget, RoomWidget};
 
-/// Read by every deployed client and written by the app.
 pub(crate) const LEGACY_TYPE: &str = "im.vector.modular.widgets";
 pub(super) const MODERN_TYPE: &str = "m.widget";
-/// Writes change the layout for everybody; [`super::layout`] requires the power level.
 pub(super) const LAYOUT_TYPE: &str = "io.element.widgets.layout";
 
-/// Pinned widgets first, the rest by name. A failed read is an error, never an empty list, which
-/// keeps a room with no widgets distinct from a room that did not answer.
+/// A failed read is an error, never an empty list, which keeps a room with no widgets distinct from
+/// a room that did not answer.
 pub(crate) async fn load_room_widgets(room: &Room) -> Result<Vec<RoomWidget>, String> {
     room_state(room)
         .await
         .map(|state| widgets_from_state(&state))
 }
 
-/// A failed read is an error, while no layout event gives an empty layout.
 pub(crate) async fn load_room_layout(room: &Room) -> Result<Layout, String> {
     room_state(room)
         .await
@@ -40,8 +37,7 @@ pub(crate) fn can_manage(power_levels: &RoomPowerLevels, user: &UserId) -> bool 
     power_levels.user_can_send_state(user, StateEventType::from(LEGACY_TYPE))
 }
 
-/// Writes the legacy type only. A change reads the event from the homeserver first and keeps its
-/// `data` and unknown keys. A widget that exists only under `m.widget` supplies its content.
+/// A change reads the event from the homeserver first and keeps its `data` and unknown keys.
 pub(crate) async fn save_widget(
     room: &Room,
     state_key: &str,
@@ -65,8 +61,6 @@ pub(crate) async fn save_widget(
     send(room, state_key, content).await
 }
 
-/// Reads one state event from the homeserver. No event gives an empty object. A refusal is a
-/// refused read and names no power level.
 pub(super) async fn fetch_state(
     room: &Room,
     event_type: &str,
@@ -78,8 +72,8 @@ pub(super) async fn fetch_state(
         .map_err(|error| crate::domain::error_text::Failure::from(error).into_read())
 }
 
-/// Blanks the content in each event type that holds the widget. The list reads both. A redaction
-/// would not remove state.
+/// A redaction would not remove state, so this blanks the content in each event type that holds the
+/// widget.
 pub(crate) async fn remove_widget(
     room: &Room,
     state_key: &str,
@@ -114,7 +108,6 @@ async fn send_as(
 ) -> Result<(), crate::domain::error_text::Failure> {
     room.send_state_event_raw(event_type, state_key, content)
         .await?;
-    // What we hold is the room without this change in it.
     super::cache::forget(room.room_id());
     Ok(())
 }
@@ -152,7 +145,7 @@ fn widgets_of(state: &[StateEnvelope], event_type: &str) -> Vec<RoomWidget> {
 }
 
 // Fetches from the homeserver: sliding sync requests fixed state types and the store holds no
-// widgets. `super::cache` keeps the answer for a while.
+// widgets.
 async fn room_state(room: &Room) -> Result<Vec<StateEnvelope>, String> {
     if let Some(kept) = super::cache::get(room.room_id()) {
         return Ok(kept);
@@ -174,14 +167,13 @@ async fn room_state(room: &Room) -> Result<Vec<StateEnvelope>, String> {
         kept = state.len(),
         "widget state read"
     );
-    // A failure is not an answer and is not held.
     super::cache::put_if_fresh(room.room_id(), &state, started);
     Ok(state)
 }
 
 const WIDGET_TYPES: [&str; 3] = [LEGACY_TYPE, MODERN_TYPE, LAYOUT_TYPE];
 
-/// Fields are optional: an invited room's state has no sender or timestamp.
+/// Invited-room state has no sender or timestamp.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub(super) struct StateEnvelope {
     #[serde(rename = "type")]
@@ -195,9 +187,7 @@ pub(super) struct StateEnvelope {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
+    use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
     use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
     use matrix_sdk::ruma::{int, user_id};
     use serde_json::json;
@@ -206,17 +196,10 @@ mod tests {
         can_manage, layout_from_state, load_room_widgets, save_widget, widgets_from_state,
         widgets_of, StateEnvelope, LAYOUT_TYPE, LEGACY_TYPE, MODERN_TYPE,
     };
+    use crate::test_support::levels_of as levels;
 
     const CALL_URL: &str = "https://call.example.org/";
     const BOARD_URL: &str = "https://board.example.org/";
-
-    fn levels(content: RoomPowerLevelsEventContent) -> RoomPowerLevels {
-        RoomPowerLevels::new(
-            RoomPowerLevelsSource::Original(content),
-            &AuthorizationRules::V11,
-            Vec::new(),
-        )
-    }
 
     fn event(event_type: &str, state_key: &str, content: serde_json::Value) -> StateEnvelope {
         StateEnvelope {
@@ -393,15 +376,11 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_failed_read_not_held() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::ResponseTemplate;
 
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!failed:localhost"),
-        )
-        .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!failed:localhost"))
+                .await;
         state_answers(&server, ResponseTemplate::new(500), 1).await;
         state_answers(
             &server,
@@ -483,15 +462,11 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_change_resends_data_and_extras() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::ResponseTemplate;
 
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!change:localhost"),
-        )
-        .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!change:localhost"))
+                .await;
         get_answers(
             &server,
             LEGACY_PATH,
@@ -520,15 +495,12 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_refused_read_not_refused_write() {
         use crate::domain::error_text::Reason;
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
         use wiremock::ResponseTemplate;
 
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!hidden:localhost"),
-        )
-        .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!hidden:localhost"))
+                .await;
         get_answers(
             &server,
             LEGACY_PATH,
@@ -546,15 +518,11 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_modern_widget_change_preserves_data() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::ResponseTemplate;
 
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!modern:localhost"),
-        )
-        .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!modern:localhost"))
+                .await;
         get_answers(&server, LEGACY_PATH, not_found()).await;
         get_answers(
             &server,
@@ -577,15 +545,11 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_failed_read_blocks_change() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::ResponseTemplate;
 
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!broken:localhost"),
-        )
-        .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!broken:localhost"))
+                .await;
         get_answers(&server, LEGACY_PATH, ResponseTemplate::new(500)).await;
         put_expects(&server, LEGACY_PATH, 0, |_| true).await;
 
@@ -596,7 +560,6 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_removal_empties_each_holding_event() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::ResponseTemplate;
 
         let held = || {
@@ -604,11 +567,9 @@ mod tests {
                 .set_body_json(json!({ "type": "m.custom", "url": CALL_URL, "name": "Old" }))
         };
         for (legacy, modern) in [(false, true), (true, true), (true, false)] {
-            let server = MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(
-                &server,
-                matrix_sdk::ruma::room_id!("!gone:localhost"),
-            )
+            let (server, room) = crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!(
+                "!gone:localhost"
+            ))
             .await;
             get_answers(
                 &server,
@@ -633,15 +594,11 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_failed_read_blocks_removal() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::ResponseTemplate;
 
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!broken:localhost"),
-        )
-        .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!broken:localhost"))
+                .await;
         get_answers(&server, LEGACY_PATH, ResponseTemplate::new(500)).await;
         get_answers(&server, MODERN_PATH, ResponseTemplate::new(500)).await;
         put_expects(&server, LEGACY_PATH, 0, is_empty_body).await;

@@ -1,4 +1,3 @@
-//! oo7's names on Windows, where oo7 doesn't build. The keyring is a file under DPAPI.
 #![expect(
     clippy::unused_async,
     clippy::unused_async_trait_impl,
@@ -68,7 +67,6 @@ pub(crate) enum Keyring {
 }
 
 impl Keyring {
-    /// The items whose attributes include all of `wanted`, in file order.
     pub(crate) async fn search_items(&self, wanted: &HashMap<&str, &str>) -> Result<Vec<Item>> {
         match self {
             Self::File(file) => Ok(file
@@ -205,7 +203,6 @@ fn crypt(bytes: &[u8], seal: bool) -> std::io::Result<Vec<u8>> {
 
 // Only a lost key or foreign bytes make the file unreadable for good. Any other failure can pass.
 fn unreadable(error: std::io::Error) -> Error {
-    // ERROR_INVALID_DATA, NTE_BAD_DATA and NTE_BAD_KEY_STATE.
     const LOST: [u32; 3] = [13, 0x8009_0005, 0x8009_000B];
     match error.raw_os_error() {
         Some(code) if LOST.contains(&code.cast_unsigned()) => Error::Foreign(error),
@@ -213,7 +210,6 @@ fn unreadable(error: std::io::Error) -> Error {
     }
 }
 
-// Tests off Windows: any reversible change shows a read or write that skips it.
 #[cfg(not(windows))]
 #[expect(
     clippy::unnecessary_wraps,
@@ -229,10 +225,9 @@ pub(crate) mod file {
 
     use super::{crypt, unreadable, Error, Result, Secret};
 
-    /// Reads the file on each call. A change after another process's write fails with `Changed`.
+    /// A change after another process's write fails with `Changed`.
     pub(crate) struct Keyring {
         path: PathBuf,
-        // The file's bytes at the last read or write here; `None` for no file.
         seen: std::sync::Mutex<Option<Vec<u8>>>,
     }
 
@@ -246,7 +241,7 @@ pub(crate) mod file {
     }
 
     impl Keyring {
-        /// A missing file is an empty keyring. A damaged one fails here and is left as it is.
+        /// A damaged file fails here and is left as it is.
         pub(crate) async fn load(path: impl AsRef<Path>, _password: Secret) -> Result<Self> {
             let keyring = Self {
                 path: path.as_ref().to_owned(),
@@ -256,7 +251,6 @@ pub(crate) mod file {
             Ok(keyring)
         }
 
-        // A keyring in a new folder that the test run keeps.
         #[cfg(test)]
         pub(crate) async fn temporary(secret: Secret) -> Result<Self> {
             let dir = tempfile::tempdir()?.keep();
@@ -302,12 +296,11 @@ pub(crate) mod file {
             Self::parse(bytes.as_deref())
         }
 
-        // Writes beside the file, then renames over it. A stop midway keeps the old file.
         fn write(&self, items: &[Item]) -> Result<()> {
             if let Some(dir) = self.path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            // Each process uses its own name, so two processes that share the file never write
+            // Each process uses its own temp name, so two processes that share the file never write
             // one temp file.
             let next = self
                 .path
@@ -336,7 +329,6 @@ pub(crate) mod file {
             Ok(())
         }
 
-        /// Adds the item at the end. With `replace`, items with the same attributes go first.
         pub(crate) async fn create_item(
             &self,
             label: &str,

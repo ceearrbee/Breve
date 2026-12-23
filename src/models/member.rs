@@ -8,6 +8,7 @@ use super::avatar;
 use super::identity::Source;
 use super::IdentityObject;
 use crate::domain::member_sections::MemberOrder;
+use crate::domain::user_trust::TrustState;
 use crate::matrix::power::Role;
 use crate::matrix::MemberInfo;
 
@@ -20,9 +21,7 @@ mod imp {
     #[derive(Default, Properties)]
     #[properties(wrapper_type = super::MemberObject)]
     pub struct MemberObject {
-        /// Requests made, at most [`super::AVATAR_ATTEMPTS`].
         pub avatar_attempts: Cell<u8>,
-        /// Set while an avatar fetch runs. A second bind starts no other.
         pub avatar_in_flight: Cell<bool>,
         #[property(get, set)]
         pub user_id: RefCell<String>,
@@ -34,10 +33,8 @@ mod imp {
         pub muted: Cell<bool>,
         #[property(get, set)]
         pub default_level: Cell<i64>,
-        /// The signed-in user's power level, the highest level they can give.
         #[property(get, set)]
         pub own_level: Cell<i64>,
-        /// Badge text "Owner", "Admin", "Moderator" or "Muted", or empty for no badge.
         #[property(get, set)]
         pub power_role: RefCell<String>,
         #[property(get, set)]
@@ -50,7 +47,6 @@ mod imp {
         pub can_change_power: Cell<bool>,
         #[property(get, set)]
         pub can_redact_others: Cell<bool>,
-        /// From the user's global profile.
         #[property(get, set)]
         pub in_a_call: Cell<bool>,
         #[property(get, set)]
@@ -59,10 +55,10 @@ mod imp {
         pub call_line: RefCell<String>,
         #[property(get, set)]
         pub status: RefCell<String>,
-        /// Whether a bridge declared this account as one it manages.
         #[property(get, set)]
         pub is_service: Cell<bool>,
-        /// `None` falls back to initials.
+        #[property(get, set, builder(TrustState::default()))]
+        pub trust: Cell<TrustState>,
         #[property(get, set, nullable)]
         pub avatar: RefCell<Option<gdk::Paintable>>,
     }
@@ -87,7 +83,7 @@ glib::wrapper! {
     pub struct MemberObject(ObjectSubclass<imp::MemberObject>);
 }
 
-// A "no avatar" answer and a failure look the same. A second bind tries once more.
+// A "no avatar" answer and a failure look the same, so a second bind tries once more.
 const AVATAR_ATTEMPTS: u8 = 2;
 
 impl MemberObject {
@@ -100,8 +96,7 @@ impl MemberObject {
             info.name_ambiguous,
             user_id,
         ));
-        // The link cache holds the name the timeline shows. A user ID isn't a name,
-        // so `remember_user` skips it.
+        // A user ID isn't a name, so `remember_user` skips it.
         let shown = crate::matrix::name_or_id_marked(
             info.display_name.as_deref(),
             info.name_ambiguous,
@@ -129,6 +124,21 @@ impl MemberObject {
         obj
     }
 
+    pub(crate) fn read_trust(&self, room: &Room) {
+        let Ok(user_id) = OwnedUserId::try_from(self.user_id()) else {
+            return;
+        };
+        let client = room.client();
+        crate::support::widgets::on_tokio_ok(
+            self,
+            async move { crate::matrix::trust_state(&client, &user_id).await },
+            |member, state| match state {
+                Ok(state) => member.set_trust(state),
+                Err(error) => tracing::debug!(%error, "failed to read a member's trust"),
+            },
+        );
+    }
+
     pub(crate) fn mark_room_call(&self, in_room_call: bool) {
         if self.in_room_call() == in_room_call {
             return;
@@ -144,8 +154,7 @@ impl MemberObject {
         Role::from_facts(self.power_level(), self.default_level(), self.muted())
     }
 
-    /// Fetches this member's avatar once into `avatar`. State lives on the item, which lets a late
-    /// download reach the right row. Only visible rows bind.
+    /// A late download reaches the right row as the fetch state lives on the item.
     pub(crate) fn fetch_avatar(&self, room: Room) {
         let attempts = self.imp().avatar_attempts.get();
         if self.avatar().is_some()
@@ -161,7 +170,6 @@ impl MemberObject {
         self.imp().avatar_in_flight.set(true);
         let obj = self.clone();
         glib::spawn_future_local(async move {
-            // A panic in the fetch also clears the flag. A later bind tries again.
             let bytes = crate::support::runtime::spawn_tokio(async move {
                 avatar::member_avatar(&room, &user_id).await
             })
@@ -172,21 +180,18 @@ impl MemberObject {
                     obj.set_avatar(Some(paintable));
                 }
             }
-            // Cleared after the decode. A bind during a slow decode doesn't start a
-            // second download.
+            // Cleared after the decode, so a bind during a slow decode doesn't start a second
+            // download.
             obj.imp().avatar_in_flight.set(false);
         });
     }
 }
 
-/// Nickname, then homeserver name, then user ID. The nickname also sorts the list. Extends
-/// [`crate::matrix::name_or_id`], and every widget that names a user calls this.
 pub(crate) fn display_name_or_id(display_name: Option<&str>, user_id: &str) -> String {
     let fallback = crate::matrix::name_or_id(display_name, user_id);
     crate::contacts::display_name(user_id, &fallback)
 }
 
-// `display_name_or_id` with the user ID added after a name another member also has.
 fn display_name_marked(display_name: Option<&str>, ambiguous: bool, user_id: &str) -> String {
     let fallback = crate::matrix::name_or_id_marked(display_name, ambiguous, user_id);
     crate::contacts::display_name(user_id, &fallback)
@@ -208,13 +213,10 @@ pub(crate) fn build_member_list(store: &gio::ListStore, members: Vec<MemberInfo>
     super::reduce::splice_changed(store, &people);
 }
 
-// Members per slice of `build_member_list_sliced`. Each is two objects, and 50 000 in one pass
-// blocked the GTK thread for a second.
+// Each member is two objects, and 50 000 in one pass blocked the GTK thread for a second.
 const SLICE: usize = 1000;
 
-/// Fills `store` in `order`. Only this sets member order. A second sorter would split
-/// sections. Works in [`SLICE`] slices between main-loop turns and stops unchanged once `current`
-/// says a newer load won.
+/// Only this sets member order. A second sorter would split sections.
 pub(crate) async fn build_member_list_sliced(
     store: &gio::ListStore,
     members: Vec<MemberInfo>,
@@ -279,9 +281,7 @@ fn identities_of(
     (crate::identity::index::identities_for(&accounts), by_id)
 }
 
-// Sorts within each section: the section leads the key, so each heading gets its rows together.
-// Keys are cached per member. Folding two names on each of the n log n
-// comparisons was slow in a big room.
+// Keys are cached per member, as folding two names on each comparison was slow in a big room.
 fn sort_sources(sources: &mut [Source], order: MemberOrder) {
     use std::cmp::Reverse;
     let section = |source: &Source| crate::domain::member_sections::member_bucket(source.role());
@@ -298,7 +298,6 @@ fn sort_sources(sources: &mut [Source], order: MemberOrder) {
                 crate::support::casefold::key(source.name()),
             )
         }),
-        // A member with no known time goes last in the section.
         MemberOrder::Newest => sources.sort_by_cached_key(|source| {
             (
                 section(source),
@@ -315,7 +314,6 @@ fn identities_by_key(store: &gio::ListStore) -> std::collections::HashMap<String
         .collect()
 }
 
-// Reuses the existing object if the source is unchanged. Its row, avatar and call marks stay.
 fn identity_for_source(
     held: &mut std::collections::HashMap<String, IdentityObject>,
     source: Source,

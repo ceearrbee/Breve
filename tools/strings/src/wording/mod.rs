@@ -18,10 +18,9 @@ pub const SETS: &[Set] = &[
         words: &[
             ("direct messages", "DMs"),
             ("direct message", "DM"),
-            ("homeservers", "providers"),
-            ("homeserver", "provider"),
-            ("servers", "providers"),
-            ("server", "provider"),
+            // A Discord server is a Matrix space, so a Matrix server is named in full.
+            ("servers", "homeservers"),
+            ("server", "homeserver"),
             ("spaces", "servers"),
             ("space", "server"),
             ("rooms", "channels"),
@@ -33,10 +32,6 @@ pub const SETS: &[Set] = &[
         words: &[
             ("direct messages", "DMs"),
             ("direct message", "DM"),
-            ("homeservers", "providers"),
-            ("homeserver", "provider"),
-            ("servers", "providers"),
-            ("server", "provider"),
             ("spaces", "workspaces"),
             ("space", "workspace"),
             ("rooms", "channels"),
@@ -227,7 +222,7 @@ mod tests {
         assert_eq!(discord("roomy spaceship"), "roomy spaceship");
         assert_eq!(discord("room_id Ctrl+Space"), "room_id Ctrl+Space");
         assert_eq!(discord("mxc://server/media"), "mxc://server/media");
-        assert_eq!(discord("Homeserver"), "Provider");
+        assert_eq!(discord("Homeserver"), "Homeserver");
     }
 
     #[test]
@@ -253,12 +248,18 @@ mod tests {
     }
 
     #[test]
-    fn matrix_server_becomes_provider() {
+    fn matrix_server_named_in_full() {
         assert_eq!(
             discord("Public rooms on many servers"),
-            "Public channels on many providers"
+            "Public channels on many homeservers"
         );
+        assert_eq!(discord("Your homeserver"), "Your homeserver");
         assert_eq!(discord("Join Space"), "Join Server");
+        let slack = set("slack").unwrap();
+        assert_eq!(
+            rewrite("Rooms on this server", slack),
+            "Channels on this server"
+        );
     }
 
     #[test]

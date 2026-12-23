@@ -1,26 +1,20 @@
-//! Room listings group of the Privacy page: one switch per public room listing in Join a Room,
-//! plus bridge search. An off listing is removed from that dialog's server menu.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 pub(super) fn fill(group: &adw::PreferencesGroup) {
     let bridges = adw::SwitchRow::builder()
-        .title(gettextrs::gettext("Look for bridges before you join"))
-        .subtitle(gettextrs::gettext(
+        .title(gettext("Look for bridges before you join"))
+        .subtitle(gettext(
             "Lists public room bridges from your homeserver without member messages",
         ))
         .build();
     crate::support::widgets::connect_key_row(&bridges, crate::settings::DIRECTORY_FIND_BRIDGES);
     group.add(&bridges);
-    let off = crate::settings::directory_listings_off();
+    let off = crate::settings::DIRECTORY_LISTINGS_OFF.get();
     for listing in crate::domain::directory_servers::listings() {
         let row = adw::SwitchRow::builder()
-            .title(gettextrs::gettext(listing.title))
-            .subtitle(format!(
-                "{} · {}",
-                gettextrs::gettext(listing.about),
-                listing.server
-            ))
+            .title(gettext(listing.title))
+            .subtitle(format!("{} · {}", gettext(listing.about), listing.server))
             .active(!off.iter().any(|server| server == listing.server))
             .build();
         let server = listing.server;

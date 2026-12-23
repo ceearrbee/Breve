@@ -1,5 +1,4 @@
-//! Columns of the "Who can change each setting" table, one per role level in use. An action sits
-//! in the column of the lowest role that can do it, and other levels are Custom. Pure logic.
+use gettextrs::gettext;
 
 use crate::matrix::power::{ADMIN, MODERATOR};
 
@@ -17,16 +16,14 @@ pub(super) enum Column {
 impl Column {
     pub(super) fn label(self) -> String {
         match self {
-            Self::Member => gettextrs::gettext("Member"),
-            Self::Moderator => gettextrs::gettext("Moderator"),
-            Self::Admin => gettextrs::gettext("Admin"),
-            Self::Owner => gettextrs::gettext("Owner"),
+            Self::Member => gettext("Member"),
+            Self::Moderator => gettext("Moderator"),
+            Self::Admin => gettext("Admin"),
+            Self::Owner => gettext("Owner"),
         }
     }
 }
 
-/// Only a room with owners has an Owner column. A role at the default level has no column of its
-/// own, as Member covers it.
 pub(super) fn columns(default: i64, has_owners: bool) -> Vec<(Column, i64)> {
     let mut columns = vec![(Column::Member, default)];
     let roles = [(Column::Moderator, MODERATOR), (Column::Admin, ADMIN)];
@@ -42,12 +39,9 @@ pub(super) fn columns(default: i64, has_owners: bool) -> Vec<(Column, i64)> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Held {
     Column(usize),
-    /// A level that matches no column. A row of rules at different levels shows the highest, the
-    /// only level that allows the whole action.
     Custom(i64),
 }
 
-/// A row with no rules selects no column.
 pub(super) fn held(levels: &[i64], columns: &[(Column, i64)]) -> Held {
     let Some(highest) = levels.iter().copied().max() else {
         return Held::Custom(0);
@@ -68,7 +62,6 @@ pub(super) fn level_of(held: Held, columns: &[(Column, i64)]) -> i64 {
     }
 }
 
-/// A column or row above the user's level `own` can't be picked, and nothing can when `read_only`.
 pub(super) fn can_pick(column: i64, row: i64, own: i64, read_only: bool) -> bool {
     !read_only && column <= own && row <= own
 }
@@ -84,7 +77,7 @@ pub(super) fn held_label(held: Held, columns: &[(Column, i64)]) -> String {
 }
 
 pub(super) fn custom_label(level: i64) -> String {
-    gettextrs::gettext("Custom · {level}").replace("{level}", &level.to_string())
+    gettext("Custom · {level}").replace("{level}", &level.to_string())
 }
 
 #[cfg(test)]

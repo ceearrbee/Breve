@@ -1,16 +1,14 @@
-//! Counts GIF and WebP frames by walking blocks. Long animations are refused before decoding.
-
 pub(super) fn frame_count(bytes: &[u8]) -> Option<usize> {
     gif_frames(bytes).or_else(|| webp_frames(bytes))
 }
 
-/// Checks the magic bytes for GIF or WebP. A sender can declare `image/gif` for any file.
+/// Checks magic bytes, as a sender can declare `image/gif` for any file.
 pub(crate) fn may_animate(bytes: &[u8]) -> bool {
     bytes.starts_with(b"GIF8") || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))
 }
 
-/// Whether `bytes` fits [`crate::domain::avatar_motion::log_animation_fits`]. A GIF or WebP with
-/// uncountable frames is refused. The loader keeps frames read before a cut.
+/// Whether `bytes` fits [`crate::domain::avatar_motion::log_animation_fits`]. Uncountable frames
+/// are refused: the loader keeps frames read before a cut.
 pub(crate) fn log_animation_fits_bytes(bytes: &[u8]) -> bool {
     let Some(frames) = frame_count(bytes) else {
         return !may_animate(bytes);

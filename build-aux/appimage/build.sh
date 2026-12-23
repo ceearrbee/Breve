@@ -493,10 +493,8 @@ for library in libharfbuzz.so.0 libfreetype.so.6 libfontconfig.so.1; do
     exit 1
 done
 
-# These libraries came with gst-libav's FFmpeg. FFmpeg is gone from the bundle, and with it samba
-# (libavformat), tesseract (libavfilter) and shaderc (libplacebo): they require a newer glibc than
-# many machines have, and a Matrix client needs none of them. The build stops if one comes back, and
-# names what needs it.
+# samba, tesseract and shaderc require a newer glibc than many machines have, and a Matrix client
+# needs none of them. The build stops if one is in the bundle, and names what needs it.
 consumers_of() { # soname
     while IFS= read -r -d '' file; do
         if readelf -d "$file" 2>/dev/null | grep -q "Shared library: \[$1"; then

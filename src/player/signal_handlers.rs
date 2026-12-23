@@ -1,5 +1,3 @@
-//! Signal handlers of the player: clicks, the bar, the pointer, keys and the stream.
-
 use std::time::Instant;
 
 use adw::subclass::prelude::*;
@@ -9,7 +7,6 @@ use gtk::prelude::*;
 use super::controls::Controls;
 use super::Player;
 
-/// A click toggles play. A double click opens the viewer, or toggles again without one.
 pub(super) fn picture(player: &Player, offload: &gtk::GraphicsOffload) {
     let click = gtk::GestureClick::new();
     click.set_button(gdk::BUTTON_PRIMARY);
@@ -103,8 +100,8 @@ pub(super) fn pointer_and_keys(player: &Player) {
     player.add_controller(keys);
 }
 
-/// Follows `stream` for the bar, size and a missing video frame. A retired stream still sends
-/// signals. Each handler acts only while `stream` is the current one.
+/// A retired stream still sends signals, so each handler acts only while `stream` is the current
+/// one.
 pub(super) fn stream(player: &Player, stream: &gtk::MediaFile) {
     let owned = |player: &Player, stream: &gtk::MediaFile| player.imp().owns(stream);
     let refresh = weak!(player, move |stream: &gtk::MediaFile| {
@@ -134,7 +131,6 @@ pub(super) fn stream(player: &Player, stream: &gtk::MediaFile) {
             player.imp().refresh();
         }
     }));
-    // A video shorter than the wait ends first.
     stream.connect_ended_notify(weak!(player, move |stream| {
         if !owned(&player, stream) {
             return;

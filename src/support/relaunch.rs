@@ -1,6 +1,3 @@
-//! Starts Breve again with the same profile, for a setting read only at start. The new process
-//! starts after the main loop ends and waits until this one gives up its bus name or instance lock.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -10,18 +7,16 @@ use gtk::prelude::*;
 use crate::profile::launcher::Install;
 use crate::profile::Profile;
 
-/// Set in the environment of the new process to make it wait for the old one.
 pub(crate) const ENV: &str = "BREVE_RELAUNCH";
 
 static COMMITTED: AtomicBool = AtomicBool::new(false);
 
-/// Call when the quit can no longer be cancelled. Breve restarts once the main loop ends.
 pub(crate) fn commit() {
     COMMITTED.store(true, Ordering::SeqCst);
 }
 
-/// Command for the new process. A Flatpak sandbox ends with its first process, so the
-/// restart goes through the portal with `flatpak-spawn`.
+/// A Flatpak sandbox ends with its first process, so the restart goes through the portal with
+/// `flatpak-spawn`.
 pub(crate) fn command(install: Install, profile: &Profile) -> Option<Vec<String>> {
     match install {
         Install::Flatpak => {
@@ -34,7 +29,6 @@ pub(crate) fn command(install: Install, profile: &Profile) -> Option<Vec<String>
     }
 }
 
-/// Starts the new process if a restart was asked for. Call after the main loop ends.
 #[expect(clippy::expect_used, reason = "build invariant")]
 pub(crate) fn after_exit(profile: &Profile) {
     if !COMMITTED.load(Ordering::SeqCst) {
@@ -56,9 +50,7 @@ pub(crate) fn after_exit(profile: &Profile) {
     }
 }
 
-/// In a restarted process, waits up to 10 s for the old process to release `bus_id` and the
-/// instance lock, and returns false if it still holds them. Call before the log, the instance
-/// claim and the runtime.
+/// Call before the log, the instance claim and the runtime.
 pub(crate) fn wait_for_previous(bus_id: &str, lock: &std::path::Path) -> bool {
     if std::env::var_os(ENV).is_none() {
         return true;

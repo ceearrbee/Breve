@@ -1,6 +1,5 @@
-//! The `im.ponies` image-pack events (MSC2545). Other clients use them, and ruma models only the
-//! stable form. `im.ponies` keeps usage per image, the stable event per pack, so [`images_of`]
-//! copies the pack's usage to each image. Unmodeled fields stay in `rest`, so a write keeps them.
+//! The `im.ponies` image-pack events (MSC2545), which other clients use. ruma models only the
+//! stable form. Unmodeled fields stay in `rest`, so a write keeps them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,21 +8,17 @@ use matrix_sdk::ruma::events::room::ImageInfo;
 use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId};
 use serde::{Deserialize, Serialize};
 
-/// What a pack or one of its images is for. Both events use the same two names.
 pub(crate) use matrix_sdk::ruma::events::room::image_pack::PackUsage;
 
-/// One image of an `im.ponies` pack. An image needs a URL, so it has no `Default`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(crate) struct PackImage {
     pub url: OwnedMxcUri,
-    /// Text for a client to show. The shortcode stands in if it's missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub info: Option<ImageInfo>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub usage: BTreeSet<PackUsage>,
-    /// All other fields in the event, kept so a write preserves them.
     #[serde(default, flatten)]
     pub rest: BTreeMap<String, serde_json::Value>,
 }
@@ -40,16 +35,12 @@ impl PackImage {
     }
 }
 
-/// ruma's stable room pack, renamed so it doesn't clash with the `RoomImagePackEventContent`
-/// of `im.ponies.room_emotes`.
+/// Renamed, as the `im.ponies.room_emotes` type below has the same name.
 pub(crate) use matrix_sdk::ruma::events::room::image_pack::RoomImagePackEventContent as StableRoomPack;
 
-/// The stable `m.image_pack.rooms` account data, holding the room packs a user turned on for
-/// every room.
 pub(crate) use matrix_sdk::ruma::events::image_pack::rooms::ImagePackRoomsEventContent;
 
-/// Converts a stable pack to images, each with the pack's usage. An empty usage set stays
-/// empty, and `stickers::serves` reads that as both usages.
+/// An empty usage set stays empty, and `stickers::serves` reads that as both usages.
 pub(crate) fn images_of(pack: &StableRoomPack) -> BTreeMap<String, PackImage> {
     pack.images
         .iter()
@@ -68,32 +59,26 @@ pub(crate) fn images_of(pack: &StableRoomPack) -> BTreeMap<String, PackImage> {
         .collect()
 }
 
-/// The pack a user owns, in the `im.ponies.user_emotes` account data.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, EventContent)]
 #[ruma_event(type = "im.ponies.user_emotes", kind = GlobalAccountData)]
 pub(crate) struct AccountImagePackEventContent {
     /// Keyed by shortcode.
     #[serde(default)]
     pub images: BTreeMap<String, PackImage>,
-    /// The description of the pack, and anything else it holds.
     #[serde(default, flatten)]
     pub rest: BTreeMap<String, serde_json::Value>,
 }
 
-/// One pack of a room, in the `im.ponies.room_emotes` state event keyed by its state key.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, EventContent)]
 #[ruma_event(type = "im.ponies.room_emotes", kind = State, state_key_type = String)]
 pub(crate) struct RoomImagePackEventContent {
     /// Keyed by shortcode.
     #[serde(default)]
     pub images: BTreeMap<String, PackImage>,
-    /// The description of the pack, and anything else it holds.
     #[serde(default, flatten)]
     pub rest: BTreeMap<String, serde_json::Value>,
 }
 
-/// The name in the `pack` object of an `im.ponies` pack, read from the `rest` fields of a
-/// pack type. `None` if there is no name or it's empty.
 pub(crate) fn pack_name(rest: &BTreeMap<String, serde_json::Value>) -> Option<String> {
     rest.get("pack")?
         .get("display_name")?
@@ -103,23 +88,19 @@ pub(crate) fn pack_name(rest: &BTreeMap<String, serde_json::Value>) -> Option<St
         .map(ToOwned::to_owned)
 }
 
-/// The room packs a user turned on for every room, as `rooms[room ID][state key]` in
-/// `im.ponies.emote_rooms`. The stable `m.image_pack.rooms` has the same shape, but other clients
-/// read this one.
+/// `rooms[room ID][state key]`. The stable `m.image_pack.rooms` has the same shape, but other
+/// clients read this one.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, EventContent)]
 #[ruma_event(type = "im.ponies.emote_rooms", kind = GlobalAccountData)]
 pub(crate) struct EmoteRoomsEventContent {
-    /// State keys of each room's packs, each with an object a client can fill.
     #[serde(default)]
     pub rooms: BTreeMap<OwnedRoomId, BTreeMap<String, serde_json::Value>>,
-    /// Everything else the event holds, kept so a write returns it.
     #[serde(default, flatten)]
     pub rest: BTreeMap<String, serde_json::Value>,
 }
 
 impl EmoteRoomsEventContent {
-    /// Turns the pack with `state_key` in `room_id` on or off. An object that another client
-    /// wrote for a pack that stays on is kept.
+    /// Keeps an object that another client wrote for a pack that stays on.
     pub(crate) fn set(&mut self, room_id: &OwnedRoomId, state_key: &str, on: bool) {
         if on {
             self.rooms

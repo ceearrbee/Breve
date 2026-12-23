@@ -1,15 +1,10 @@
-//! Lead of an `m.emote` (`/me`) in the body label: "* name " in italics before the text.
 //! [`ChatRow::write_body`] is the only writer of that label, so every path adds the lead.
 
 use super::*;
 use crate::models::{emote_line, MentionAvatar};
 
-/// Formats `text` for the body label of an action by `action`, plus its mention avatars. `markup`
-/// says `text` is Pango markup, and the result is always markup. Avatar offsets shift by the lead's
-/// byte length and count from the start of the text Pango parses. An offset that would overflow is
-/// dropped. With no `action`, nothing changes. `alone` says the body has no quote or code besides
-/// `text`. With no words and `alone` (a bare `/me`) the lead shows. A quote or code block alone
-/// gets no lead, and its row hides the label.
+/// `markup` says `text` is Pango markup. The result is always markup. A quote or code block alone
+/// gets no lead.
 pub(super) fn format_action(
     action: Option<&str>,
     text: String,
@@ -39,9 +34,6 @@ pub(super) fn format_action(
 }
 
 impl ChatRow {
-    /// Writes `text` to the body label and places the mention avatars. Returns the label text.
-    /// `revealed` picks the markup with spoilers shown. `markup` and `alone` are as in
-    /// `format_action`.
     pub(super) fn write_body(
         &self,
         item: &TimelineItemObject,
@@ -60,8 +52,8 @@ impl ChatRow {
         let (text, markup, mention_avatars) =
             format_action(action.as_deref(), text, markup, mention_avatars, alone);
         if markup {
-            // `set_markup` sets the label and `use-markup` together; `use-markup` alone would parse
-            // the plain body of a recycled row as markup.
+            // `set_markup` sets `use-markup` too. Setting `use-markup` alone would parse a recycled
+            // row's plain body as markup.
             imp.body_label.set_markup(&text);
         } else {
             imp.body_label.set_use_markup(false);

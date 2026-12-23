@@ -1,15 +1,25 @@
-//! Lists, opens, creates and deletes profiles, and picks the default. Entry point: [`present`].
-//! Rules live in `crate::profile`.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use crate::profile::store::{self, Entry, Roots};
 use crate::profile::{launcher, Profile, ProfileName};
 use crate::support::widgets::icon_button;
 
 pub(crate) fn present(parent: Option<&gtk::Widget>) {
+    let anchor = parent
+        .cloned()
+        .or_else(|| crate::support::toast::shown_window().map(Cast::upcast));
+    if let Some(anchor) = &anchor {
+        let again = anchor.clone();
+        if crate::support::parent_prompt::guard(anchor, move || present(Some(&again))) {
+            return;
+        }
+    } else if crate::support::parent_prompt::asks() {
+        tracing::info!("the Profiles dialog needs a window to ask for the parent password");
+        return;
+    }
     let dialog = adw::Dialog::builder()
-        .title(gettextrs::gettext("Profiles"))
+        .title(gettext("Profiles"))
         .content_width(crate::support::dialog::FORM_WIDTH)
         .build();
     crate::support::dialog::close_on_ctrl_w(&dialog);
@@ -22,8 +32,8 @@ pub(crate) fn present(parent: Option<&gtk::Widget>) {
     dialog.set_child(Some(&toolbar));
 
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Profiles"))
-        .description(gettextrs::gettext(
+        .title(gettext("Profiles"))
+        .description(gettext(
             "Each profile signs in to one account and keeps its own settings. You can open several profiles at the same time.",
         ))
         .build();
@@ -57,7 +67,7 @@ fn profile_row(
     let row = adw::ActionRow::builder()
         .use_markup(false)
         .title(if profile.is_default() {
-            gettextrs::gettext("Main")
+            gettext("Main")
         } else {
             profile.label()
         })
@@ -66,7 +76,7 @@ fn profile_row(
     row.add_suffix(&default_button(profile.name(), default, list, toasts));
     if !this {
         let open = gtk::Button::builder()
-            .label(gettextrs::gettext("Open"))
+            .label(gettext("Open"))
             .valign(gtk::Align::Center)
             .build();
         let shown = profile.clone();
@@ -77,7 +87,7 @@ fn profile_row(
         row.add_suffix(&rename_button(&name, &profile.label(), this, list, toasts));
     }
     if let (Some(name), false) = (profile.name().cloned(), this) {
-        let delete = icon_button("user-trash-symbolic", &gettextrs::gettext("Delete profile"));
+        let delete = icon_button("user-trash-symbolic", &gettext("Delete profile"));
         let label = profile.label();
         delete.connect_clicked(glib::clone!(
             #[weak]
@@ -94,35 +104,33 @@ fn profile_row(
 fn subtitle(profile: &Profile, this: bool, default: bool) -> String {
     let mut parts = Vec::new();
     if this {
-        parts.push(gettextrs::gettext("This profile"));
+        parts.push(gettext("This profile"));
     }
     if default {
-        parts.push(gettextrs::gettext("Default"));
+        parts.push(gettext("Default"));
     }
     if let Some(name) = profile.name() {
         parts.push(name.to_string());
     }
     if profile.isolated() {
-        parts.push(gettextrs::gettext("Separate GIF keys"));
+        parts.push(gettext("Separate GIF keys"));
     }
     parts.join(" · ")
 }
 
 fn new_profile_group(list: &gtk::ListBox, toasts: &adw::ToastOverlay) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("New Profile"))
+        .title(gettext("New Profile"))
         .build();
-    let name = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Name"))
-        .build();
+    let name = adw::EntryRow::builder().title(gettext("Name")).build();
     let isolated = adw::SwitchRow::builder()
-        .title(gettextrs::gettext("Separate GIF keys"))
-        .subtitle(gettextrs::gettext(
+        .title(gettext("Separate GIF keys"))
+        .subtitle(gettext(
             "Keep this profile's GIF keys apart from other profiles. You can't change this later.",
         ))
         .build();
     let create = gtk::Button::builder()
-        .label(gettextrs::gettext("Make and Open"))
+        .label(gettext("Make and Open"))
         .halign(gtk::Align::End)
         .margin_top(12)
         .sensitive(false)
@@ -140,7 +148,6 @@ fn new_profile_group(list: &gtk::ListBox, toasts: &adw::ToastOverlay) -> adw::Pr
         #[weak]
         toasts,
         move |_| {
-            // A refused name stays in the field so the user can correct it.
             if make(&name.text(), isolated.is_active(), &list, &toasts) {
                 name.set_text("");
             }
@@ -152,7 +159,6 @@ fn new_profile_group(list: &gtk::ListBox, toasts: &adw::ToastOverlay) -> adw::Pr
     group
 }
 
-// Creates the profile, installs its launcher and opens it. Returns whether it was created.
 fn make(label: &str, isolated: bool, list: &gtk::ListBox, toasts: &adw::ToastOverlay) -> bool {
     let entry = match store::create(&Roots::live(), label, isolated) {
         Ok(entry) => entry,
@@ -166,8 +172,8 @@ fn make(label: &str, isolated: bool, list: &gtk::ListBox, toasts: &adw::ToastOve
     let profile = entry.profile();
     let toasts = toasts.clone();
     glib::spawn_future_local(async move {
-        // Install the launcher first. The new process then finds it and notifications show its
-        // name. In a Flatpak this prompts the user.
+        // Install the launcher first, so the new process finds it and notifications show its name.
+        // In a Flatpak this prompts.
         let shown = profile.clone();
         let installed =
             crate::support::runtime::spawn_tokio(async move { launcher::install(&shown).await })
@@ -176,7 +182,7 @@ fn make(label: &str, isolated: bool, list: &gtk::ListBox, toasts: &adw::ToastOve
             tracing::warn!(%error, "failed to add profile launcher");
             toast(
                 &toasts,
-                &gettextrs::gettext("The profile has no launcher in the application list."),
+                &gettext("The profile has no launcher in the application list."),
             );
         }
         open_watched(profile, &toasts);
@@ -184,7 +190,6 @@ fn make(label: &str, isolated: bool, list: &gtk::ListBox, toasts: &adw::ToastOve
     true
 }
 
-// Starts `profile` and toasts the reason if it exits within its first few seconds.
 fn open_watched(profile: Profile, toasts: &adw::ToastOverlay) {
     use crate::profile::OpenOutcome;
     let toasts = toasts.clone();
@@ -196,14 +201,14 @@ fn open_watched(profile: Profile, toasts: &adw::ToastOverlay) {
         .unwrap_or_else(|panicked| Err(std::io::Error::other(panicked)));
         let text = match finished.map(crate::profile::open_outcome) {
             Ok(OpenOutcome::Started) => return,
-            Ok(OpenOutcome::NoProfile) => gettextrs::gettext("This profile no longer exists."),
-            Ok(OpenOutcome::Busy) => gettextrs::gettext(
-                "Couldn't open the profile because it's already in use or being deleted.",
-            ),
-            Ok(OpenOutcome::Failed) => gettextrs::gettext("The profile didn't open."),
+            Ok(OpenOutcome::NoProfile) => gettext("This profile no longer exists."),
+            Ok(OpenOutcome::Busy) => {
+                gettext("Couldn't open the profile because it's already in use or being deleted.")
+            }
+            Ok(OpenOutcome::Failed) => gettext("The profile didn't open."),
             Err(error) => {
                 tracing::warn!(%error, "failed to start profile");
-                gettextrs::gettext("The profile didn't open.")
+                gettext("The profile didn't open.")
             }
         };
         toast(&toasts, &text);
@@ -221,7 +226,7 @@ fn default_button(
     } else {
         "non-starred-symbolic"
     };
-    let button = icon_button(icon, &gettextrs::gettext("Make default"));
+    let button = icon_button(icon, &gettext("Make default"));
     button.set_sensitive(!default);
     let name = name.cloned();
     button.connect_clicked(glib::clone!(
@@ -247,10 +252,7 @@ fn rename_button(
     list: &gtk::ListBox,
     toasts: &adw::ToastOverlay,
 ) -> gtk::Button {
-    let button = icon_button(
-        "document-edit-symbolic",
-        &gettextrs::gettext("Rename profile"),
-    );
+    let button = icon_button("document-edit-symbolic", &gettext("Rename profile"));
     let (name, label) = (name.clone(), label.to_owned());
     button.connect_clicked(glib::clone!(
         #[weak]
@@ -262,7 +264,7 @@ fn rename_button(
     button
 }
 
-// The folder name stays and the profile keeps its store and sign-in.
+// A rename keeps the folder name, so the profile keeps its store and sign-in.
 fn ask_rename(
     button: &gtk::Button,
     name: &ProfileName,
@@ -271,20 +273,24 @@ fn ask_rename(
     list: &gtk::ListBox,
     toasts: &adw::ToastOverlay,
 ) {
-    let dialog = adw::AlertDialog::new(Some(&gettextrs::gettext("Rename Profile")), None);
     let entry = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Name"))
+        .title(gettext("Name"))
         .text(label)
         .activates_default(true)
         .build();
     let fields = crate::support::widgets::boxed_list();
     fields.append(&entry);
+    let dialog = crate::support::widgets::alert(
+        Some(&gettext("Rename Profile")),
+        None,
+        &[
+            ("cancel", &gettext("_Cancel")),
+            ("rename", &gettext("_Rename")),
+        ],
+    );
     dialog.set_extra_child(Some(&fields));
-    dialog.add_response("cancel", &gettextrs::gettext("_Cancel"));
-    dialog.add_response("rename", &gettextrs::gettext("_Rename"));
     dialog.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("rename"));
-    dialog.set_close_response("cancel");
     let renamable = |text: &str| crate::profile::clean_label(text).is_some();
     dialog.set_response_enabled("rename", renamable(label));
     entry.connect_changed(weak!(dialog, move |entry| dialog
@@ -293,7 +299,6 @@ fn ask_rename(
     dialog.connect_response(Some("rename"), move |_, _| {
         rename(&name, &entry.text(), this, &list, &toasts);
     });
-    crate::support::dialog::close_on_ctrl_w(&dialog);
     dialog.present(Some(button));
 }
 
@@ -310,7 +315,7 @@ fn rename(
             if this {
                 toast(
                     toasts,
-                    &gettextrs::gettext("The window title shows the new name after a restart."),
+                    &gettext("The window title shows the new name after a restart."),
                 );
             }
         }
@@ -329,19 +334,17 @@ fn ask_delete(
     list: &gtk::ListBox,
     toasts: &adw::ToastOverlay,
 ) {
-    // No process runs this profile and the key backup check that sign-out does can't run. The
-    // dialog body states the risk instead.
-    let dialog = crate::support::widgets::alert(Some(&gettextrs::gettext("Delete Profile?")),
+    let dialog = crate::support::widgets::alert(Some(&gettext("Delete Profile?")),
         Some(
-            &gettextrs::gettext(
+            &gettext(
                 "This signs out “{}” and deletes its settings and files on this device. The account and its messages stay on the homeserver. If this device has the only copy of your encryption keys, you won't be able to read your encrypted messages again. To back up the keys first, open the profile and go to Encryption.",
             )
             .replace("{}", label),
-        ), &[("cancel", &gettextrs::gettext("_Cancel")), ("delete", &gettextrs::gettext("_Delete"))]);
+        ), &[("cancel", &gettext("_Cancel")), ("delete", &gettext("_Delete"))]);
     dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
     let (name, list, toasts) = (name.clone(), list.clone(), toasts.clone());
-    // Keep the row insensitive until the list is rebuilt. The user can't then start a second
-    // Delete or an Open during the delete.
+    // Keep the row insensitive until the list is rebuilt, to block a second Delete or an Open
+    // during the delete.
     let row = button.ancestor(adw::ActionRow::static_type());
     dialog.connect_response(Some("delete"), move |_, _| {
         if let Some(row) = &row {
@@ -356,7 +359,7 @@ fn delete(name: &ProfileName, list: &gtk::ListBox, toasts: &adw::ToastOverlay) {
     let deletion = match store::begin_delete(&Roots::live(), name) {
         Ok(deletion) => deletion,
         Err(store::DeleteError::Running) => {
-            toast(toasts, &gettextrs::gettext("Close this profile first."));
+            toast(toasts, &gettext("Close this profile first."));
             fill(list, toasts);
             return;
         }
@@ -367,7 +370,7 @@ fn delete(name: &ProfileName, list: &gtk::ListBox, toasts: &adw::ToastOverlay) {
             return;
         }
     };
-    toast(toasts, &gettextrs::gettext("Signing out of the profile…"));
+    toast(toasts, &gettext("Signing out of the profile…"));
     let (list, toasts) = (list.clone(), toasts.clone());
     glib::spawn_future_local(async move {
         // Sign out first, while the lock is held, to remove the device from the account's device
@@ -392,13 +395,11 @@ fn delete(name: &ProfileName, list: &gtk::ListBox, toasts: &adw::ToastOverlay) {
     });
 }
 
-// Sign-out failed (for example, offline). Asks before deleting a profile whose session would
-// stay in the device list. The lock is held until the user answers.
 fn ask_delete_anyway(deletion: store::Deletion, list: &gtk::ListBox, toasts: &adw::ToastOverlay) {
-    let dialog = crate::support::widgets::alert(Some(&gettextrs::gettext("Delete Without Sign-Out?")),
-        Some(&gettextrs::gettext(
+    let dialog = crate::support::widgets::alert(Some(&gettext("Delete Without Sign-Out?")),
+        Some(&gettext(
             "This profile's session didn't sign out. If you delete the profile now, the session stays in your account's device list. Sign it out from another device.",
-        )), &[("cancel", &gettextrs::gettext("_Cancel")), ("delete", &gettextrs::gettext("_Delete Anyway"))]);
+        )), &[("cancel", &gettext("_Cancel")), ("delete", &gettext("_Delete Anyway"))]);
     dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
     let held = std::rc::Rc::new(std::cell::RefCell::new(Some(deletion)));
     dialog.connect_response(
@@ -409,7 +410,7 @@ fn ask_delete_anyway(deletion: store::Deletion, list: &gtk::ListBox, toasts: &ad
             #[weak]
             toasts,
             move |_, response| {
-                // Every answer releases the lock. Cancel drops it here.
+                // Every answer must release the lock. Cancel drops it here.
                 let Some(deletion) = held.borrow_mut().take() else {
                     return;
                 };
@@ -433,11 +434,11 @@ async fn finish_delete(
     list: &gtk::ListBox,
     toasts: &adw::ToastOverlay,
 ) {
-    // Hold the lock through every step. The profile then can't start and write a keyring item
-    // that the delete removes.
+    // Hold the lock through every step, so the profile can't start and write a keyring item the
+    // delete removes.
     let outcome = crate::support::runtime::spawn_tokio(async move {
         let mut deletion = deletion;
-        // Move the directories aside first. If that fails, nothing has changed.
+        // Move the directories aside first, so a failure there changes nothing.
         if let Err(error) = deletion.retire() {
             return (Err(error), Ok(()));
         }
@@ -453,8 +454,6 @@ async fn finish_delete(
         let launcher = launcher::remove(&profile)
             .await
             .map_err(|error| error.to_string());
-        // An SDK store can be gigabytes in size and removing it blocks. Run it on a blocking
-        // thread.
         let dirs = tokio::task::spawn_blocking(move || deletion.finish())
             .await
             .map_err(|error| store::DeleteError::Io(crate::support::runtime::join_failure(&error)))
@@ -472,11 +471,11 @@ async fn finish_delete(
     match outcome {
         (Ok(()), Ok(())) if other_home => toast(
             toasts,
-            &gettextrs::gettext(
+            &gettext(
                 "Profile deleted. Another copy on this computer uses its session, so the session stays active.",
             ),
         ),
-        (Ok(()), Ok(())) => toast(toasts, &gettextrs::gettext("The profile was deleted.")),
+        (Ok(()), Ok(())) => toast(toasts, &gettext("The profile was deleted.")),
         (Err(error), _) => {
             tracing::warn!(%error, "failed to delete profile files");
             toast(toasts, &failure_words("delete", &delete_cause(&error)));
@@ -485,7 +484,7 @@ async fn finish_delete(
             tracing::warn!(%error, "part of profile not deleted");
             toast(
                 toasts,
-                &gettextrs::gettext(
+                &gettext(
                     "The profile was deleted, but its keyring items or launcher are still there.",
                 ),
             );
@@ -499,10 +498,10 @@ fn toast(toasts: &adw::ToastOverlay, text: &str) {
 
 fn failure_words(what: &str, cause: &str) -> String {
     let lead = match what {
-        "create" => gettextrs::gettext("Couldn't create the profile."),
-        "rename" => gettextrs::gettext("Couldn't rename the profile."),
-        "default" => gettextrs::gettext("Couldn't make the profile the default."),
-        _ => gettextrs::gettext("Couldn't delete the profile."),
+        "create" => gettext("Couldn't create the profile."),
+        "rename" => gettext("Couldn't rename the profile."),
+        "default" => gettext("Couldn't make the profile the default."),
+        _ => gettext("Couldn't delete the profile."),
     };
     format!("{lead} {cause}")
 }
@@ -510,41 +509,37 @@ fn failure_words(what: &str, cause: &str) -> String {
 fn io_cause(kind: std::io::ErrorKind) -> String {
     use std::io::ErrorKind;
     match kind {
-        ErrorKind::PermissionDenied => {
-            gettextrs::gettext("Missing permission to change the profile folders.")
-        }
-        ErrorKind::StorageFull => gettextrs::gettext("The disk is full."),
-        ErrorKind::ReadOnlyFilesystem => gettextrs::gettext("The disk is read-only."),
+        ErrorKind::PermissionDenied => gettext("Missing permission to change the profile folders."),
+        ErrorKind::StorageFull => gettext("The disk is full."),
+        ErrorKind::ReadOnlyFilesystem => gettext("The disk is read-only."),
         ErrorKind::AlreadyExists => {
-            gettextrs::gettext("A profile folder with that name exists. Try another name.")
+            gettext("A profile folder with that name exists. Try another name.")
         }
-        _ => gettextrs::gettext("The log has the details."),
+        _ => gettext("The log has the details."),
     }
 }
 
 fn create_cause(error: &store::CreateError) -> String {
     match error {
-        store::CreateError::NoName => {
-            gettextrs::gettext("The name needs at least one letter or digit.")
-        }
-        store::CreateError::Link => gettextrs::gettext("A profile folder is a link."),
+        store::CreateError::NoName => gettext("The name needs at least one letter or digit."),
+        store::CreateError::Link => gettext("A profile folder is a link."),
         store::CreateError::Io(error) => io_cause(error.kind()),
     }
 }
 
 fn delete_cause(error: &store::DeleteError) -> String {
     match error {
-        store::DeleteError::Running => gettextrs::gettext("Close this profile first."),
-        store::DeleteError::Link => gettextrs::gettext("A profile folder is a link."),
+        store::DeleteError::Running => gettext("Close this profile first."),
+        store::DeleteError::Link => gettext("A profile folder is a link."),
         store::DeleteError::Io(error) => io_cause(error.kind()),
     }
 }
 
 fn rename_cause(error: &store::RenameError) -> String {
     match error {
-        store::RenameError::NoName => gettextrs::gettext("The name can't be empty."),
-        store::RenameError::Missing => gettextrs::gettext("The profile was deleted."),
-        store::RenameError::Link => gettextrs::gettext("A profile folder is a link."),
+        store::RenameError::NoName => gettext("The name can't be empty."),
+        store::RenameError::Missing => gettext("The profile was deleted."),
+        store::RenameError::Link => gettext("A profile folder is a link."),
         store::RenameError::Io(error) => io_cause(error.kind()),
     }
 }

@@ -1,4 +1,3 @@
-// Maps a word the user types to the Breve words it finds.
 const OTHER_WORDS: &[(&str, &[&str])] = &[
     ("dark", &["style", "color"]),
     ("light", &["style", "color"]),
@@ -46,8 +45,6 @@ fn needles(query: &str) -> Vec<String> {
     found
 }
 
-/// 3 when the title starts with `query`, 2 when the title contains it, 1 when the subtitle
-/// contains it or one of its synonyms. `None` for no match.
 pub(crate) fn score(query: &str, title: &str, subtitle: &str) -> Option<u8> {
     let needles = needles(query);
     let (first, others) = needles.split_first()?;
@@ -68,7 +65,7 @@ pub(crate) fn score(query: &str, title: &str, subtitle: &str) -> Option<u8> {
     }
 }
 
-/// Indexes of matching `rows` (title, subtitle), best first. Equal matches keep page order.
+/// Equal matches keep page order.
 pub(crate) fn rank(query: &str, rows: &[(String, String)]) -> Vec<usize> {
     let mut found: Vec<(u8, usize)> = rows
         .iter()

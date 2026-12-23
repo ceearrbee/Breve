@@ -1,20 +1,14 @@
-//! Caps how much text a row puts in a label.
-//! Pango layout cost grows with paragraphs: 30 000 short lines block the main thread for seconds.
+//! Pango layout cost grows with paragraphs. 30 000 short lines block the main thread for seconds.
 
 pub(crate) const MAX_CHARS: usize = 4000;
 pub(crate) const MAX_LINES: usize = 100;
 pub(crate) const ELLIPSIS: char = '…';
-// Twice the row cap. `clamp_markup` can still make the exact cut.
 const SOURCE_CHARS: usize = 2 * MAX_CHARS;
-// `ruma-html` finds a sibling by scanning. Parse time grows with the square of an element's
+// `ruma-html` finds a sibling by scanning, so parse time grows with the square of an element's
 // child count.
 const SOURCE_TAGS: usize = 2000;
-// Tag limit when the user asked for the whole message. The sibling scan is quadratic, which caps
-// it at five times `SOURCE_TAGS`. Text has no limit of its own.
 const FULL_SOURCE_TAGS: usize = 10_000;
 
-/// `None` if all of `text` fits. The cut is on a character boundary and trailing whitespace is
-/// trimmed.
 pub(crate) fn clamp_plain(text: &str) -> Option<String> {
     let (mut chars, mut lines) = (0usize, 0usize);
     for (at, character) in text.char_indices() {
@@ -28,8 +22,7 @@ pub(crate) fn clamp_plain(text: &str) -> Option<String> {
     None
 }
 
-/// `None` if all of `markup` fits. Tags and entities don't count toward the caps, and the cut
-/// is never inside one. Tags open at the cut are closed. The result is valid markup.
+/// Tags and entities don't count toward the caps, and the cut is never inside one.
 pub(crate) fn clamp_markup(markup: &str) -> Option<String> {
     let mut open: Vec<&str> = Vec::new();
     let (mut chars, mut lines) = (0usize, 0usize);
@@ -54,13 +47,11 @@ pub(crate) fn clamp_markup(markup: &str) -> Option<String> {
     None
 }
 
-/// `None` if all of `html` fits. The cut is before a tag, never inside a tag or entity, and the
-/// parser closes open tags. The row drops reply fallback words, so they don't count.
+/// The row drops reply fallback words, so they don't count.
 pub(crate) fn clamp_source(html: &str) -> Option<&str> {
     clamp_source_to(html, SOURCE_CHARS, SOURCE_TAGS)
 }
 
-/// [`clamp_source`] for the whole message. Only the tag count is limited.
 pub(crate) fn clamp_source_full(html: &str) -> Option<&str> {
     clamp_source_to(html, usize::MAX, FULL_SOURCE_TAGS)
 }

@@ -1,9 +1,6 @@
-//! Keys shared by more than one surface: the menu key, Ctrl+W, Alt+Return and keys in tooltips.
-
 use gtk::gdk;
 use gtk::prelude::*;
 
-/// Appends the key of `accel` to the tooltip, as GTK names it: "Bold (Ctrl+B)".
 pub(crate) fn add_key_to_tooltip(widget: &impl IsA<gtk::Widget>, accel: &str) {
     let (Some(text), Some((keyval, mods))) = (widget.tooltip_text(), gtk::accelerator_parse(accel))
     else {
@@ -13,7 +10,7 @@ pub(crate) fn add_key_to_tooltip(widget: &impl IsA<gtk::Widget>, accel: &str) {
     widget.set_tooltip_text(Some(&format!("{text} ({key})")));
 }
 
-// With Ctrl on a non-Latin layout, the Latin key at the same position, as GTK accelerators match.
+// With Ctrl on a non-Latin layout, use the Latin key at the same position, as GTK accelerators do.
 pub(crate) fn chord_key(
     display: &gdk::Display,
     keyval: gdk::Key,
@@ -40,8 +37,6 @@ fn latin_of(keyval: gdk::Key, mut layouts: impl Iterator<Item = gdk::Key>) -> gd
         .unwrap_or(keyval)
 }
 
-/// Whether `keyval` opens a context menu (Menu or Shift+F10). A chord with Control, Alt,
-/// Super or Meta is a window shortcut.
 pub(crate) fn menu_key_pressed(keyval: gdk::Key, state: gdk::ModifierType) -> bool {
     let chord = gdk::ModifierType::CONTROL_MASK
         | gdk::ModifierType::ALT_MASK
@@ -68,7 +63,6 @@ pub(crate) fn closes_tab(key: gdk::Key, state: gdk::ModifierType, dialog_open: b
     !dialog_open && is_close_tab_key(key, state)
 }
 
-/// Alt+Return opens Room Settings or Space Settings of the focused row or tile.
 pub(crate) fn is_settings_key(keyval: gdk::Key, state: gdk::ModifierType) -> bool {
     let held = state
         & (gdk::ModifierType::CONTROL_MASK
@@ -82,7 +76,6 @@ pub(crate) fn is_settings_key(keyval: gdk::Key, state: gdk::ModifierType) -> boo
         )
 }
 
-/// Runs `open` on Alt+Return while `widget` or a child has focus.
 pub(crate) fn on_settings_key<W: IsA<gtk::Widget>>(widget: &W, open: impl Fn(&W) + 'static) {
     let keys = gtk::EventControllerKey::new();
     let weak = widget.downgrade();
@@ -96,8 +89,6 @@ pub(crate) fn on_settings_key<W: IsA<gtk::Widget>>(widget: &W, open: impl Fn(&W)
     widget.add_controller(keys);
 }
 
-/// Runs `open` on Menu or Shift+F10 while `widget` or a child has focus. `open`
-/// returns whether it showed a menu. If not, the key propagates.
 pub(crate) fn on_menu_key<W: IsA<gtk::Widget>>(widget: &W, open: impl Fn(&W) -> bool + 'static) {
     let keys = gtk::EventControllerKey::new();
     let weak = widget.downgrade();

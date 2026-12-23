@@ -1,4 +1,4 @@
-//! Media helpers for the chat pane (sizing, temp files, hand-over, MIME). Viewer: `image_viewer`.
+use gettextrs::gettext;
 
 use super::*;
 
@@ -13,9 +13,8 @@ fn media_box(sticker: bool) -> (i32, i32) {
     }
 }
 
-/// An image that stopped retrying shows the retry control in the reserved box. Only the height is
-/// requested: a list-row `Picture` without one measures 0, and a stable height stops a send
-/// bouncing the timeline. A size request is a minimum, and the `Clamp` caps the width.
+/// Request only height: a `Picture` in a list row measures 0 without one, and a stable height stops
+/// a send bouncing the timeline.
 pub(super) fn apply_media(
     clamp: &adw::Clamp,
     picture: &gtk::Picture,
@@ -34,8 +33,6 @@ pub(super) fn apply_media(
         set_animation_badge(play, &paintable);
         clamp.set_visible(true);
     } else if let Some(notice) = notice_of(item) {
-        // A hidden image, a wait for a busy server and a broken file look the same, so the
-        // control says which. Each stays clickable.
         retry_content.set_icon_name(notice.icon);
         retry_content.set_label(&notice.label);
         crate::support::widgets::name_control(retry, &notice.tooltip);
@@ -47,7 +44,7 @@ pub(super) fn apply_media(
     } else if let Some((width, height)) = item.image_dims() {
         retry.set_visible(false);
         play.set_visible(false);
-        // Reserve the final height from the declared dimensions so the row doesn't grow on load.
+        // Reserve the final height from the declared size so the row doesn't grow on load.
         let (width, height) = scaled_dimensions(width, height, sticker);
         cap_media_width(clamp, width);
         picture.set_size_request(-1, height);
@@ -76,7 +73,6 @@ fn notice_of(item: &TimelineItemObject) -> Option<MediaNotice> {
 pub(super) struct MediaNotice {
     pub(super) icon: &'static str,
     pub(super) label: String,
-    /// The reason. The label itself must stay short enough for a message row.
     pub(super) tooltip: String,
 }
 
@@ -93,49 +89,43 @@ pub(super) fn missing_notice(hidden: bool, failed: bool, deferred: bool) -> Opti
 pub(super) fn hidden_image_notice() -> MediaNotice {
     MediaNotice {
         icon: "image-x-generic-symbolic",
-        label: gettextrs::gettext("Show Image"),
-        tooltip: gettextrs::gettext("Hidden by your media settings. Click to show."),
+        label: gettext("Show Image"),
+        tooltip: gettext("Hidden by your media settings. Click to show."),
     }
 }
 
 pub(super) fn hidden_video_notice() -> MediaNotice {
     MediaNotice {
         icon: "video-x-generic-symbolic",
-        label: gettextrs::gettext("Show Video"),
-        tooltip: gettextrs::gettext("Hidden by your media settings. Click to show."),
+        label: gettext("Show Video"),
+        tooltip: gettext("Hidden by your media settings. Click to show."),
     }
 }
 
-/// A deferral is a wait for another server and ends by itself, but a broken file doesn't.
 pub(super) fn media_notice(deferred: bool) -> MediaNotice {
     if deferred {
         return MediaNotice {
             icon: "network-cellular-acquiring-symbolic",
-            label: gettextrs::gettext("The sender's homeserver is busy. Retrying shortly."),
-            tooltip: gettextrs::gettext(
+            label: gettext("The sender's homeserver is busy. Retrying shortly."),
+            tooltip: gettext(
                 "The sender's homeserver is rate-limiting image requests. Click to retry.",
             ),
         };
     }
     MediaNotice {
         icon: "image-missing-symbolic",
-        label: gettextrs::gettext("Can't get the image. Try again"),
-        tooltip: gettextrs::gettext(
-            "Couldn't get image from the sender's homeserver. Click to retry.",
-        ),
+        label: gettext("Can't get the image. Try again"),
+        tooltip: gettext("Couldn't get image from the sender's homeserver. Click to retry."),
     }
 }
 
 pub(crate) fn animation_badge_look(playing: bool) -> (&'static str, String) {
     if playing {
-        (
-            "media-playback-pause-symbolic",
-            gettextrs::gettext("Pause animation"),
-        )
+        ("media-playback-pause-symbolic", gettext("Pause animation"))
     } else {
         (
             "media-playback-start-symbolic",
-            gettextrs::gettext("Play this animation"),
+            gettext("Play this animation"),
         )
     }
 }
@@ -169,13 +159,10 @@ pub(super) fn preview_slot(state: u8) -> (bool, bool, i32) {
     match state {
         TimelineItemObject::PREVIEW_PENDING => (true, true, PREVIEW_CARD_HEIGHT),
         TimelineItemObject::PREVIEW_READY => (true, false, -1),
-        // Unknown (no URL) or absent (nothing to show): no card, no space.
         _ => (false, false, -1),
     }
 }
 
-/// Whether the row's `Adw.Avatar` draws initials, and the icon to show instead (`None` keeps the
-/// default). A deleted message shows a trash icon, with no avatar image or initials.
 pub(super) fn avatar_look(kind: ItemKind) -> (bool, Option<&'static str>) {
     if kind == ItemKind::Redacted {
         return (false, Some("user-trash-symbolic"));
@@ -196,7 +183,7 @@ pub(super) fn scaled_dimensions(width: i32, height: i32, sticker: bool) -> (i32,
     scaled_to(width, height, max_w, max_h)
 }
 
-/// Scales down to fit `max_w` x `max_h`, never up. Uses `i64` since declared sizes overflow `i32`.
+/// `i64` as declared sizes overflow `i32`.
 pub(super) fn scaled_to(width: i32, height: i32, max_w: i32, max_h: i32) -> (i32, i32) {
     let width = width.max(1);
     let height = height.max(1);
@@ -220,7 +207,6 @@ pub(super) fn download_media_to(
     source: MediaSource,
     chosen: crate::support::files::Chosen,
 ) {
-    // Weak across the download, but the file is written even if the window closes.
     let parent = parent.upcast_ref::<gtk::Widget>().downgrade();
     glib::spawn_future_local(async move {
         // `Chosen` instead of a path: a portal document may have no local file.
@@ -235,12 +221,23 @@ pub(super) fn download_media_to(
             return;
         };
         let words = if outcome.is_ok() {
-            gettextrs::gettext("Attachment saved")
+            gettext("Attachment saved")
         } else {
-            gettextrs::gettext("Breve couldn't save this attachment")
+            gettext("Breve couldn't save this attachment")
         };
         crate::support::widgets::toast_near(&parent, &words);
     });
+}
+
+pub(crate) fn refuses_file(
+    parent: &gtk::Widget,
+    room: &Room,
+    file: &crate::matrix::RoomFile,
+    again: impl FnOnce() + 'static,
+) -> bool {
+    let limit = crate::domain::parental::Limit::PrivateMedia;
+    crate::matrix::media_preview::parent_hides_file(room, file)
+        && crate::support::parent_prompt::refuses(Some(parent), limit, again)
 }
 
 pub(crate) fn save_attachment(
@@ -248,6 +245,11 @@ pub(crate) fn save_attachment(
     room: Room,
     file: &crate::matrix::RoomFile,
 ) {
+    let (from, held, kept) = (parent.clone(), room.clone(), file.clone());
+    let again = move || save_attachment(&from, held, &kept);
+    if refuses_file(parent.upcast_ref(), &room, file, again) {
+        return;
+    }
     let window = parent.root().and_downcast::<gtk::Window>();
     // Strong until the answer, so the file is written even if the pane closes.
     let (source, parent) = (
@@ -256,7 +258,7 @@ pub(crate) fn save_attachment(
     );
     crate::support::files::ask_save(
         window.as_ref(),
-        &gettextrs::gettext("Save attachment"),
+        &gettext("Save attachment"),
         &crate::room_files::save_name(&file.file_name),
         move |chosen| download_media_to(&parent, room, source, chosen),
     );
@@ -267,6 +269,11 @@ pub(crate) fn open_attachment_elsewhere(
     room: Room,
     file: &crate::matrix::RoomFile,
 ) {
+    let (from, held, kept) = (parent.clone(), room.clone(), file.clone());
+    let again = move || open_attachment_elsewhere(&from, held, &kept);
+    if refuses_file(parent.upcast_ref(), &room, file, again) {
+        return;
+    }
     let (source, name) = (file.source.clone(), file.file_name.clone());
     let parent = parent.upcast_ref::<gtk::Widget>().downgrade();
     glib::spawn_future_local(async move {
@@ -278,7 +285,7 @@ pub(crate) fn open_attachment_elsewhere(
             Some(path) => open_in_system_app(&parent, &path),
             None => crate::support::widgets::toast_near(
                 &parent,
-                &gettextrs::gettext("Breve couldn't open this attachment"),
+                &gettext("Breve couldn't open this attachment"),
             ),
         }
     });
@@ -294,7 +301,6 @@ pub(crate) async fn download_media_bytes(
     .await
 }
 
-/// Downloads and decrypts `source` into the private media cache. Returns `None` on failure, logged.
 pub(super) async fn download_to_cache(
     room: Room,
     source: MediaSource,
@@ -309,8 +315,7 @@ pub(super) async fn download_to_cache(
     }
 }
 
-/// Full decrypted content of `source`, from the store or the homeserver. The only place that asks
-/// the SDK for a whole attachment, and the media fetcher puts the request under the shared
+/// The only place that asks the SDK for a whole attachment, so requests stay under the shared
 /// limiter.
 pub(crate) async fn fetch_file(
     client: &matrix_sdk::Client,
@@ -328,23 +333,31 @@ pub(crate) async fn fetch_file(
 }
 
 pub(crate) fn open_in_system_app(parent: &impl IsA<gtk::Widget>, path: &std::path::Path) {
+    let (again, held) = (parent.clone(), path.to_owned());
+    if links_refused(parent.upcast_ref(), move || {
+        open_in_system_app(&again, &held);
+    }) {
+        return;
+    }
     crate::support::paths::mark_handed(path);
     hand_over(parent.upcast_ref::<gtk::Widget>(), path);
 }
 
 pub(crate) fn open_own_file(parent: &impl IsA<gtk::Widget>, path: &std::path::Path) {
+    let (again, held) = (parent.clone(), path.to_owned());
+    if links_refused(parent.upcast_ref(), move || open_own_file(&again, &held)) {
+        return;
+    }
     crate::support::paths::mark_handed(path);
     launch_file(parent.upcast_ref::<gtk::Widget>(), path);
 }
 
-// Opens via the desktop launcher (portal-aware), and a file that can run code needs consent.
 fn hand_over(parent: &gtk::Widget, path: &std::path::Path) {
     let (anchor, path, read) = (parent.downgrade(), path.to_owned(), path.to_owned());
     glib::spawn_future_local(async move {
         let risk = crate::support::runtime::spawn_blocking_tokio(move || risk::file_risk(&read))
             .await
             .unwrap_or(Some(risk::Risk::Program));
-        // The window can close during a slow read, so nothing opens over a closed window.
         let Some(parent) = anchor.upgrade().filter(crate::support::widgets::shown) else {
             return;
         };
@@ -356,7 +369,7 @@ fn hand_over(parent: &gtk::Widget, path: &std::path::Path) {
         crate::support::widgets::confirm_dialog(
             &heading,
             &body,
-            &gettextrs::gettext("Open"),
+            &gettext("Open"),
             adw::ResponseAppearance::Destructive,
             {
                 let anchor = parent.downgrade();
@@ -371,6 +384,12 @@ fn hand_over(parent: &gtk::Widget, path: &std::path::Path) {
     });
 }
 
+// Another app can follow links in the file.
+fn links_refused(parent: &gtk::Widget, again: impl FnOnce() + 'static) -> bool {
+    let limit = crate::domain::parental::Limit::Links;
+    crate::support::parent_prompt::refuses(Some(parent), limit, again)
+}
+
 fn launch_file(parent: &gtk::Widget, path: &std::path::Path) {
     let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
     let parent = parent.clone();
@@ -380,7 +399,7 @@ fn launch_file(parent: &gtk::Widget, path: &std::path::Path) {
             tracing::warn!(%error, "failed to open file in another app");
             crate::support::widgets::toast_near(
                 &parent,
-                &gettextrs::gettext("No application can open this file"),
+                &gettext("No application can open this file"),
             );
         }
     });
@@ -388,9 +407,8 @@ fn launch_file(parent: &gtk::Widget, path: &std::path::Path) {
 
 pub(super) const TILE_EDGE: i32 = 160;
 
-/// Decodes image `bytes` for a picker preview off the GTK thread, stills capped at 512 px. A GIF or
-/// APNG animates unless the system reduces motion, and the autoplay setting covers the timeline
-/// only.
+/// The autoplay setting covers only the timeline. Picker GIFs animate unless the system reduces
+/// motion.
 pub(super) async fn picker_paintable(bytes: Vec<u8>) -> Option<gdk::Paintable> {
     picker_capped(bytes, 512).await
 }
@@ -430,7 +448,7 @@ impl AttachKind {
     pub(super) fn kinds(self) -> crate::support::files::Kinds {
         match self {
             Self::Media => crate::support::files::Kinds::new(
-                &gettextrs::gettext("Photos & Videos"),
+                &gettext("Photos & Videos"),
                 &["image/*", "video/*"],
             ),
             Self::AnyFile => crate::support::files::Kinds::any(),
@@ -438,7 +456,6 @@ impl AttachKind {
     }
 }
 
-/// Content, then name, else `application/octet-stream`. See [`crate::matrix::media::mime_of`].
 pub(super) fn guess_mime(path: &std::path::Path) -> String {
     use std::io::Read;
 
@@ -447,7 +464,6 @@ pub(super) fn guess_mime(path: &std::path::Path) -> String {
         .and_then(|mut file| file.read(&mut head))
         .unwrap_or(0);
     if len == 0 {
-        // Unreadable or empty, so there is nothing to sniff and no trustworthy name.
         return "application/octet-stream".to_owned();
     }
     crate::matrix::media::mime_of(path, &head[..len])

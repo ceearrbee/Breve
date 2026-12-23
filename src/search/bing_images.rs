@@ -1,14 +1,9 @@
-//! Bing image search (keyless), beside [`super::ddg_images`].
-//! The endpoint is unofficial, and each result is escaped JSON in an `m="…"` attribute.
-
 use serde::Deserialize;
 
 use super::ImageResult;
 
-// The `m=` payload of one result, with Bing's short field names.
 #[derive(Deserialize)]
 struct Meta {
-    // Full image URL (downloaded and sent).
     #[serde(default)]
     murl: String,
     #[serde(default)]
@@ -55,7 +50,6 @@ fn meta_attributes(html: &str) -> Vec<&str> {
     found
 }
 
-// Skips `m=` blobs with no image or thumbnail. No results gives an empty list and no error.
 fn parse(html: &str) -> Vec<ImageResult> {
     meta_attributes(html)
         .into_iter()

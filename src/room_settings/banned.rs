@@ -1,10 +1,10 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::{RoomObject, RoomSettingsWindow};
 
 impl RoomSettingsWindow {
-    /// The list is empty where the power levels don't allow bans.
     pub(super) fn load_banned(&self) {
         let Some(room) = self.imp().room.borrow().as_ref().and_then(RoomObject::room) else {
             return;
@@ -24,7 +24,6 @@ impl RoomSettingsWindow {
         );
     }
 
-    // Paged: a large public room can have thousands of bans.
     fn show_banned(
         &self,
         room: &matrix_sdk::Room,
@@ -34,7 +33,6 @@ impl RoomSettingsWindow {
         >,
     ) {
         let imp = self.imp();
-        // Title and description aren't rows, so they stay.
         while let Some(row) = imp.banned_group.row(0) {
             imp.banned_group.remove(&row);
         }
@@ -42,10 +40,11 @@ impl RoomSettingsWindow {
         let banned_members = match banned_members {
             Ok(people) => people,
             Err(failure) => {
-                imp.banned_group.set_description(failure.words().as_deref());
+                let words = failure.words().map(|w| glib::markup_escape_text(&w));
+                imp.banned_group.set_description(words.as_deref());
                 let window = self.downgrade();
                 imp.banned_group.add(&crate::support::widgets::retry_row(
-                    &gettextrs::gettext("Couldn't Load the Banned People"),
+                    &gettext("Couldn't Load the Banned People"),
                     move || {
                         if let Some(window) = window.upgrade() {
                             window.load_banned();
@@ -70,10 +69,9 @@ impl RoomSettingsWindow {
         crate::support::paged::append_paged(
             &*imp.banned_group,
             std::rc::Rc::new(banned_members),
-            &gettextrs::gettext("Show More People"),
+            &gettext("Show More People"),
             std::rc::Rc::new(move |person: &crate::matrix::BannedMember| {
                 let row = banned_row(person, unban_action(&window, &room, person));
-                // One menu for the extra actions keeps the name's width.
                 if bot || list {
                     row.add_suffix(&more_menu(&room, person, bot, list));
                 }
@@ -112,9 +110,9 @@ fn more_menu(
         .css_classes(["flat"])
         .build();
     let name = banned_name(person);
-    button.set_tooltip_text(Some(&gettextrs::gettext("More unban actions")));
+    button.set_tooltip_text(Some(&gettext("More unban actions")));
     button.update_property(&[gtk::accessible::Property::Label(
-        &gettextrs::gettext("More unban actions for {name}").replace(
+        &gettext("More unban actions for {name}").replace(
             "{name}",
             crate::support::chars::prefix(&name, NAME_IN_LABEL),
         ),
@@ -136,10 +134,7 @@ fn more_menu(
             }
         });
         group.add_action(&action);
-        menu.append(
-            Some(&gettextrs::gettext("Send Bot Unban…")),
-            Some("banned.bot-unban"),
-        );
+        menu.append(Some(&gettext("Send Bot Unban…")), Some("banned.bot-unban"));
     }
     if list {
         let action = gtk::gio::SimpleAction::new("list-remove", None);
@@ -151,7 +146,7 @@ fn more_menu(
         });
         group.add_action(&action);
         menu.append(
-            Some(&gettextrs::gettext("Remove from Ban List…")),
+            Some(&gettext("Remove from Ban List…")),
             Some("banned.list-remove"),
         );
     }
@@ -238,11 +233,9 @@ mod tests {
     fn mock_room() -> (impl Sized, matrix_sdk::Room) {
         let runtime = crate::test_support::current_runtime();
         runtime.block_on(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(
-                &server,
-                matrix_sdk::ruma::room_id!("!bans:localhost"),
-            )
+            let (server, room) = crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!(
+                "!bans:localhost"
+            ))
             .await;
             (server, room)
         })

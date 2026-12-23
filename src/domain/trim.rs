@@ -22,13 +22,11 @@ impl Trim {
         SHORTEST.min(self.length)
     }
 
-    /// Clamped inside the sound, at least the shortest part before the end.
     pub(crate) fn set_start(&mut self, at: Duration) {
         let latest = self.end.saturating_sub(self.shortest());
         self.start = at.min(latest);
     }
 
-    /// Clamped inside the sound, at least the shortest part after the start.
     pub(crate) fn set_end(&mut self, at: Duration) {
         let earliest = self.start + self.shortest();
         self.end = at.clamp(earliest.min(self.length), self.length);
@@ -43,7 +41,6 @@ impl Trim {
     }
 }
 
-/// Formats a time as `m:ss.t`, for example `1:05.3`.
 pub(crate) fn clock(at: Duration) -> String {
     let tenths = at.as_millis() / 100;
     let (minutes, rest) = (tenths / 600, tenths % 600);

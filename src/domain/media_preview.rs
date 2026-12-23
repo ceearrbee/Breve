@@ -1,4 +1,3 @@
-//! Media preview setting: whether other users' images and videos show at once or behind a button.
 //! Account data (MSC4278) stores the choice, so every client on the account follows it.
 
 use matrix_sdk::ruma::events::media_preview_config::{
@@ -11,7 +10,6 @@ pub(crate) enum MediaPolicy {
     #[default]
     Always,
     Private,
-    /// A click reveals one item.
     Never,
 }
 
@@ -43,7 +41,6 @@ impl MediaPolicy {
         }
     }
 
-    /// Index into [`Self::ALL`]. An index out of range gives the default.
     pub(crate) fn from_index(index: u32) -> Self {
         usize::try_from(index)
             .ok()
@@ -69,7 +66,6 @@ impl Default for Config {
 }
 
 impl Config {
-    /// A field the event leaves out takes its default.
     pub(crate) fn from_content(content: &MediaPreviewConfigEventContent) -> Self {
         let default = Self::default();
         Self {
@@ -87,7 +83,6 @@ impl Config {
     }
 }
 
-/// Your own media always shows.
 pub(crate) fn should_preview(
     policy: MediaPolicy,
     room_is_private: bool,
@@ -101,7 +96,6 @@ pub(crate) fn should_preview(
         }
 }
 
-/// What a row does with hideable media, from the result of [`should_preview`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gate {
     /// Settings not known yet, so nothing loads or plays.
@@ -121,19 +115,16 @@ impl Gate {
     }
 }
 
-/// Hideable video plays only when the gate is open, while media such as audio has no gate.
 pub(crate) fn video_may_play(hideable: bool, gate: Gate) -> bool {
     !hideable || gate == Gate::Open
 }
 
-/// True while a hideable video waits for the settings. Its controls stay insensitive until
-/// they arrive, then the row binds again.
+/// The row binds again when the settings arrive.
 pub(crate) fn video_waits(hideable: bool, gate: Gate) -> bool {
     hideable && gate == Gate::Waiting
 }
 
-/// Private means joining needs an invite or moderator approval. Public rooms and rooms
-/// restricted to space members are not private, nor is a room with no known join rule.
+/// Rooms restricted to space members are not private, nor is a room with no known join rule.
 pub(crate) fn room_is_private(rule: Option<&JoinRule>) -> bool {
     matches!(
         rule,
@@ -159,30 +150,29 @@ mod tests {
     }
 
     #[test]
-    fn always_shows_in_each_room() {
-        for private in [false, true] {
-            assert!(should_preview(MediaPolicy::Always, private, false));
+    fn policy_covers_only_others_media() {
+        for (policy, private_room, public_room) in [
+            (MediaPolicy::Always, true, true),
+            (MediaPolicy::Private, true, false),
+            (MediaPolicy::Never, false, false),
+        ] {
+            assert_eq!(
+                should_preview(policy, true, false),
+                private_room,
+                "{policy:?} private"
+            );
+            assert_eq!(
+                should_preview(policy, false, false),
+                public_room,
+                "{policy:?} public"
+            );
         }
-    }
-
-    #[test]
-    fn private_shows_only_in_private() {
-        assert!(should_preview(MediaPolicy::Private, true, false));
-        assert!(!should_preview(MediaPolicy::Private, false, false));
-    }
-
-    #[test]
-    fn never_shows_others_media() {
-        for private in [false, true] {
-            assert!(!should_preview(MediaPolicy::Never, private, false));
-        }
-    }
-
-    #[test]
-    fn own_media_previews_every_policy() {
         for policy in MediaPolicy::ALL {
             for private in [false, true] {
-                assert!(should_preview(policy, private, true));
+                assert!(
+                    should_preview(policy, private, true),
+                    "{policy:?} own, {private}"
+                );
             }
         }
     }

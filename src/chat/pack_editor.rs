@@ -1,8 +1,6 @@
-//! Edit Pack window for the personal sticker pack. The rules are in `crate::domain::pack_edit`.
-//! Each change reads the pack from the homeserver first.
-
 use crate::support::generation::Generation;
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
 use crate::domain::image_packs::{pack_name, AccountImagePackEventContent, PackImage};
@@ -12,7 +10,7 @@ use crate::new_conversation::{form_window, set_page};
 const ZIP_BUDGET: u64 = 300 * 1024 * 1024;
 
 pub(crate) fn present(parent: &impl IsA<gtk::Widget>, client: Client) {
-    let window = form_window(&gettextrs::gettext("Edit Pack"));
+    let window = form_window(&gettext("Edit Pack"));
     let holder = adw::Bin::new();
     set_page(&window, &holder);
     load(&holder, client);
@@ -20,7 +18,6 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>, client: Client) {
 }
 
 thread_local! {
-    // Newest pack read, so an older answer shows nothing.
     static ROUND: crate::support::generation::Generation = const { crate::support::generation::Generation::new() };
 }
 
@@ -37,7 +34,7 @@ fn load(page: &adw::Bin, client: Client) {
                 tracing::warn!(%error, "failed to read personal pack");
                 crate::support::widgets::toast_near(
                     page,
-                    &gettextrs::gettext("Breve couldn't read your stickers. Try again."),
+                    &gettext("Breve couldn't read your stickers. Try again."),
                 );
             }
         },
@@ -76,10 +73,10 @@ fn pack_group(
     pack: &AccountImagePackEventContent,
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Pack"))
+        .title(gettext("Pack"))
         .build();
     let name = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Name"))
+        .title(gettext("Name"))
         .text(pack_name(&pack.rest).unwrap_or_default())
         .show_apply_button(true)
         .build();
@@ -97,8 +94,8 @@ fn pack_group(
         }
     ));
     group.add(&name);
-    let import = gtk::Button::with_label(&gettextrs::gettext("Import ZIP…"));
-    let export = gtk::Button::with_label(&gettextrs::gettext("Export ZIP…"));
+    let import = gtk::Button::with_label(&gettext("Import ZIP…"));
+    let export = gtk::Button::with_label(&gettext("Export ZIP…"));
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     for button in [&import, &export] {
         button.add_css_class("flat");
@@ -128,13 +125,13 @@ fn stickers_group(
     pack: &AccountImagePackEventContent,
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Stickers"))
-        .description(gettextrs::gettext(
+        .title(gettext("Stickers"))
+        .description(gettext(
             "Type a shortcode between colons, as in :shortcode:, to insert it as a picture. Press Enter to save a new shortcode.",
         ))
         .build();
     if pack.images.is_empty() {
-        group.add(&crate::support::widgets::note_row(&gettextrs::gettext(
+        group.add(&crate::support::widgets::note_row(&gettext(
             "No stickers yet. Import a ZIP file, or add a sticker from a message.",
         )));
     }
@@ -146,7 +143,7 @@ fn stickers_group(
 
 fn sticker_row(page: &adw::Bin, client: &Client, code: &str, image: &PackImage) -> adw::EntryRow {
     let row = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Shortcode"))
+        .title(gettext("Shortcode"))
         .text(code)
         .show_apply_button(true)
         .build();
@@ -169,9 +166,7 @@ fn sticker_row(page: &adw::Bin, client: &Client, code: &str, image: &PackImage) 
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let usage = gtk::DropDown::from_strings(&labels);
     usage.set_valign(gtk::Align::Center);
-    usage.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-        "Use as",
-    ))]);
+    usage.update_property(&[gtk::accessible::Property::Label(&gettext("Use as"))]);
     let now = pack_edit::usage_of(image);
     if let Some(at) = Usage::ALL.iter().position(|usage| *usage == now) {
         usage.set_selected(u32::try_from(at).unwrap_or(0));
@@ -205,7 +200,7 @@ fn sticker_row(page: &adw::Bin, client: &Client, code: &str, image: &PackImage) 
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
-    crate::support::widgets::name_control(&remove, &gettextrs::gettext("Remove from pack"));
+    crate::support::widgets::name_control(&remove, &gettext("Remove from pack"));
     let key = code.to_owned();
     remove.connect_clicked(glib::clone!(
         #[weak]
@@ -216,11 +211,9 @@ fn sticker_row(page: &adw::Bin, client: &Client, code: &str, image: &PackImage) 
             let key = key.clone();
             let (page, client) = (page, client.clone());
             let dialog = crate::support::widgets::confirm_dialog(
-                &gettextrs::gettext("Remove This Sticker?"),
-                &gettextrs::gettext(
-                    "Breve removes the sticker from your pack on all your devices.",
-                ),
-                &gettextrs::gettext("Remove"),
+                &gettext("Remove This Sticker?"),
+                &gettext("Breve removes the sticker from your pack on all your devices."),
+                &gettext("Remove"),
                 adw::ResponseAppearance::Destructive,
                 move || {
                     let key = key.clone();
@@ -241,8 +234,8 @@ fn ask_import(page: &adw::Bin, button: &gtk::Button, client: Client) {
     let weak = page.downgrade();
     crate::support::files::ask_open(
         parent.as_ref(),
-        &gettextrs::gettext("Import Sticker Pack ZIP"),
-        &crate::support::files::Kinds::new(&gettextrs::gettext("ZIP files"), &["application/zip"]),
+        &gettext("Import Sticker Pack ZIP"),
+        &crate::support::files::Kinds::new(&gettext("ZIP files"), &["application/zip"]),
         false,
         move |chosen| {
             let Some(file) = chosen.first().map(crate::support::files::Chosen::gio_file) else {
@@ -253,7 +246,7 @@ fn ask_import(page: &adw::Bin, button: &gtk::Button, client: Client) {
                     if let Some(page) = weak.upgrade() {
                         crate::support::widgets::toast_near(
                             &page,
-                            &gettextrs::gettext("Breve couldn't read the file"),
+                            &gettext("Breve couldn't read the file"),
                         );
                     }
                     return;
@@ -267,7 +260,7 @@ fn ask_import(page: &adw::Bin, button: &gtk::Button, client: Client) {
                     return;
                 };
                 let words = match result {
-                    Ok(0) => gettextrs::gettext("The file has no PNG, GIF, WebP or JPEG pictures"),
+                    Ok(0) => gettext("The file has no PNG, GIF, WebP or JPEG pictures"),
                     Ok(count) => gettextrs::ngettext(
                         "{n} sticker added",
                         "{n} stickers added",
@@ -276,7 +269,7 @@ fn ask_import(page: &adw::Bin, button: &gtk::Button, client: Client) {
                     .replace("{n}", &count.to_string()),
                     Err(error) => {
                         tracing::warn!(%error, "ZIP import failed");
-                        gettextrs::gettext("Breve couldn't import the file")
+                        gettext("Breve couldn't import the file")
                     }
                 };
                 crate::support::widgets::toast_near(&page, &words);
@@ -291,7 +284,7 @@ fn ask_export(page: &adw::Bin, button: &gtk::Button, client: Client) {
     let weak = page.downgrade();
     crate::support::files::ask_save(
         parent.as_ref(),
-        &gettextrs::gettext("Export Pack"),
+        &gettext("Export Pack"),
         "stickers.zip",
         move |chosen| {
             glib::spawn_future_local(async move {
@@ -308,9 +301,9 @@ fn ask_export(page: &adw::Bin, button: &gtk::Button, client: Client) {
                 };
                 if let Some(page) = weak.upgrade() {
                     let words = if written {
-                        gettextrs::gettext("The pack is saved to the file")
+                        gettext("The pack is saved to the file")
                     } else {
-                        gettextrs::gettext("Breve couldn't write the file")
+                        gettext("Breve couldn't write the file")
                     };
                     crate::support::widgets::toast_near(&page, &words);
                 }

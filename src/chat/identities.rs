@@ -1,12 +1,9 @@
-//! Per-view watchers for the account grouping, interface size, media settings and late drafts.
-
 use adw::subclass::prelude::*;
 
 use super::{row_factory, timeline, ChatView};
 use crate::models::RoomObject;
 
 impl ChatView {
-    /// Doesn't contact the homeserver until the user groups someone.
     pub(super) fn join_identities(&self, room: &RoomObject, sdk_room: &matrix_sdk::Room) {
         if let Some(log) = self.imp().log.get() {
             log.set_room_id(&room.room_id());
@@ -15,8 +12,6 @@ impl ChatView {
         self.watch_identities();
     }
 
-    /// Regroups loaded history when the user links or splits accounts, rebuilds rows at a new
-    /// interface size and takes a late draft. Installed once per view.
     pub(super) fn watch_identities(&self) {
         if self.imp().identities_watch.replace(true) {
             return;
@@ -49,8 +44,8 @@ impl ChatView {
         );
     }
 
-    // Clears every index. This room reloads its own, even if its member panel never opened, and
-    // when that load finishes, this runs once more.
+    // Clears every index. This room reloads its own even if its member panel never opened, then
+    // this runs once more.
     fn identities_changed(&self) {
         let sdk_room = self.imp().room.borrow().as_ref().and_then(RoomObject::room);
         if let Some(sdk_room) = sdk_room {

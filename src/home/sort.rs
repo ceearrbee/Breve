@@ -1,4 +1,4 @@
-//! Sort orders of the catch-up page and their `GSettings` values, with no GTK.
+use gettextrs::gettext;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum HomeSort {
@@ -7,7 +7,6 @@ pub(crate) enum HomeSort {
     Name,
 }
 
-/// In the order the page's control lists them. The first is the default.
 pub(crate) const MODES: [HomeSort; 3] = [HomeSort::Attention, HomeSort::Activity, HomeSort::Name];
 
 impl HomeSort {
@@ -21,14 +20,13 @@ impl HomeSort {
 
     pub(crate) fn title(self) -> String {
         match self {
-            HomeSort::Attention => gettextrs::gettext("Attention First"),
-            HomeSort::Activity => gettextrs::gettext("Recent Activity"),
-            HomeSort::Name => gettextrs::gettext("Name"),
+            HomeSort::Attention => gettext("Attention First"),
+            HomeSort::Activity => gettext("Recent Activity"),
+            HomeSort::Name => gettext("Name"),
         }
     }
 }
 
-/// An unknown value returns the default.
 pub(crate) fn from_key(value: &str) -> HomeSort {
     MODES
         .into_iter()
@@ -44,7 +42,6 @@ pub(crate) struct SortKey {
     pub has_mention: bool,
 }
 
-/// The ID breaks ties.
 pub(crate) fn compare(mode: HomeSort, a: &SortKey, b: &SortKey) -> std::cmp::Ordering {
     let tie = || a.id.cmp(&b.id);
     match mode {

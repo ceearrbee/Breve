@@ -1,8 +1,6 @@
-//! Card opened by clicking a sender name or avatar (Enter or Space when focused).
-//! Shift+click inserts a mention instead.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::OwnedUserId;
 use matrix_sdk::Room;
 
@@ -30,10 +28,8 @@ impl ChatRow {
         }
     }
 
-    /// Names take focus and open the card on Enter or Space.
     pub(super) fn setup_name_click(&self) {
         let imp = self.imp();
-        // IRC style hides the name label and shows the nick in the gutter.
         for label in [&*imp.sender_label, &*imp.gutter_nick] {
             self.setup_name_label(label);
         }
@@ -43,11 +39,9 @@ impl ChatRow {
         label.set_focusable(true);
         label.set_cursor_from_name(Some("pointer"));
         label.set_accessible_role(gtk::AccessibleRole::Button);
-        label.update_property(
-            &[gtk::accessible::Property::Description(&gettextrs::gettext(
-                "Show name card",
-            ))],
-        );
+        label.update_property(&[gtk::accessible::Property::Description(&gettext(
+            "Show name card",
+        ))]);
         let click = gtk::GestureClick::builder()
             .button(gtk::gdk::BUTTON_PRIMARY)
             .build();
@@ -96,11 +90,7 @@ impl ChatRow {
         Some((room, user_id))
     }
 
-    pub(super) fn open_name_card(&self, anchor: &gtk::Widget) {
-        self.name_clicked(false, anchor);
-    }
-
-    fn name_clicked(&self, shift: bool, anchor: &gtk::Widget) {
+    pub(super) fn name_clicked(&self, shift: bool, anchor: &gtk::Widget) {
         let Some((room, user_id)) = self.sender() else {
             return;
         };
@@ -117,9 +107,7 @@ impl ChatRow {
             .child(&card.root)
             .css_classes([CARD_CLASS])
             .build();
-        popover.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Name card",
-        ))]);
+        popover.update_property(&[gtk::accessible::Property::Label(&gettext("Name card"))]);
         popover.set_parent(self);
         if let Some(bounds) = anchor.compute_bounds(self) {
             #[expect(clippy::cast_possible_truncation)]
@@ -142,7 +130,6 @@ impl ChatRow {
 }
 
 impl ChatRow {
-    // The button shows once the power read says the user can change this person's level.
     fn offer_mute(&self, card: &Card, popover: &gtk::Popover, room: &Room, user_id: &OwnedUserId) {
         let (room, user_id) = (room.clone(), user_id.clone());
         let known = card.public_name.clone();
@@ -179,15 +166,13 @@ impl ChatRow {
 
 fn mute_choice(muted: bool) -> (String, UserLevel) {
     if muted {
-        (gettextrs::gettext("_Unmute in Room"), UserLevel::Unmute)
+        (gettext("_Unmute in Room"), UserLevel::Unmute)
     } else {
-        (gettextrs::gettext("M_ute in Room"), UserLevel::Mute)
+        (gettext("M_ute in Room"), UserLevel::Mute)
     }
 }
 
-// Reads the room profile from the store with no request, and lazy loading can leave the member out.
-// `known` is the name the card showed, which may be the account name if the room has no member
-// event.
+// Lazy loading can leave the member out, so `known` may be the account name from the card.
 pub(super) fn mention(room: Room, user_id: OwnedUserId, known: Option<String>) {
     glib::spawn_future_local(async move {
         if let Some(name) = known {
@@ -229,7 +214,7 @@ struct Card {
     mention: gtk::Button,
     profile: gtk::Button,
     mute: gtk::Button,
-    // Public name, set once the reads end. It is never a nickname.
+    // Never a nickname.
     public_name: std::rc::Rc<std::cell::RefCell<Option<String>>>,
 }
 
@@ -265,7 +250,7 @@ impl Card {
             .selectable(true)
             .css_classes(["caption", "dimmed"])
             .build();
-        let copy_label = gettextrs::gettext("Copy User ID");
+        let copy_label = gettext("Copy User ID");
         let copy = gtk::Button::builder()
             .icon_name("edit-copy-symbolic")
             .tooltip_text(&copy_label)
@@ -291,9 +276,9 @@ impl Card {
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         top.append(&avatar);
         top.append(&words);
-        let message = gtk::Button::with_mnemonic(&gettextrs::gettext("_Message"));
-        let mention = gtk::Button::with_mnemonic(&gettextrs::gettext("M_ention"));
-        let profile = gtk::Button::with_mnemonic(&gettextrs::gettext("View _Profile"));
+        let message = gtk::Button::with_mnemonic(&gettext("_Message"));
+        let mention = gtk::Button::with_mnemonic(&gettext("M_ention"));
+        let profile = gtk::Button::with_mnemonic(&gettext("View _Profile"));
         let mute = gtk::Button::builder()
             .use_underline(true)
             .visible(false)
@@ -345,7 +330,7 @@ impl Card {
             if let Some(anchor) = anchor {
                 crate::support::widgets::toast_near(
                     &anchor,
-                    &gettextrs::gettext("User ID copied to the clipboard"),
+                    &gettext("User ID copied to the clipboard"),
                 );
             }
         }));
@@ -358,28 +343,7 @@ impl Card {
         self.message.connect_clicked(weak!(popover, move |_| {
             let anchor = popover.parent();
             popover.popdown();
-            let stamp = crate::support::generation::start_open();
-            let (client, user) = (client.clone(), user.clone());
-            glib::spawn_future_local(async move {
-                let opened = crate::support::runtime::spawn_tokio_try(async move {
-                    crate::matrix::open_or_create_dm(&client, &user)
-                        .await
-                        .map(|room| room.room_id().to_string())
-                })
-                .await;
-                match opened {
-                    Ok(room_id) => crate::application::open_room_when_done(&room_id, stamp),
-                    Err(error) => {
-                        tracing::warn!(%error, "failed to open DM from name card");
-                        if let Some(anchor) = anchor {
-                            crate::support::widgets::toast_near(
-                                &anchor,
-                                &gettextrs::gettext("The direct message couldn't be opened"),
-                            );
-                        }
-                    }
-                }
-            });
+            message(anchor, client.clone(), user.clone());
         }));
         let (room_, user) = (room.clone(), user_id.to_string());
         self.profile.connect_clicked(weak!(popover, move |_| {
@@ -396,7 +360,6 @@ impl Card {
         }));
     }
 
-    // Room profile and role show at once, and account name, status and time zone follow the read.
     fn load(&self, room: Room, user_id: OwnedUserId) {
         self.name.set_label(user_id.as_str());
         let (avatar, name) = (self.avatar.downgrade(), self.name.downgrade());
@@ -449,6 +412,36 @@ impl Card {
             ));
         });
     }
+}
+
+// `anchor` is what the card hung from: the card is gone by the time a parent unlocks this.
+fn message(anchor: Option<gtk::Widget>, client: matrix_sdk::Client, user: String) {
+    let (from, held, id) = (anchor.clone(), client.clone(), user.clone());
+    let again = move || message(from, held, id);
+    if crate::new_conversation::refuses_message(anchor.as_ref(), &client, &user, again) {
+        return;
+    }
+    let stamp = crate::support::generation::start_open();
+    glib::spawn_future_local(async move {
+        let opened = crate::support::runtime::spawn_tokio_try(async move {
+            crate::matrix::open_or_create_dm(&client, &user)
+                .await
+                .map(|room| room.room_id().to_string())
+        })
+        .await;
+        match opened {
+            Ok(room_id) => crate::application::open_room_when_done(&room_id, stamp),
+            Err(error) => {
+                tracing::warn!(%error, "failed to open DM from name card");
+                if let Some(anchor) = anchor {
+                    crate::support::widgets::toast_near(
+                        &anchor,
+                        &gettext("The direct message couldn't be opened"),
+                    );
+                }
+            }
+        }
+    });
 }
 
 #[cfg(test)]

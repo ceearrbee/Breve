@@ -1,9 +1,8 @@
-//! Profile names. One rule makes a name safe as a D-Bus name element, a path component, a desktop
-//! file ID and a keyring value: 1 to 32 characters of `[a-z0-9_]`, letter first, uppercase folded.
+//! One rule keeps a name safe as a D-Bus name element, a path component, a desktop file ID and a
+//! keyring value.
 
 pub(crate) const MAX_LEN: usize = 32;
 
-// Names that no profile can use. `default` is an alias for the default profile.
 const RESERVED: [&str; 3] = ["default", "profiles", "devel"];
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,8 +56,6 @@ impl ProfileName {
         Ok(Parsed::Named(Self(lower)))
     }
 
-    /// A name from a label the user types, such as "Work Mail" to `work_mail`. `None` if the label
-    /// has no letter or digit in `[a-z0-9]`.
     pub(crate) fn from_label(label: &str) -> Option<Self> {
         let mut slug = String::new();
         for c in label.chars() {
@@ -80,7 +77,6 @@ impl ProfileName {
         let slug = slug.trim_end_matches('_');
         match Self::parse(slug) {
             Ok(Parsed::Named(name)) => Some(name),
-            // A reserved word gets a `_1` suffix and still makes a profile of its own.
             Ok(Parsed::Default) | Err(NameError::Reserved) => Self::parse(&format!("{slug}_1"))
                 .ok()
                 .and_then(Parsed::named),

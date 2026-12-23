@@ -1,17 +1,18 @@
+use gettextrs::gettext;
+
 use crate::matrix::power::Role;
 
 pub(crate) fn label(role: Role) -> String {
     match role {
-        Role::Owner => gettextrs::gettext("Owner"),
-        Role::Admin => gettextrs::gettext("Admin"),
-        Role::Moderator => gettextrs::gettext("Moderator"),
-        Role::Member => gettextrs::gettext("Member"),
-        Role::Muted => gettextrs::gettext("Muted"),
+        Role::Owner => gettext("Owner"),
+        Role::Admin => gettext("Admin"),
+        Role::Moderator => gettext("Moderator"),
+        Role::Member => gettext("Member"),
+        Role::Muted => gettext("Muted"),
         Role::Level(level) => level.to_string(),
     }
 }
 
-/// Badge for a role with power, or muted. A default or unnamed power level gets none.
 pub(crate) fn badge(role: Role) -> String {
     match role {
         Role::Member | Role::Level(_) => String::new(),

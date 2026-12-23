@@ -1,13 +1,10 @@
-//! Start row of an upgraded room. It shows the View Older Messages button, or the upgrade divider
-//! once the earlier room is shown above, and gates actions from the earlier room's rows.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 
 use super::ChatRow;
 use crate::chat::RowAction;
 
-/// Only read-only actions pass. The view sends the other actions to the new room.
 pub(super) fn passes_from_earlier(action: &RowAction) -> bool {
     matches!(
         action,
@@ -20,8 +17,6 @@ pub(super) fn passes_from_earlier(action: &RowAction) -> bool {
 }
 
 impl ChatRow {
-    /// Shows the button on the start row of an upgraded room and hides it elsewhere. Rows are
-    /// recycled, so every call sets both states.
     pub(super) fn sync_earlier_link(&self, is_start: bool) {
         use crate::domain::earlier_room::{start_mark, StartMark};
         let imp = self.imp();
@@ -50,11 +45,11 @@ impl ChatRow {
     fn build_earlier_link(&self) -> gtk::Button {
         let imp = self.imp();
         let link = gtk::Button::builder()
-            .label(gettextrs::gettext("View Older Messages"))
+            .label(gettext("View Older Messages"))
             .halign(gtk::Align::Start)
             .css_classes(["link", "caption"])
             .build();
-        link.set_tooltip_text(Some(&gettextrs::gettext(
+        link.set_tooltip_text(Some(&gettext(
             "The messages from before the upgrade are in the earlier room",
         )));
         link.connect_clicked(weak!(self as row, move |_| {

@@ -1,8 +1,6 @@
-//! Per-room keywords on the Notifications page. The rules live on the homeserver
-//! (`matrix::room_keywords`), and the rows reuse the widgets of the account keyword list.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::RoomSettingsWindow;
 use crate::models::RoomObject;
@@ -51,7 +49,7 @@ impl RoomSettingsWindow {
             let remove = gtk::Button::from_icon_name("user-trash-symbolic");
             remove.set_valign(gtk::Align::Center);
             remove.add_css_class("flat");
-            crate::support::widgets::name_control(&remove, &gettextrs::gettext("Remove keyword"));
+            crate::support::widgets::name_control(&remove, &gettext("Remove keyword"));
             remove.connect_clicked(glib::clone!(
                 #[weak(rename_to = window)]
                 self,
@@ -94,7 +92,6 @@ impl RoomSettingsWindow {
                 }
                 Err(error) => {
                     tracing::warn!(%error, "failed to update room keyword");
-                    // The keyword that wasn't sent goes back to an empty field.
                     let entry = &window.imp().room_keyword_entry;
                     if let Some(typed) = typed.filter(|_| entry.text().is_empty()) {
                         entry.set_text(&typed);
@@ -102,7 +99,7 @@ impl RoomSettingsWindow {
                     window
                         .imp()
                         .toasts
-                        .add_toast(crate::support::widgets::plain_toast(&gettextrs::gettext(
+                        .add_toast(crate::support::widgets::plain_toast(&gettext(
                             "Breve can't change the keywords. Try again.",
                         )));
                     window.show_room_keywords();

@@ -74,8 +74,7 @@ fn search_in_flight_says_working() {
 fn mock_client() -> (matrix_sdk::test_utils::mocks::MatrixMockServer, Client) {
     let context = glib::MainContext::new();
     context.block_on(crate::test_support::on_runtime(async {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         (server, client)
     }))
 }

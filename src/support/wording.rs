@@ -1,6 +1,3 @@
-//! The wording set of this run, read once at start. Each set other than Matrix is its own gettext
-//! domain, `breve-<set>`, in `WORDINGDIR/en/LC_MESSAGES`. GTK's strings keep the user's locale.
-
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -9,52 +6,43 @@ use crate::settings::{StoredChoice as _, Wording};
 
 static ACTIVE: OnceLock<Wording> = OnceLock::new();
 
-/// Matrix until [`apply`] has run, and wherever the catalog can't apply.
 pub(crate) fn active() -> Wording {
     ACTIVE.get().copied().unwrap_or_default()
 }
 
-/// Whether an English catalog applies under the message locale `name`, as `setlocale` reports
-/// it. Under `C` or `POSIX` gettext reads no catalog at all.
+/// Under `C` or `POSIX` gettext reads no catalog at all.
 pub(crate) fn applies(name: &str) -> bool {
     name.split(['_', '.', '@']).next() == Some("en")
 }
 
 static MESSAGES_LOCALE: OnceLock<Option<String>> = OnceLock::new();
 
-/// Records the message locale `setlocale` took from the environment, or `None` if it failed.
 pub(crate) fn note_locale(messages: Option<String>) {
     let _ = MESSAGES_LOCALE.set(messages);
 }
 
-/// Whether a catalog applies. The message locale must be set and not C or POSIX, where gettext
-/// ignores `LANGUAGE` and reads no catalog, and the first message language must be English.
+/// Under C or POSIX gettext ignores `LANGUAGE` and reads no catalog.
 pub(crate) fn catalog_applies(messages_locale: Option<&str>, first_language: Option<&str>) -> bool {
     let plain = |name: &str| name == "POSIX" || name.split('.').next() == Some("C");
     messages_locale.is_some_and(|name| !plain(name)) && first_language.is_some_and(applies)
 }
 
-/// Whether the wording setting can apply in this run. glib reads `LANGUAGE`, `LC_ALL`,
-/// `LC_MESSAGES` and `LANG` in gettext's order.
 pub(crate) fn available() -> bool {
     let languages = glib::language_names_with_category("LC_MESSAGES");
     let first = languages.first().map(glib::GString::as_str);
     match MESSAGES_LOCALE.get() {
         Some(messages) => catalog_applies(messages.as_deref(), first),
-        // Tests and screenshots never set the locale, so the language alone decides.
         None => first.is_some_and(applies),
     }
 }
 
-/// Gettext domain of `set`; `None` for Matrix, the default domain.
 pub(crate) fn domain(set: Wording) -> Option<String> {
     (set != Wording::Matrix).then(|| format!("{GETTEXT_PACKAGE}-{}", set.as_str()))
 }
 
-/// Switches the default domain to the stored set's catalog. Call once, after the profile and
-/// the settings are ready and before the first translated string.
+/// Call once, after the profile and the settings are ready and before the first translated string.
 pub(crate) fn apply() {
-    let set = crate::settings::wording();
+    let set = crate::settings::WORDING.get();
     let Some(domain) = domain(set) else {
         let _ = ACTIVE.set(Wording::Matrix);
         return;
@@ -84,7 +72,6 @@ pub(crate) fn apply() {
     }
 }
 
-// `WORDINGDIR`, or its copy under `APPDIR` in an `AppImage`.
 fn catalog_dir() -> PathBuf {
     let absolute = PathBuf::from(WORDINGDIR);
     crate::installed_path(&absolute).unwrap_or(absolute)

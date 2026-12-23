@@ -1,6 +1,4 @@
-//! Picker tab of the expression popover. It hosts the account's sticker picker widget
-//! (`m.stickerpicker` in `m.widgets`). Its `m.sticker` sends use the composer, never reactions.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -13,9 +11,7 @@ struct Picker {
     stack: gtk::Stack,
     widget: RefCell<Option<crate::matrix::RoomWidget>>,
     host: RefCell<Option<Rc<crate::widgets_embed::WidgetHost>>>,
-    // True while a load waits on the manager, its token or a question.
     loading: Cell<bool>,
-    // A view that became ready while the popover was closed shows on the next map.
     pending: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
@@ -30,7 +26,6 @@ impl Drop for Loading {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Place {
-    // A view is live already.
     Skip,
     Show,
     // The popover is closed, so wait for the next map rather than run a hidden web view.
@@ -46,7 +41,6 @@ fn place(live: bool, mapped: bool) -> Place {
 }
 
 impl ChatView {
-    /// Hidden until a read finds a sticker picker widget for the account.
     pub(super) fn add_sticker_picker_page(
         &self,
         stack: &adw::ViewStack,
@@ -63,7 +57,7 @@ impl ChatView {
         let page = stack.add_titled_with_icon(
             &picker.stack,
             Some(PAGE),
-            &gettextrs::gettext("Picker"),
+            &gettext("Picker"),
             "application-x-addon-symbolic",
         );
         page.set_visible(false);
@@ -125,8 +119,8 @@ impl ChatView {
                 show();
             }
         });
-        // End the picker's view when the popover closes. A consent dialog opens over the window
-        // and a click on it closes the popover, so wait for the answer first.
+        // A consent dialog opens over the window and a click on it closes the popover, so wait for
+        // the answer before ending the view.
         let popover = shell.0.downgrade();
         shell.connect_closed(move || end_after_questions(Rc::clone(&picker), popover.clone()));
     }
@@ -184,7 +178,6 @@ impl ChatView {
         );
     }
 
-    // Goes through the same send as a sticker from a pack.
     fn send_picked_sticker(&self, sticker: &crate::widgets_embed::Picked) {
         let url = matrix_sdk::ruma::OwnedMxcUri::from(sticker.url.as_str());
         let info: matrix_sdk::ruma::events::room::ImageInfo =
@@ -194,8 +187,7 @@ impl ChatView {
     }
 }
 
-// With the popover closed, as after a question's dialog, wait for the next map so no web view
-// runs hidden with the token.
+// With the popover closed, wait for the next map so no web view runs hidden with the token.
 fn show_picker(
     view: &glib::WeakRef<ChatView>,
     shown: &Rc<Picker>,
@@ -263,14 +255,14 @@ fn end_after_questions(picker: Rc<Picker>, popover: glib::WeakRef<gtk::Popover>)
 
 fn picker_page() -> Picker {
     let label = gtk::Label::builder()
-        .label(gettextrs::gettext(
+        .label(gettext(
             "Your account's sticker picker is a web page. Show it here?",
         ))
         .wrap(true)
         .justify(gtk::Justification::Center)
         .build();
     label.add_css_class("dim-label");
-    let show = gtk::Button::with_label(&gettextrs::gettext("Show"));
+    let show = gtk::Button::with_label(&gettext("Show"));
     show.set_halign(gtk::Align::Center);
     show.add_css_class("pill");
     let wait = gtk::Box::new(gtk::Orientation::Vertical, 12);

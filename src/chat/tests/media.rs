@@ -46,7 +46,6 @@ fn searched_image_name_from_type() {
         image_file_name("https://e.com/i/48219", "text/html"),
         "image"
     );
-    // A traversal attempt in the segment is reduced to a bare filename.
     assert_eq!(
         image_file_name("https://e.com/../../etc/evil.png", "image/png"),
         "evil.png"

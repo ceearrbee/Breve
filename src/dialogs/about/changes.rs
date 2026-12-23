@@ -1,5 +1,4 @@
-//! Changes page: one release at a time, with a contents list, collapsed fixes and a search.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -12,10 +11,8 @@ const RELEASES_SHOWN: usize = 12;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct View {
-    /// A `None` title means changes under no area.
     pub groups: Vec<(Option<String>, Vec<String>)>,
     pub fixed: Vec<String>,
-    /// Shown only when no search is active and there is more than one group.
     pub contents: bool,
 }
 
@@ -80,8 +77,8 @@ fn page_from(entries: Vec<Entry>) -> gtk::Box {
     if entries.is_empty() {
         let empty = adw::StatusPage::builder()
             .icon_name("view-list-symbolic")
-            .title(gettextrs::gettext("No Release Notes"))
-            .description(gettextrs::gettext("This build has no release notes."))
+            .title(gettext("No Release Notes"))
+            .description(gettext("This build has no release notes."))
             .vexpand(true)
             .build();
         page.append(&empty);
@@ -105,8 +102,6 @@ fn page_from(entries: Vec<Entry>) -> gtk::Box {
 }
 
 fn tools(state: &Rc<State>) -> adw::Clamp {
-    // The list shows bare version numbers so it stays narrow at large text sizes. The heading
-    // shows the full version and marks this build.
     let names: Vec<String> = state
         .entries
         .iter()
@@ -114,11 +109,9 @@ fn tools(state: &Rc<State>) -> adw::Clamp {
         .collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let versions = gtk::DropDown::from_strings(&names);
-    versions.set_tooltip_text(Some(&gettextrs::gettext("Version")));
-    versions.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-        "Version",
-    ))]);
-    // The state doesn't hold the controls and the closures create no reference cycle.
+    versions.set_tooltip_text(Some(&gettext("Version")));
+    versions.update_property(&[gtk::accessible::Property::Label(&gettext("Version"))]);
+    // The state doesn't hold the controls, so the closures create no reference cycle.
     let held = Rc::clone(state);
     versions.connect_selected_notify(move |versions| {
         held.shown
@@ -129,10 +122,10 @@ fn tools(state: &Rc<State>) -> adw::Clamp {
     });
 
     let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettextrs::gettext("Search the changes"))
+        .placeholder_text(gettext("Search the changes"))
         .hexpand(true)
         .build();
-    search.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+    search.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Search the changes",
     ))]);
     let held = Rc::clone(state);
@@ -165,9 +158,9 @@ fn draw(state: &Rc<State>) {
     let view = view(entry, &query);
     if view.groups.is_empty() && view.fixed.is_empty() {
         let text = if query.trim().is_empty() {
-            gettextrs::gettext("No changes are listed for this version yet.")
+            gettext("No changes are listed for this version yet.")
         } else {
-            gettextrs::gettext("No changes match “{word}”.").replace("{word}", query.trim())
+            gettext("No changes match “{word}”.").replace("{word}", query.trim())
         };
         let none = paragraph(&text, "dimmed");
         none.set_xalign(0.5);
@@ -177,9 +170,7 @@ fn draw(state: &Rc<State>) {
     }
     let mut targets: Vec<(Option<String>, usize, gtk::Widget)> = Vec::new();
     for (area, items) in &view.groups {
-        let title = area
-            .clone()
-            .unwrap_or_else(|| gettextrs::gettext("Changes"));
+        let title = area.clone().unwrap_or_else(|| gettext("Changes"));
         let block = group(&title);
         block.set_header_suffix(Some(&count(items.len())));
         let card = bullets(items, false);
@@ -206,15 +197,15 @@ fn heading(entry: &Entry) -> gtk::Box {
     let head = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let title = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     let version = gtk::Label::new(Some(
-        &gettextrs::gettext("Version {version}").replace("{version}", &entry.version),
+        &gettext("Version {version}").replace("{version}", &entry.version),
     ));
     version.add_css_class("title-2");
     version.set_xalign(0.0);
-    // Wrap: at large text sizes the label and the pill don't fit side by side.
+    // At large text sizes the label and the pill don't fit side by side.
     version.set_wrap(true);
     title.append(&version);
     if entry.version == crate::config::VERSION {
-        let this = gtk::Label::new(Some(&gettextrs::gettext("This Build")));
+        let this = gtk::Label::new(Some(&gettext("This Build")));
         this.add_css_class("about-pill");
         this.set_valign(gtk::Align::Center);
         title.append(&this);
@@ -242,25 +233,22 @@ fn count(n: usize) -> gtk::Label {
     label
 }
 
-// Each row scrolls to its group. The Fixed row also expands the list of fixes.
 fn contents(
     state: &Rc<State>,
     targets: &[(Option<String>, usize, gtk::Widget)],
     fixed: Option<(gtk::Widget, adw::ExpanderRow)>,
     fixed_count: usize,
 ) -> adw::PreferencesGroup {
-    let block = group(&gettextrs::gettext("Contents"));
+    let block = group(&gettext("Contents"));
     let list = boxed_list();
     let mut rows: Vec<(Option<String>, usize, gtk::Widget)> = targets.to_vec();
     let expander = fixed.as_ref().map(|(_, expander)| expander.downgrade());
     if let Some((fixed, _)) = fixed {
-        rows.push((Some(gettextrs::gettext("Fixed")), fixed_count, fixed));
+        rows.push((Some(gettext("Fixed")), fixed_count, fixed));
     }
     for (index, (area, n, target)) in rows.into_iter().enumerate() {
         let is_fixed = index == targets.len();
-        let title = area
-            .clone()
-            .unwrap_or_else(|| gettextrs::gettext("Changes"));
+        let title = area.clone().unwrap_or_else(|| gettext("Changes"));
         let row = adw::ActionRow::builder()
             .title(&title)
             .activatable(true)
@@ -297,8 +285,7 @@ fn contents(
     block
 }
 
-// Scrolls `target` to the top. After expanding the fixes, waits for the expander animation, which
-// changes the scrollable height.
+// After expanding the fixes, wait for the expander animation, which changes the scrollable height.
 fn scroll_to(state: &Rc<State>, target: &gtk::Widget, unfolds: bool) {
     let scroller = state.scroller.downgrade();
     let target = target.downgrade();
@@ -307,8 +294,7 @@ fn scroll_to(state: &Rc<State>, target: &gtk::Widget, unfolds: bool) {
         let (Some(scroller), Some(target)) = (scroller.upgrade(), target.upgrade()) else {
             return;
         };
-        // Measure from the viewport's child. The viewport moves with the scroll and points in it
-        // keep changing.
+        // Measure from the viewport's child, as points in the viewport change while it scrolls.
         let Some(content) = scroller
             .child()
             .map(|child| match child.downcast::<gtk::Viewport>() {
@@ -326,11 +312,10 @@ fn scroll_to(state: &Rc<State>, target: &gtk::Widget, unfolds: bool) {
     });
 }
 
-// This collapses into one row, and a search expands it.
 fn fixes(state: &Rc<State>, items: &[String], searching: bool) -> (gtk::Widget, adw::ExpanderRow) {
     let n = u32::try_from(items.len()).unwrap_or(u32::MAX);
     let expander = adw::ExpanderRow::builder()
-        .title(gettextrs::gettext("Fixed"))
+        .title(gettext("Fixed"))
         .subtitle(
             gettextrs::ngettext("{n} fix in this version", "{n} fixes in this version", n)
                 .replace("{n}", &n.to_string()),

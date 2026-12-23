@@ -1,12 +1,9 @@
-//! Parses a composed message body into MSC3952 intentional mentions.
-
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::matrix_uri::MatrixId;
 use matrix_sdk::ruma::MatrixToUri;
 
-/// A Markdown link to a `matrix.to` user becomes a user mention (as ruma parses it), and a bare
-/// `@room` token becomes a room mention. Link text and plain-text user IDs mention nobody, as a
-/// display name can contain one.
+/// A Markdown link to a `matrix.to` user mentions that user, and a bare `@room` token mentions the
+/// room. Link text and plain-text user IDs mention nobody, as a display name can contain one.
 pub(crate) fn parse_mentions(body: &str) -> Mentions {
     let mut mentions = Mentions::new();
     let targets = body

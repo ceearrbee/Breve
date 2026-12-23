@@ -1,6 +1,4 @@
-//! Moderation page of Room Settings. The room's ban bot is kept in `GSettings` on this device.
-//! [`crate::moderation::bot`] sends the command.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -13,9 +11,7 @@ use crate::moderation::bot::route;
 use crate::moderation::bot::template::{BotAction, Preset, TemplateError, ALL_PRESETS};
 
 impl RoomSettingsWindow {
-    /// Safe to call again, as it removes the old groups first.
     pub(super) fn build_moderation_page(&self, room: &RoomObject) {
-        // The moderation groups go after the access groups on the same page.
         let page = self.imp().access_page.get();
         for group in self.imp().moderation_groups.take() {
             page.remove(&group);
@@ -30,7 +26,6 @@ impl RoomSettingsWindow {
         self.permit_bot_health(shown);
     }
 
-    /// Call after the moderation groups change visibility. The health group also needs a bot.
     pub(super) fn permit_bot_health(&self, shown: bool) {
         if let Some(health) = self.imp().bot_health.borrow().upgrade() {
             health.permit(shown);
@@ -66,7 +61,6 @@ fn keep(room_id: &str, config: &BotConfig) {
     }
 }
 
-// The rest of the page shows only while the switch is on, so saved settings can't suggest a bot.
 fn build(
     window: &RoomSettingsWindow,
     room: &RoomObject,
@@ -75,19 +69,18 @@ fn build(
 ) -> Vec<adw::PreferencesGroup> {
     let state = Rc::new(RefCell::new(held.clone()));
     let preview = Rc::new(Preview {
-        template: property_row(&gettextrs::gettext("Command")),
-        example: property_row(&gettextrs::gettext("Ban command")),
-        unban: property_row(&gettextrs::gettext("Unban command")),
-        kick: property_row(&gettextrs::gettext("Remove command")),
+        template: property_row(&gettext("Command")),
+        example: property_row(&gettext("Ban command")),
+        unban: property_row(&gettext("Unban command")),
+        kick: property_row(&gettext("Remove command")),
     });
     show_preview(&preview, held);
     let health = Rc::new(bot_health::Health::new());
     window.imp().bot_health.replace(Rc::downgrade(&health));
     health.permit(window.imp().moderation_shown.get());
     health.show(room.room(), watched(held));
-    // Power levels can change while the page is hidden, so each show reads them again.
     health.group.connect_map(weak!(health, move |_| {
-        health.again();
+        health.read();
     }));
     let commit: Commit = {
         let preview = Rc::downgrade(&preview);
@@ -133,15 +126,15 @@ fn switch_group(
     follow: &[adw::PreferencesGroup],
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Ban bot"))
-        .description(gettextrs::gettext(
+        .title(gettext("Ban bot"))
+        .description(gettext(
             "Send ban commands to a moderation bot from the menu of a person or a message. \
              These settings stay on this device.",
         ))
         .build();
     let switch = adw::SwitchRow::builder()
-        .title(gettextrs::gettext("Use a ban bot in this room"))
-        .subtitle(gettextrs::gettext(
+        .title(gettext("Use a ban bot in this room"))
+        .subtitle(gettext(
             "When off, no menu offers Send Bot Ban. The settings below stay as they are.",
         ))
         .active(held.enabled)
@@ -174,31 +167,31 @@ fn details_group(
     commit: &Commit,
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Bot"))
-        .description(gettextrs::gettext(
+        .title(gettext("Bot"))
+        .description(gettext(
             "The bot reads commands in the bot room. Custom commands can use {user}, \
              {list}, {reason}, and {room}. Breve checks the bot account's power here \
              before making changes.",
         ))
         .build();
-    let tooltip = gettextrs::gettext("Command template. Use {user}, {list}, {reason}, and {room}.");
+    let tooltip = gettext("Command template. Use {user}, {list}, {reason}, and {room}.");
     let custom: [adw::EntryRow; 3] = [
         entry_row(
-            &gettextrs::gettext("Ban command"),
+            &gettext("Ban command"),
             &tooltip,
             &held.custom,
             commit.clone(),
             |config, text| config.custom = text,
         ),
         entry_row(
-            &gettextrs::gettext("Unban command"),
+            &gettext("Unban command"),
             &tooltip,
             &held.custom_unban,
             commit.clone(),
             |config, text| config.custom_unban = text,
         ),
         entry_row(
-            &gettextrs::gettext("Remove command"),
+            &gettext("Remove command"),
             &tooltip,
             &held.custom_kick,
             commit.clone(),
@@ -215,8 +208,8 @@ fn details_group(
     group.add(&choice);
     group.add(&text);
     group.add(&entry_row(
-        &gettextrs::gettext("Bot account"),
-        &gettextrs::gettext(
+        &gettext("Bot account"),
+        &gettext(
             "The bot's Matrix ID. Breve checks its power in this room and asks before a change weakens it.",
         ),
         &held.bot_account,
@@ -224,8 +217,8 @@ fn details_group(
         |config, text| config.bot_account = text,
     ));
     let reason = entry_row(
-        &gettextrs::gettext("Default reason"),
-        &gettextrs::gettext("The reason that the confirmation dialog shows by default."),
+        &gettext("Default reason"),
+        &gettext("The reason that the confirmation dialog shows by default."),
         &held.reason,
         commit.clone(),
         |config, text| config.reason = text,
@@ -237,22 +230,22 @@ fn details_group(
 
 fn list_group(held: &BotConfig, commit: &Commit) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Ban list"))
-        .description(gettextrs::gettext(
+        .title(gettext("Ban list"))
+        .description(gettext(
             "The ban list and its room (such as #list:example.org) where Add to Ban List \
              writes rules. Leave the list name blank to let the bot choose.",
         ))
         .build();
     group.add(&entry_row(
-        &gettextrs::gettext("Ban list name"),
-        &gettextrs::gettext("The list the bot bans on. Leave it empty to let the bot choose."),
+        &gettext("Ban list name"),
+        &gettext("The list the bot bans on. Leave it empty to let the bot choose."),
         &held.list,
         commit.clone(),
         |config, text| config.list = text,
     ));
     group.add(&entry_row(
-        &gettextrs::gettext("Ban list room"),
-        &gettextrs::gettext(
+        &gettext("Ban list room"),
+        &gettext(
             "The room that holds the ban list the bot watches, for example #list:example.org. Add to Ban List writes a rule there.",
         ),
         &held.list_room,
@@ -264,8 +257,8 @@ fn list_group(held: &BotConfig, commit: &Commit) -> adw::PreferencesGroup {
 
 fn example_group(preview: &Preview) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Example"))
-        .description(gettextrs::gettext(
+        .title(gettext("Example"))
+        .description(gettext(
             "The bot's command, and the message for an example person. \
              You see the real message before it is sent.",
         ))
@@ -290,7 +283,7 @@ fn preset_row(held: &BotConfig, custom: &[adw::EntryRow; 3], commit: Commit) -> 
     let names: Vec<String> = ALL_PRESETS.iter().map(|preset| preset.name()).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let row = adw::ComboRow::builder()
-        .title(gettextrs::gettext("Bot"))
+        .title(gettext("Bot"))
         .model(&gtk::StringList::new(&names))
         .build();
     row.set_selected(preset_index(held.preset()));
@@ -319,7 +312,6 @@ pub(super) fn entry_row(
         .tooltip_text(tooltip)
         .input_hints(crate::support::widgets::IDENTIFIER)
         .build();
-    // Screen readers don't read a tooltip as a description.
     row.upcast_ref::<gtk::Widget>()
         .update_property(&[gtk::accessible::Property::Description(tooltip)]);
     row.connect_apply(move |row| {
@@ -335,9 +327,9 @@ fn check_button(
     room_row: &adw::EntryRow,
 ) -> gtk::Button {
     let button = gtk::Button::builder()
-        .label(gettextrs::gettext("Test"))
+        .label(gettext("Test"))
         .valign(gtk::Align::Center)
-        .tooltip_text(gettextrs::gettext(
+        .tooltip_text(gettext(
             "Make sure you're in the bot room and can send messages there.",
         ))
         .build();
@@ -385,8 +377,9 @@ fn check_button(
 
 fn check_words(checked: Result<String, route::Refusal>) -> String {
     match checked {
-        Ok(name) => gettextrs::gettext("You're in {room} and can send messages there.")
-            .replace("{room}", &name),
+        Ok(name) => {
+            gettext("You're in {room} and can send messages there.").replace("{room}", &name)
+        }
         Err(refusal) => refusal.words(),
     }
 }

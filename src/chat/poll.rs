@@ -1,6 +1,4 @@
-//! Create Poll form (2 to 20 answers). The attach menu and `/poll` open it.
-//! Valid input sends [`TimelineCommand::SendPoll`].
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -16,11 +14,6 @@ const MAX_ANSWERS: usize = 20;
 const MIN_ANSWERS: usize = 2;
 
 impl ChatView {
-    pub(super) fn present_poll_dialog(&self) {
-        self.present_poll_dialog_prefilled(String::new(), Vec::new());
-    }
-
-    /// Prefilled from `/poll`, with blank rows added up to [`MIN_ANSWERS`].
     pub(super) fn present_poll_dialog_prefilled(&self, question: String, answers: Vec<String>) {
         let room = self
             .imp()
@@ -29,15 +22,12 @@ impl ChatView {
             .as_ref()
             .map(RoomObject::display_name)
             .unwrap_or_default();
-        let form = crate::support::dialog::Form::new(
-            &gettextrs::gettext("Create Poll"),
-            &room,
-            &gettextrs::gettext("_Create"),
-        );
+        let form =
+            crate::support::dialog::Form::new(&gettext("Create Poll"), &room, &gettext("_Create"));
         let (dialog, create) = (form.dialog.clone(), form.action.clone());
 
         let question_row = adw::EntryRow::builder()
-            .title(gettextrs::gettext("Question"))
+            .title(gettext("Question"))
             .input_hints(crate::support::widgets::PROSE)
             .text(question)
             .activates_default(true)
@@ -128,7 +118,6 @@ impl ChatView {
         dialog.present(Some(self));
     }
 
-    // Returns whether the poll was sent, and `false` keeps the dialog open.
     fn create_poll_from_dialog(
         &self,
         question_row: &adw::EntryRow,
@@ -139,11 +128,11 @@ impl ChatView {
         let question = question_row.text().trim().to_owned();
         let answers = collect_answers(answers_list);
         if question.is_empty() {
-            self.toast(&gettextrs::gettext("Add a question"));
+            self.toast(&gettext("Add a question"));
             return false;
         }
         if answers.len() < MIN_ANSWERS {
-            self.toast(&gettextrs::gettext("Add at least two answers"));
+            self.toast(&gettext("Add at least two answers"));
             return false;
         }
         let kind = if kind_row.selected() == 0 {
@@ -161,7 +150,6 @@ impl ChatView {
     }
 }
 
-// Truncates to [`MAX_ANSWERS`] (more can't be sent), pads with blanks to [`MIN_ANSWERS`].
 fn seed_answers(mut seeded: Vec<String>) -> Vec<String> {
     seeded.truncate(MAX_ANSWERS);
     while seeded.len() < MIN_ANSWERS {
@@ -179,12 +167,12 @@ fn build_answers_section(
     refresh: &Rc<dyn Fn()>,
 ) -> (adw::PreferencesGroup, gtk::ListBox, gtk::Button) {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Answers"))
+        .title(gettext("Answers"))
         .build();
     let list = crate::support::widgets::boxed_list();
     group.add(&list);
     let add = gtk::Button::builder()
-        .label(gettextrs::gettext("Add Answer"))
+        .label(gettext("Add Answer"))
         .halign(gtk::Align::Start)
         .css_classes(["flat"])
         .margin_top(6)
@@ -208,18 +196,18 @@ fn build_answers_section(
 
 fn build_options_section() -> (adw::PreferencesGroup, adw::ComboRow, adw::SpinRow) {
     let kind_row = adw::ComboRow::builder()
-        .title(gettextrs::gettext("Poll type"))
-        .subtitle(gettextrs::gettext(
+        .title(gettext("Poll type"))
+        .subtitle(gettext(
             "Choose when results are visible. Only you or a moderator can end the poll.",
         ))
         .model(&gtk::StringList::new(&[
-            &gettextrs::gettext("Results visible"),
-            &gettextrs::gettext("Results hidden until the end"),
+            &gettext("Results visible"),
+            &gettext("Results hidden until the end"),
         ]))
         .build();
     let max = f64::from(u16::try_from(MAX_ANSWERS).unwrap_or(u16::MAX));
     let selections_row = adw::SpinRow::builder()
-        .title(gettextrs::gettext("Selections per voter"))
+        .title(gettext("Selections per voter"))
         .adjustment(&gtk::Adjustment::new(1.0, 1.0, max, 1.0, 1.0, 0.0))
         .build();
     let group = adw::PreferencesGroup::new();
@@ -232,18 +220,15 @@ fn poll_ready(question: &str, answers: usize) -> bool {
     !question.trim().is_empty() && answers >= MIN_ANSWERS
 }
 
-// Clamped to `1..=answer_count`.
 fn selections_capped(selections_row: &adw::SpinRow, answer_count: usize) -> u8 {
-    // The adjustment bounds the value to a small positive integer range.
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let requested = selections_row.value().round() as usize;
     u8::try_from(requested.clamp(1, answer_count)).unwrap_or(1)
 }
 
-// A removal makes room and re-enables `add`.
 fn append_answer_row(list: &gtk::ListBox, text: &str, add: &gtk::Button, refresh: &Rc<dyn Fn()>) {
     let row = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Answer"))
+        .title(gettext("Answer"))
         .input_hints(crate::support::widgets::PROSE)
         .text(text)
         .activates_default(true)
@@ -258,7 +243,7 @@ fn append_answer_row(list: &gtk::ListBox, text: &str, add: &gtk::Button, refresh
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
-    crate::support::widgets::name_control(&remove, &gettextrs::gettext("Remove answer"));
+    crate::support::widgets::name_control(&remove, &gettext("Remove answer"));
     remove.connect_clicked(glib::clone!(
         #[weak]
         list,
@@ -292,7 +277,6 @@ fn answer_row_count(list: &gtk::ListBox) -> usize {
     count
 }
 
-// Non-empty trimmed texts, in row order.
 fn collect_answers(list: &gtk::ListBox) -> Vec<String> {
     let mut answers = Vec::new();
     let mut child = list.first_child();

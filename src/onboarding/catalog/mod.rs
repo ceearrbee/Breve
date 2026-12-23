@@ -1,5 +1,4 @@
-//! Text for onboarding, one `gettext` call per string: `xgettext` can't follow variables.
-//! A text says what a thing is and one thing to do, never a shortcut.
+//! One `gettext` call per string, as `xgettext` can't follow variables.
 
 mod checklist;
 mod coach;

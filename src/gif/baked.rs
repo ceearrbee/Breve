@@ -1,5 +1,5 @@
-//! GIF keys baked into a build and sealed by `build.rs`. The seal keeps a key out of `strings`
-//! output and secret scanners. It isn't secret: anyone who runs the binary can read the key.
+//! The seal keeps a key out of `strings` output and secret scanners. It isn't secret: anyone who
+//! runs the binary can read it.
 
 pub(crate) struct Sealed {
     pad: &'static [u8],
@@ -22,8 +22,7 @@ pub(crate) fn key(name: &str) -> Option<String> {
         .and_then(|(_, sealed)| reveal(sealed))
 }
 
-// Undoes the seal at run time. The black boxes keep the compiler from collapsing the
-// plain key into the binary.
+// The black boxes keep the compiler from collapsing the plain key into the binary.
 #[inline(never)]
 fn reveal(sealed: &Sealed) -> Option<String> {
     let pad = std::hint::black_box(sealed.pad);

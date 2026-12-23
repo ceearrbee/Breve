@@ -1,5 +1,5 @@
-//! Per-profile account file with the user ID and homeserver, and no secrets.
-//! Other processes route a Matrix URI by it, without the keyring or session store.
+//! No secrets. Other processes route a Matrix URI by this file, without the keyring or session
+//! store.
 
 use std::path::PathBuf;
 
@@ -18,7 +18,6 @@ pub(crate) struct Account {
 }
 
 impl Account {
-    /// `None` if the user ID doesn't parse.
     pub(crate) fn server(&self) -> Option<String> {
         let user = matrix_sdk::ruma::UserId::parse(&self.user_id).ok()?;
         Some(user.server_name().to_string())
@@ -32,7 +31,6 @@ fn path(roots: &Roots, name: Option<&ProfileName>) -> PathBuf {
         .join(ACCOUNT_FILE)
 }
 
-/// Written at each session start.
 pub(crate) fn write(
     roots: &Roots,
     name: Option<&ProfileName>,
@@ -53,7 +51,6 @@ pub(crate) fn read(roots: &Roots, name: Option<&ProfileName>) -> Option<Account>
     use std::io::Read;
     let file = std::fs::File::open(path(roots, name)).ok()?;
     let mut text = Vec::new();
-    // Reading one byte past the limit tells a file that is too large from one that fits.
     file.take(ACCOUNT_FILE_MAX + 1)
         .read_to_end(&mut text)
         .ok()?;
@@ -63,12 +60,10 @@ pub(crate) fn read(roots: &Roots, name: Option<&ProfileName>) -> Option<Account>
     serde_json::from_slice(&text).ok()
 }
 
-/// Removed at sign-out. Deleting the profile removes it too.
 pub(crate) fn remove(roots: &Roots, name: Option<&ProfileName>) -> std::io::Result<()> {
     crate::support::files::remove_if_present(&path(roots, name))
 }
 
-/// The default profile and each listed profile, with each one's account.
 pub(crate) fn all(roots: &Roots) -> Vec<(Option<ProfileName>, Account)> {
     std::iter::once(None)
         .chain(

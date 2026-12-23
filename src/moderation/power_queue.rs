@@ -1,4 +1,3 @@
-//! Serializes power level changes per room.
 //! A change writes the whole event back, and two at once would lose the first write.
 
 use std::cell::RefCell;
@@ -11,7 +10,6 @@ thread_local! {
     static LOCKS: RefCell<HashMap<String, Arc<Mutex<()>>>> = RefCell::default();
 }
 
-/// Held while a room's power levels change. Dropping it starts the next change in request order.
 pub(super) struct Turn {
     guard: Option<OwnedMutexGuard<()>>,
     room_id: String,
@@ -34,7 +32,6 @@ pub(super) async fn turn(room_id: &str) -> Turn {
 impl Drop for Turn {
     fn drop(&mut self) {
         drop(self.guard.take());
-        // The map holds the last handle where no change waits.
         LOCKS.with(|locks| {
             let mut locks = locks.borrow_mut();
             if locks

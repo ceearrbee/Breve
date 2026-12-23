@@ -1,5 +1,5 @@
-//! Moderation policy list rules, enforced by a bot (Draupnir, Mjolnir). A state key can't start
-//! with `@`, so Breve uses `rule:<user ID>`, and removal sends empty content.
+//! Policy list rules are enforced by a bot (Draupnir, Mjolnir). A state key can't start with `@`,
+//! so Breve uses `rule:<user ID>`, and removal sends empty content.
 
 use matrix_sdk::ruma::events::policy::rule::user::PolicyRuleUserEventContent;
 use matrix_sdk::ruma::events::policy::rule::{PolicyRuleEventContent, Recommendation};
@@ -9,7 +9,6 @@ use serde_json::Value;
 
 use crate::domain::invite_risk::{server_rule_matches, user_rule_match, RuleMatch};
 
-/// The spec type, then older ones Mjolnir still reads.
 pub(crate) const USER_RULE_TYPES: [&str; 3] = [
     "m.policy.rule.user",
     "m.room.rule.user",
@@ -34,7 +33,7 @@ const KEY_LIMIT: usize = 255;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum PolicyError {
-    /// Rules read `*` and `?` as a glob with no escape, so the rule would ban more users.
+    /// `*` and `?` are globs with no escape, so the rule bans more users.
     #[error("the user ID contains a glob character")]
     Glob,
     #[error("the user ID is too long for a rule")]
@@ -79,8 +78,8 @@ pub(crate) async fn add_user_ban_rule(
     Ok(())
 }
 
-/// Rules that ban `user` by exact ID. A matching glob is excluded: it bans others too. Reads room
-/// state from the homeserver, as sliding sync keeps none.
+/// Matching globs are excluded, as they ban others too. Reads room state from the homeserver, as
+/// sliding sync keeps none.
 pub(crate) async fn find_user_rules(
     list: &Room,
     user: &UserId,
@@ -111,10 +110,9 @@ fn matching(events: &[Value], user: &str) -> Vec<FoundRule> {
         .collect()
 }
 
-pub(crate) fn hits_in(
+fn ban_hits(
     events: &[Value],
-    user: &str,
-    server: &str,
+    matched: impl Fn(&str, &str) -> Option<RuleMatch>,
 ) -> Vec<(String, RuleMatch, Option<String>)> {
     events
         .iter()
@@ -126,13 +124,7 @@ pub(crate) fn hits_in(
             if !BAN_RECOMMENDATIONS.contains(&recommendation) {
                 return None;
             }
-            let found = if USER_RULE_TYPES.contains(&kind) {
-                user_rule_match(entity, user)?
-            } else if SERVER_RULE_TYPES.contains(&kind) && server_rule_matches(entity, server) {
-                RuleMatch::Server
-            } else {
-                return None;
-            };
+            let found = matched(kind, entity)?;
             let reason = content.get("reason").and_then(Value::as_str);
             Some((
                 entity.to_owned(),
@@ -143,44 +135,37 @@ pub(crate) fn hits_in(
         .collect()
 }
 
+pub(crate) fn hits_in(
+    events: &[Value],
+    user: &str,
+    server: &str,
+) -> Vec<(String, RuleMatch, Option<String>)> {
+    ban_hits(events, |kind, entity| {
+        if USER_RULE_TYPES.contains(&kind) {
+            return user_rule_match(entity, user);
+        }
+        (SERVER_RULE_TYPES.contains(&kind) && server_rule_matches(entity, server))
+            .then_some(RuleMatch::Server)
+    })
+}
+
 pub(crate) fn room_hits_in(
     events: &[Value],
     room_id: &str,
     aliases: &[String],
 ) -> Vec<(String, RuleMatch, Option<String>)> {
     use crate::domain::directory::ban_match::{room_rule_matches, server_rule_names_room};
-    events
-        .iter()
-        .filter_map(|event| {
-            let kind = event.get("type")?.as_str()?;
-            let content = event.get("content")?;
-            let entity = content.get("entity")?.as_str()?;
-            let recommendation = content.get("recommendation")?.as_str()?;
-            if !BAN_RECOMMENDATIONS.contains(&recommendation) {
-                return None;
-            }
-            let found =
-                if ROOM_RULE_TYPES.contains(&kind) && room_rule_matches(entity, room_id, aliases) {
-                    if entity.contains(['*', '?']) {
-                        RuleMatch::Glob
-                    } else {
-                        RuleMatch::Exact
-                    }
-                } else if SERVER_RULE_TYPES.contains(&kind)
-                    && server_rule_names_room(entity, room_id, aliases)
-                {
-                    RuleMatch::Server
-                } else {
-                    return None;
-                };
-            let reason = content.get("reason").and_then(Value::as_str);
-            Some((
-                entity.to_owned(),
-                found,
-                crate::domain::membership_line::clean_reason(reason),
-            ))
-        })
-        .collect()
+    ban_hits(events, |kind, entity| {
+        if ROOM_RULE_TYPES.contains(&kind) && room_rule_matches(entity, room_id, aliases) {
+            return Some(if entity.contains(['*', '?']) {
+                RuleMatch::Glob
+            } else {
+                RuleMatch::Exact
+            });
+        }
+        (SERVER_RULE_TYPES.contains(&kind) && server_rule_names_room(entity, room_id, aliases))
+            .then_some(RuleMatch::Server)
+    })
 }
 
 pub(crate) async fn remove_rule(list: &Room, rule: &FoundRule) -> Result<(), PolicyError> {
@@ -368,9 +353,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_ban_rule_sent_under_key() {
-        let server = MatrixMockServer::new().await;
-        let list =
-            crate::test_support::mock_joined_room(&server, room_id!("!list:localhost")).await;
+        let (server, list) =
+            crate::test_support::mock_server_room(room_id!("!list:localhost")).await;
         server
             .mock_room_send_state()
             .for_type(StateEventType::PolicyRuleUser)
@@ -392,9 +376,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_rule_removed_with_empty_content() {
-        let server = MatrixMockServer::new().await;
-        let list =
-            crate::test_support::mock_joined_room(&server, room_id!("!list:localhost")).await;
+        let (server, list) =
+            crate::test_support::mock_server_room(room_id!("!list:localhost")).await;
         Mock::given(method("GET"))
             .and(path_regex(r"/rooms/.*/state$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([

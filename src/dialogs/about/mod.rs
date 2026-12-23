@@ -1,11 +1,10 @@
-//! About window: a sidebar with four pages. `app.release-notes` opens it on the Changes page.
-
 mod changes;
 mod features;
 mod license;
 mod overview;
 
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use crate::dialogs::sidebar_window;
 use crate::support::widgets::boxed_list;
@@ -53,14 +52,13 @@ fn build(parent: &impl IsA<gtk::Widget>, landing: Landing) -> sidebar_window::Si
     build_with_landing(parent, landing).0
 }
 
-// Also returns a closure that switches to a landing page. It holds only weak references.
+// The returned landing closure holds only weak references.
 fn build_with_landing(
     parent: &impl IsA<gtk::Widget>,
     landing: Landing,
 ) -> (sidebar_window::SidebarWindow, impl Fn(Landing) + 'static) {
-    let shell = sidebar_window::build(&gettextrs::gettext("About Breve"));
+    let shell = sidebar_window::build(&gettext("About Breve"));
     let changes = changes::page();
-    // The All Changes button on the About page selects the Changes row.
     let show_changes = {
         let list = shell.sidebar_list.downgrade();
         let stack = shell.stack.downgrade();
@@ -74,20 +72,16 @@ fn build_with_landing(
         }
     };
     let about = overview::page(parent, show_changes);
-    shell.add_page(&about, &gettextrs::gettext("About"), "help-about-symbolic");
-    shell.add_page(
-        &changes,
-        &gettextrs::gettext("Changes"),
-        "view-list-symbolic",
-    );
+    shell.add_page(&about, &gettext("About"), "help-about-symbolic");
+    shell.add_page(&changes, &gettext("Changes"), "view-list-symbolic");
     shell.add_page(
         &features::page(parent),
-        &gettextrs::gettext("Features"),
+        &gettext("Features"),
         "checkbox-checked-symbolic",
     );
     shell.add_page(
         &license::page(),
-        &gettextrs::gettext("Credits and License"),
+        &gettext("Credits and License"),
         "channel-secure-symbolic",
     );
     match landing {
@@ -117,7 +111,6 @@ pub(crate) fn window(parent: &impl IsA<gtk::Widget>) -> adw::Window {
     build(parent, Landing::About).window
 }
 
-// Puts `content` in a clamp and a scroller to keep lines at a readable width.
 fn scrolled(content: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     let clamp = adw::Clamp::builder()
         .maximum_size(640)
@@ -192,7 +185,7 @@ fn link_row(
         .activatable(true)
         .build();
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    // Anchor to the window that opened About. These windows outlive it.
+    // These windows outlive About, so anchor to the window that opened it.
     let anchor = parent.as_ref().clone();
     row.connect_activated(move |_| open(&anchor));
     row

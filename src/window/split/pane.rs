@@ -1,6 +1,3 @@
-//! The widgets of one pane are a tab view with its strip and bars.
-//! A stack shows Home over the tabs.
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -22,8 +19,8 @@ pub(crate) struct PaneParts {
     pub(super) overlay: gtk::Overlay,
     pub(super) hint: gtk::Box,
     pub(crate) header: Option<Rc<crate::chat_window::header::PaneHeader>>,
-    /// The page that left the view last, and whether it was closed. A page that left without
-    /// closing and has no window is being dragged.
+    /// The page that last left the view, and whether it was closed. One that left unclosed with no
+    /// window is being dragged.
     pub(super) last_detached: RefCell<Option<(glib::WeakRef<adw::TabPage>, bool)>>,
     pub(super) closing: Cell<bool>,
 }
@@ -33,7 +30,6 @@ impl PaneParts {
         self.stack.visible_child_name().as_deref() == Some(home_page::HOME)
     }
 
-    /// Home or a space page covers the tabs and the tab strip is hidden.
     pub(crate) fn covers_tabs(&self) -> bool {
         self.stack.visible_child_name().as_deref() != Some(home_page::TABS)
     }
@@ -53,20 +49,17 @@ impl MatrixClientWindow {
         crate::chat_window::ask_before_closing_recording(&view);
         crate::chat_window::stop_detached_tabs(&view);
         crate::chat_window::remember_closed_tabs(&view);
-        // Tabs take the width of their names and two docked rooms don't read as a split.
         let bar = adw::TabBar::builder()
             .view(&view)
             .expand_tabs(false)
             .build();
         bar.set_visible(super::super::bar_visible(
-            crate::settings::chat_navigation(),
+            crate::settings::CHAT_NAVIGATION.get(),
             0,
             false,
         ));
-        // The docked strip is narrow and needs the shrink threshold too.
         crate::chat_window::install_tab_density(&bar, &view);
-        // Buddy-list navigation hides only the strip. A pane is built and removed as rooms dock
-        // and undock, so the listener lives on the strip.
+        // A pane is removed as rooms undock, so the listener lives on the strip.
         crate::support::widgets::settings_listener_for(
             &bar,
             "chat-navigation",
@@ -82,8 +75,6 @@ impl MatrixClientWindow {
         )));
         let host = adw::ToolbarView::new();
         let header = crate::chat_window::header::PaneHeader::follow(&view);
-        // The window bar is hidden while a conversation is docked and each pane shows the
-        // connection state itself.
         header.add_status(&crate::shell::connection::chip());
         host.add_top_bar(header.widget());
         header.host_tabs(&host, &bar);
@@ -100,7 +91,6 @@ impl MatrixClientWindow {
         host.set_content(Some(&overlay));
         overview.set_view(Some(&view));
         overview.set_enable_new_tab(false);
-        // The window bar has the window controls and the overview has none.
         overview.set_show_start_title_buttons(false);
         overview.set_show_end_title_buttons(false);
         crate::chat_window::bind_tab_search(&overview);
@@ -155,10 +145,7 @@ impl MatrixClientWindow {
         }));
         view.connect_n_pages_notify(weak!(self as window, move |view| window
             .pane_pages_changed(id, view)));
-        // A selection behind Home stays behind it. Only raising a room shows the tabs.
         view.connect_selected_page_notify(weak!(self as window, move |view| {
-            // A tab switch by the user counts as an open. A drag to another window doesn't.
-            // A selection made by an open isn't a switch by the user.
             let by_reader = crate::support::generation::tab_switched(
                 crate::support::generation::switch_counts(
                     view.selected_page().is_some(),
@@ -178,8 +165,6 @@ impl MatrixClientWindow {
             window.refresh_strip();
             window.refresh_pane_actions();
         }));
-        // A torn-off tab goes to its own chat window, and a tab dropped on a pane goes to that pane
-        // (`drop.rs`).
         view.connect_create_window(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -203,7 +188,7 @@ impl MatrixClientWindow {
             }
             return;
         }
-        // The sole tab in a drag. The drop decides and nothing collapses mid-drag.
+        // The sole tab is in a drag, so nothing collapses until the drop decides.
         if view.n_pages() == 0 {
             if let Some(page) = parts.page_in_drag() {
                 self.settle_after_drop(&page);

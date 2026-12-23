@@ -1,6 +1,7 @@
-//! The login form hands the SDK [`Client`] to the Rust closure of [`LoginView::connect_logged_in`].
-//! A glib signal can't carry a `Client`.
+//! [`LoginView::connect_logged_in`] hands the SDK [`Client`] to a Rust closure, as a glib signal
+//! can't carry it.
 
+use gettextrs::gettext;
 use std::cell::RefCell;
 
 use crate::support::widgets::SetClass;
@@ -10,7 +11,6 @@ use matrix_sdk::Client;
 
 type LoggedInCallback = std::rc::Rc<dyn Fn(Client)>;
 
-// Quiet time in ms after the last edit of the homeserver field, before the sign-in methods probe.
 const PROBE_SETTLE_MS: u64 = 700;
 
 mod imp {
@@ -39,12 +39,23 @@ mod imp {
         #[template_child]
         pub create_button: TemplateChild<gtk::Button>,
         pub creating: std::cell::Cell<bool>,
+        pub from_servers: std::cell::Cell<bool>,
         #[template_child]
         pub spinner: TemplateChild<adw::Spinner>,
         #[template_child]
         pub cancel_button: TemplateChild<gtk::Button>,
         #[template_child]
-        pub homeserver_link: TemplateChild<gtk::Button>,
+        pub pages: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub have_account_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub new_account_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub server_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub servers_back_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub form_back_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub account_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
@@ -53,13 +64,11 @@ mod imp {
         pub forgot_button: TemplateChild<gtk::Button>,
 
         pub(crate) busy: std::cell::Cell<bool>,
-        /// Counts probes so only the answer for the current homeserver applies.
         pub(crate) probe_generation: crate::support::generation::Generation,
         pub probe_trigger: std::cell::OnceCell<Box<dyn Fn()>>,
 
         pub on_logged_in: RefCell<Option<LoggedInCallback>>,
 
-        /// Stops a browser sign-in in progress. It is the only way back to the form.
         pub stop_browser: RefCell<Option<tokio::sync::oneshot::Sender<()>>>,
 
         /// The user agreed to replace the saved session, for the next attempt only.
@@ -118,6 +127,8 @@ mod imp {
                 .connect_entry_activated(weak!(obj, move |_| obj.submit()));
 
             self.homeserver_row.connect_changed(weak!(obj, move |_| {
+                // An answer about the old address no longer counts.
+                obj.imp().probe_generation.bump();
                 obj.edited();
                 obj.queue_probe();
             }));
@@ -132,10 +143,8 @@ mod imp {
             obj.connect_map(super::LoginView::probe_homeserver);
 
             self.forgot_button
-                .connect_clicked(weak!(obj, move |_| obj.ask_password_reset("", "", None)));
-            self.homeserver_link.connect_clicked(weak!(obj, move |_| {
-                crate::support::uri::open_from(&obj, crate::config::HOMESERVER_DIRECTORY_URL);
-            }));
+                .connect_clicked(weak!(obj, move |_| obj.start_password_reset()));
+            obj.setup_start(&crate::settings::LAST_HOMESERVER.get());
         }
     }
 
@@ -170,6 +179,7 @@ impl LoginView {
         imp.homeserver_row.set_sensitive(!busy);
         imp.username_row.set_sensitive(!busy);
         imp.password_row.set_sensitive(!busy);
+        imp.form_back_button.set_visible(!busy);
         if busy {
             self.hide_error();
         }
@@ -180,8 +190,6 @@ impl LoginView {
         self.refresh_buttons();
     }
 
-    // Any sign-in needs a homeserver, and only one runs at a time. Sign In also needs a username
-    // and a password.
     fn refresh_buttons(&self) {
         let imp = self.imp();
         let homeserver = !imp.busy.get() && !imp.homeserver_row.text().trim().is_empty();
@@ -199,12 +207,10 @@ impl LoginView {
         let label = &self.imp().error_label;
         label.set_label(message);
         label.set_visible(true);
-        // A label that appears isn't spoken. Announce it to assistive technology.
         let high = gtk::AccessibleAnnouncementPriority::High;
         crate::support::announce::announce(&**label, message, high);
     }
 
-    // Each keystroke postpones the probe. A name still being typed sends no request.
     fn queue_probe(&self) {
         let trigger = self.imp().probe_trigger.get_or_init(|| {
             let view = self.downgrade();
@@ -220,8 +226,6 @@ impl LoginView {
         trigger();
     }
 
-    // Asks the homeserver in the field which sign-in methods it offers and shows only those. If it
-    // doesn't answer, both methods show and the sign-in reports what failed.
     fn probe_homeserver(&self) {
         let imp = self.imp();
         let generation = imp.probe_generation.bump();
@@ -249,7 +253,7 @@ impl LoginView {
 
     pub(crate) fn show_methods(&self, mut methods: crate::matrix::SignInMethods) {
         let imp = self.imp();
-        let no_sync = gettextrs::gettext(
+        let no_sync = gettext(
             "This homeserver doesn't support sliding sync, which Breve needs. Use another homeserver, or ask its admin to update it.",
         );
         if !methods.sync {
@@ -269,7 +273,6 @@ impl LoginView {
             .set_class("suggested-action", !methods.password);
     }
 
-    /// Fills in the account that was signed in. Only the password is left to enter.
     pub(crate) fn explain_return(
         &self,
         reason: Return,
@@ -277,6 +280,7 @@ impl LoginView {
         homeserver: Option<&str>,
     ) {
         let imp = self.imp();
+        self.show_page(super::login_start::FORM);
         if let Some(homeserver) = homeserver {
             imp.homeserver_row.set_text(homeserver);
         }
@@ -290,20 +294,17 @@ impl LoginView {
         }
     }
 
-    /// A password left in the form after sign-in is visible to anyone at the machine, and Enter
-    /// signs in again with it.
+    /// A password left in the form is visible to anyone at the machine, and Enter signs in again
+    /// with it.
     pub(crate) fn clear_password(&self) {
         self.imp().password_row.set_text("");
     }
 
-    // Finishes a login attempt by passing on the client or showing the error. If this device has a
-    // saved session, asks the user first, then runs `way` again.
     fn finish(&self, result: Result<Client, crate::matrix::SessionError>, way: Way) {
         self.set_busy(false);
         match result {
             Ok(client) => {
-                // Success clears the password. A failed attempt, or the replace-saved question,
-                // keeps it for a retry.
+                // A failed attempt, or the replace-saved question, keeps the password for a retry.
                 self.clear_password();
                 // The callback starts the session. Hold no borrow of the cell while it runs.
                 let callback = self.imp().on_logged_in.borrow().clone();
@@ -322,21 +323,13 @@ impl LoginView {
     }
 
     fn ask_replace_saved(&self, way: Way) {
-        use adw::prelude::*;
         let (heading, body, confirm) = replace_copy();
-        let dialog = crate::support::widgets::alert(
-            Some(&heading),
-            Some(&body),
-            &[
-                ("cancel", &gettextrs::gettext("Cancel")),
-                ("replace", &confirm),
-            ],
-        );
-        dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.connect_response(
-            Some("replace"),
-            weak!(self as view, move |_, _| {
+        crate::support::widgets::confirm(
+            self,
+            &heading,
+            &body,
+            &confirm,
+            weak!(self as view, move || {
                 view.imp().replace_saved.set(true);
                 match way {
                     Way::Password => view.start_password_login(),
@@ -348,7 +341,6 @@ impl LoginView {
                 }
             }),
         );
-        dialog.present(Some(self));
     }
 
     fn seed_homeserver(&self, last: &str) {
@@ -359,8 +351,6 @@ impl LoginView {
     fn submit(&self) {
         use super::login_enter::{enter_step, Enter};
         let imp = self.imp();
-        // `refresh_buttons` makes the browser button sensitive once there is a homeserver and no
-        // sign-in is running.
         let step = enter_step(
             imp.sso_button.is_sensitive(),
             imp.account_group.is_visible(),
@@ -381,12 +371,35 @@ impl LoginView {
         }
     }
 
+    // A new or isolated profile starts at sign-in, so it needs the parent password. A cancelled
+    // prompt must leave no sign-up or replace flag behind.
+    pub(super) fn guarded(&self, again: fn(&Self)) -> bool {
+        if !crate::support::parent_prompt::asks() {
+            return false;
+        }
+        let imp = self.imp();
+        let flags = (
+            imp.creating.replace(false),
+            imp.replace_saved.replace(false),
+        );
+        let view = self.downgrade();
+        crate::support::parent_prompt::guard(self.upcast_ref(), move || {
+            if let Some(view) = view.upgrade() {
+                view.imp().creating.set(flags.0);
+                view.imp().replace_saved.set(flags.1);
+                again(&view);
+            }
+        })
+    }
+
     fn start_password_login(&self) {
+        if self.guarded(Self::start_password_login) {
+            return;
+        }
         let imp = self.imp();
         let homeserver = imp.homeserver_row.text().to_string();
         let mut username = imp.username_row.text().to_string();
         let password = imp.password_row.text().to_string();
-        // A user ID in the homeserver field also names the account.
         if username.trim().is_empty() && is_user_id(&homeserver) {
             homeserver.trim().clone_into(&mut username);
             imp.username_row.set_text(&username);
@@ -398,7 +411,6 @@ impl LoginView {
         }
         let homeserver = homeserver_for(&homeserver, &username);
         let username = username.trim().to_owned();
-        // Show the homeserver from the user ID to tell the user where Breve signs in.
         if imp.homeserver_row.text() != homeserver {
             imp.homeserver_row.set_text(&homeserver);
         }
@@ -411,30 +423,32 @@ impl LoginView {
                 crate::matrix::login_password(&homeserver, &username, &password, replace_saved)
                     .await
             };
-            // If the sign-in task panics, return to the form with a failure.
             let result = crate::support::runtime::spawn_tokio_try(future).await;
             view.finish(result, Way::Password);
         }));
     }
 
-    fn start_browser_login(&self) {
+    pub(super) fn start_browser_login(&self) {
+        if self.guarded(Self::start_browser_login) {
+            return;
+        }
         let homeserver = self.imp().homeserver_row.text().to_string();
         if let Err(error) = require(&homeserver, CredentialError::Homeserver) {
             self.show_error(&credential_message(&error));
             return;
         }
         let homeserver = homeserver_for(&homeserver, &homeserver);
-        crate::settings::LAST_HOMESERVER.set(&homeserver);
-
         let replace_saved = self.imp().replace_saved.replace(false);
         // Read once, so a later sign-in by Enter or another method doesn't create an account.
         let create = self.imp().creating.replace(false);
+        if !create {
+            crate::settings::LAST_HOMESERVER.set(&homeserver);
+        }
         self.set_busy(true);
-        // The sign-in waits on a page in another application. Stopping drops the login and its
-        // redirect server.
         let (stop, stopped) = tokio::sync::oneshot::channel();
         self.imp().stop_browser.replace(Some(stop));
         self.imp().cancel_button.set_visible(true);
+        self.imp().cancel_button.grab_focus();
         // Weak: a closed window frees the view, and its dropped `stop_browser` ends the wait.
         let view = self.downgrade();
         glib::spawn_future_local(async move {
@@ -453,19 +467,31 @@ impl LoginView {
             let outcome = crate::support::runtime::spawn_tokio(future)
                 .await
                 .unwrap_or(Some(Err(crate::matrix::SessionError::NoSession)));
-            let Some(view) = view.upgrade() else {
-                return;
-            };
-            view.imp().cancel_button.set_visible(false);
-            view.imp().stop_browser.replace(None);
-            match outcome {
-                Some(result) => {
-                    let way = if create { Way::Create } else { Way::Browser };
-                    view.finish(result, way);
-                }
-                None => view.set_busy(false),
+            if let Some(view) = view.upgrade() {
+                let way = if create { Way::Create } else { Way::Browser };
+                view.browser_ended(outcome, way);
             }
         });
+    }
+
+    pub(super) fn browser_ended(
+        &self,
+        outcome: Option<Result<Client, crate::matrix::SessionError>>,
+        way: Way,
+    ) {
+        let imp = self.imp();
+        imp.cancel_button.set_visible(false);
+        imp.stop_browser.replace(None);
+        self.set_busy(false);
+        if let Some(Ok(_)) = outcome {
+            let field = imp.homeserver_row.text();
+            crate::settings::LAST_HOMESERVER.set(&homeserver_for(&field, &field));
+        } else {
+            imp.homeserver_row.grab_focus();
+        }
+        if let Some(result) = outcome {
+            self.finish(result, way);
+        }
     }
 
     fn stop_browser_login(&self) {
@@ -475,23 +501,20 @@ impl LoginView {
     }
 }
 
-// Which sign-in method an attempt used. It runs again after the question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Way {
+pub(super) enum Way {
     Password,
     Browser,
-    /// Browser sign-in that registers a new account.
     Create,
 }
 
-// `(heading, body, confirm label)` of the question before a sign-in replaces the saved session.
 fn replace_copy() -> (String, String, String) {
     (
-        gettextrs::gettext("Delete the saved session?"),
-        gettextrs::gettext(
+        gettext("Delete the saved session?"),
+        gettext(
             "Signing in replaces the saved session on this device and deletes its encryption keys. Encrypted messages may stay locked until you enter your recovery key.",
         ),
-        gettextrs::gettext("Delete and Sign In"),
+        gettext("Delete and Sign In"),
     )
 }
 
@@ -502,7 +525,7 @@ enum CredentialError {
     Password,
 }
 
-// Sign In needs a homeserver, a username and a password. A password of only spaces counts.
+// A password of only spaces counts.
 fn password_ready(homeserver: bool, username: &str, password: &str) -> bool {
     homeserver && !username.trim().is_empty() && !password.is_empty()
 }
@@ -515,7 +538,7 @@ fn require(value: &str, missing: CredentialError) -> Result<(), CredentialError>
     }
 }
 
-// Trims the homeserver and username. The password keeps its spaces.
+// The password keeps its spaces.
 fn validate_credentials(
     homeserver: &str,
     username: &str,
@@ -533,8 +556,6 @@ fn is_user_id(text: &str) -> bool {
     matrix_sdk::ruma::OwnedUserId::try_from(text.trim()).is_ok()
 }
 
-// Whether `field` could name a homeserver yet: a host with a dot, `localhost`, or an IP address.
-// A half-typed name sends no request.
 fn worth_probing(field: &str) -> bool {
     let field = field.trim();
     let address = if field.contains("://") {
@@ -554,15 +575,15 @@ fn worth_probing(field: &str) -> bool {
     }
 }
 
-/// A full user ID names its own server and overrides a field that points at another
-/// host. A field that points at that server, or at a host under it, is kept.
+/// A full user ID overrides a field that points at another host. A field at that server, or a host
+/// under it, is kept.
 pub(super) fn homeserver_for(field: &str, username: &str) -> String {
     let field = field.trim();
     let Ok(user) = matrix_sdk::ruma::OwnedUserId::try_from(username.trim()) else {
         return field.to_owned();
     };
     let server = user.server_name().host().to_ascii_lowercase();
-    // Parse as the SDK does. Then `#`, `?`, `\` and userinfo can't hide the real host.
+    // Parse as the SDK does, so `#`, `?`, `\` and userinfo can't hide the real host.
     let host = if field.contains("://") {
         url::Url::parse(field)
     } else {
@@ -578,7 +599,6 @@ pub(super) fn homeserver_for(field: &str, username: &str) -> String {
     }
 }
 
-// Why the login page appears again after a session was open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Return {
     Expired,
@@ -588,49 +608,49 @@ pub(crate) enum Return {
 pub(crate) fn failure_message(kind: crate::matrix::FailureKind) -> String {
     use crate::matrix::FailureKind as K;
     match kind {
-        K::WrongCredentials => gettextrs::gettext("The username or password is incorrect."),
-        K::Deactivated => gettextrs::gettext("This account is deactivated."),
-        K::Locked => gettextrs::gettext(
+        K::WrongCredentials => gettext("The username or password is incorrect."),
+        K::Deactivated => gettext("This account is deactivated."),
+        K::Locked => gettext(
             "The homeserver admin has locked this account. Ask the admin to unlock it.",
         ),
-        K::Suspended => gettextrs::gettext(
+        K::Suspended => gettext(
             "The homeserver admin has suspended this account. You can read messages but can't send them.",
         ),
-        K::UnknownServer => gettextrs::gettext(
+        K::UnknownServer => gettext(
             "Couldn't find a homeserver at this address. Check that the address is correct.",
         ),
-        K::Network => gettextrs::gettext(
+        K::Network => gettext(
             "Couldn't reach the homeserver. Check the address and your network connection.",
         ),
         K::ServerDown => {
-            gettextrs::gettext("The homeserver isn't answering. Try again later.")
+            gettext("The homeserver isn't answering. Try again later.")
         }
-        K::RateLimited => gettextrs::gettext(
+        K::RateLimited => gettext(
             "The homeserver received too many attempts. Wait a minute, then try again.",
         ),
-        K::Unsupported => gettextrs::gettext(
+        K::Unsupported => gettext(
             "This homeserver doesn't allow this sign-in method. Use another method.",
         ),
-        K::Keyring => gettextrs::gettext(
+        K::Keyring => gettext(
             "Couldn't access the system keyring. Unlock it and try again.",
         ),
-        K::NoKeyring => gettextrs::gettext(
+        K::NoKeyring => gettext(
             "No system keyring found. Start a keyring service, such as GNOME Keyring, and try again.",
         ),
         K::StoredSession => {
-            gettextrs::gettext("Couldn't read the saved session on this device.")
+            gettext("Couldn't read the saved session on this device.")
         }
-        K::Cancelled => gettextrs::gettext("You stopped the browser sign-in."),
-        K::NoBrowser => gettextrs::gettext("Couldn't open the sign-in page in a browser."),
+        K::Cancelled => gettext("You stopped the browser sign-in."),
+        K::NoBrowser => gettext("Couldn't open the sign-in page in a browser."),
         K::SavedSessionPresent => {
-            gettextrs::gettext(
+            gettext(
                 "This device already has a saved session. To replace it, sign in again and select Delete and Sign In.",
             )
         }
-        K::Proxy => gettextrs::gettext(
+        K::Proxy => gettext(
             "Invalid proxy setting. Check Proxy in Settings, Privacy and Network.",
         ),
-        K::Other => gettextrs::gettext(
+        K::Other => gettext(
             "The sign-in failed. Try again. If it fails again, the log in Settings, Advanced has the details.",
         ),
     }
@@ -638,29 +658,25 @@ pub(crate) fn failure_message(kind: crate::matrix::FailureKind) -> String {
 
 fn return_message(reason: Return) -> String {
     match reason {
-        Return::Expired => gettextrs::gettext("Your session ended. Sign in again to continue."),
-        // One message, which lets a translation put the reason where its grammar needs it.
-        Return::RestoreFailed(kind) => {
-            gettextrs::gettext("Breve can't open your saved session. {reason}")
-                .replace("{reason}", &failure_message(kind))
-        }
+        Return::Expired => gettext("Your session ended. Sign in again to continue."),
+        Return::RestoreFailed(kind) => gettext("Breve can't open your saved session. {reason}")
+            .replace("{reason}", &failure_message(kind)),
     }
 }
 
 fn credential_message(error: &CredentialError) -> String {
     match error {
-        CredentialError::Homeserver => gettextrs::gettext("Enter a homeserver."),
-        CredentialError::Username => gettextrs::gettext("Enter a username."),
-        CredentialError::Password => gettextrs::gettext("Enter a password."),
+        CredentialError::Homeserver => gettext("Enter a homeserver."),
+        CredentialError::Username => gettext("Enter a username."),
+        CredentialError::Password => gettext("Enter a password."),
     }
 }
 
-// Opens `url` in the browser and reports whether an application handled it. Runs on the tokio
-// runtime and sends the launch to the GTK main thread. If it returns `false`, the login
-// doesn't wait for a redirect that can't arrive.
+// Sends the launch to the GTK main thread. On `false` the login doesn't wait for a redirect that
+// can't arrive.
 fn open_in_browser(url: String) -> impl std::future::Future<Output = bool> + Send {
     let (sender, receiver) = tokio::sync::oneshot::channel();
-    // Only web URLs open: the homeserver supplies this URL.
+    // Only web URLs open, as the homeserver supplies this URL.
     if crate::support::uri::is_web(&url) {
         glib::MainContext::default().invoke(move || {
             crate::support::uri::open_and_report(&url, move |opened| {

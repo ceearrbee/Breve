@@ -1,6 +1,4 @@
-//! Power level changes from any surface. A change the user can't undo asks first.
-//! Refusals are checked before any request.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -47,7 +45,6 @@ pub(crate) fn change_power(
 
 const FIELD_BOUND: i64 = 1_000_000;
 
-/// `chosen` receives the number, and [`change_power`] validates it.
 pub(crate) fn ask_level(
     parent: &impl IsA<gtk::Widget>,
     name: &str,
@@ -76,21 +73,18 @@ fn ask_number(
     #[expect(clippy::cast_precision_loss, reason = "the bound is far below 2^52")]
     let (low, high, value) = (-bound as f64, bound as f64, current as f64);
     let field = adw::SpinRow::with_range(low, high, 1.0);
-    field.set_title(&gettextrs::gettext("Power level"));
+    field.set_title(&gettext("Power level"));
     field.set_value(value);
     let group = adw::PreferencesGroup::builder()
-        .description(gettextrs::gettext(
+        .description(gettext(
             "An admin has 100 and a moderator has 50. A new member has the room's default level.",
         ))
         .build();
     group.add(&field);
     let page = adw::PreferencesPage::new();
     page.add(&group);
-    let form = crate::support::dialog::Form::new(
-        &gettextrs::gettext("Set a Level"),
-        context,
-        &gettextrs::gettext("_Set Level"),
-    );
+    let form =
+        crate::support::dialog::Form::new(&gettext("Set a Level"), context, &gettext("_Set Level"));
     form.action.set_sensitive(true);
     form.set_body(&page);
     let dialog = form.dialog.downgrade();
@@ -124,7 +118,7 @@ impl Job {
         let dialog = crate::support::widgets::confirm_dialog(
             &power_text::question(&self.change, risks, &self.name),
             &power_text::risks(risks, &self.name),
-            &gettextrs::gettext("Change Power Level"),
+            &gettext("Change Power Level"),
             adw::ResponseAppearance::Destructive,
             {
                 let (job, risks) = (self.clone(), risks.to_vec());
@@ -215,8 +209,7 @@ mod tests {
     // Slow reads let two changes in flight read the same power levels event, and a write
     // replaces it.
     async fn homeserver() -> (MatrixMockServer, Room, Arc<Mutex<Value>>) {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let id = room_id!("!power:localhost");
         let room = server.sync_joined_room(&client, id).await;
         let me = OwnedUserId::try_from(ME).expect("a user id");

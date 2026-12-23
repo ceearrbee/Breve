@@ -1,5 +1,4 @@
-//! Opens rooms and threads. An open raises a tab that a window already holds, in any layout, and
-//! adds a tab only if none exists.
+use gettextrs::gettext;
 
 use super::*;
 use crate::chat_window::Attempt;
@@ -17,7 +16,7 @@ impl Placement {
         if crate::settings::single_window_enabled() {
             Self::Docked
         } else {
-            Self::Windows(crate::settings::tab_grouping())
+            Self::Windows(crate::settings::TAB_GROUPING.get())
         }
     }
 }
@@ -28,27 +27,37 @@ impl MatrixClientApplication {
     }
 
     pub(super) fn connect_roster_opens(&self, roster: &crate::roster::RosterView) {
-        roster.connect_room_activated(weak!(self as app, move |room| app.open_from_roster(&room)));
+        roster.connect_room_activated(weak!(self as app, move |room| {
+            app.open_from_roster(&room);
+        }));
+        roster.connect_thread_activated(weak!(self as app, move |room, root| {
+            app.open_thread_from_roster(&room, &root);
+        }));
     }
 
-    /// A pending hit lookup becomes stale once the open starts.
-    pub(super) fn open_from_roster(&self, room: &RoomObject) {
+    fn open_thread_from_roster(&self, room: &RoomObject, thread: &str) {
+        if self.open_from_roster(room) {
+            self.open_room_and_thread(&room.room_id(), thread, None);
+        }
+    }
+
+    /// Returns false when the open was refused.
+    pub(super) fn open_from_roster(&self, room: &RoomObject) -> bool {
         if !self.can_open(room) {
-            return;
+            return false;
         }
         crate::support::generation::start_open();
         self.open_room(room);
+        true
     }
 
-    // A refused open leaves the stamp unchanged.
     fn can_open(&self, room: &RoomObject) -> bool {
         self.imp().session.borrow().is_some() && room.room().is_some()
     }
 
-    /// A session restore raises no tab until the replay ends.
     pub(crate) fn open_room_raising(&self, room: &RoomObject, raise: crate::chat_window::Raise) {
-        // A buddy-list row can still be on screen while a sign-out finishes, and its room belongs
-        // to a client that no longer exists.
+        // A buddy-list row can still show during a sign-out, and its room belongs to a client that
+        // no longer exists.
         if self.imp().session.borrow().is_none() {
             return;
         }
@@ -106,8 +115,6 @@ impl MatrixClientApplication {
         self.recompute_open_rooms();
     }
 
-    /// Doesn't look for an existing tab: the user asked for a second one. A view that
-    /// can't open leaves any pending hit lookup alone.
     pub(crate) fn open_another_view(&self, room: &RoomObject) {
         if !self.can_open(room) {
             return;
@@ -181,21 +188,12 @@ impl MatrixClientApplication {
         }
     }
 
-    pub(crate) fn open_room_thread(
-        &self,
-        room: &RoomObject,
-        root_id: matrix_sdk::ruma::OwnedEventId,
-    ) {
-        self.open_room_thread_raising(room, root_id, crate::chat_window::Raise::Now);
-    }
-
     pub(crate) fn open_room_thread_raising(
         &self,
         room: &RoomObject,
         root_id: matrix_sdk::ruma::OwnedEventId,
         raise: crate::chat_window::Raise,
     ) {
-        // A threads dialog can still be open while a sign-out finishes.
         if !self.can_open(room) {
             return;
         }
@@ -243,22 +241,6 @@ impl MatrixClientApplication {
         }
     }
 
-    /// Opens a thread for the cross-room thread browser, which has no tab of its own.
-    pub(crate) fn open_room_thread_panel(
-        &self,
-        room: &RoomObject,
-        root_id: matrix_sdk::ruma::OwnedEventId,
-    ) {
-        self.open_room(room);
-        if let Some((_, tab)) =
-            crate::chat_window::room_tab_anywhere(&self.windows(), &room.room_id(), None)
-        {
-            tab.open_thread_panel(root_id);
-        }
-    }
-
-    /// Creates the bucket's chat window if needed and drops closed ones from the map. Callers look
-    /// for the room's tab first.
     pub(super) fn ensure_chat_window(
         &self,
         room: &RoomObject,
@@ -291,9 +273,7 @@ impl MatrixClientApplication {
         window
     }
 
-    /// Creates the object if the buddy list has none, taking the parent space from the list's index
-    /// so by-space grouping picks the right window.
-    pub(super) fn room_object_for(&self, room: &matrix_sdk::Room) -> RoomObject {
+    pub(crate) fn room_object_for(&self, room: &matrix_sdk::Room) -> RoomObject {
         let id = room.room_id().to_string();
         let roster = self.roster_window().map(|window| window.roster_view());
         let held = roster.as_ref().and_then(|roster| {
@@ -313,8 +293,6 @@ impl MatrixClientApplication {
         object
     }
 
-    /// Retries longer than the wait for a just-joined room's type. The first attempt can't
-    /// find the event. A failed open and a too-old message explain themselves.
     pub(crate) fn open_room_and_jump(&self, room_id: &str, event_id: &str) {
         let Ok(id) = RoomId::parse(room_id) else {
             return;
@@ -339,34 +317,47 @@ impl MatrixClientApplication {
         );
     }
 
-    /// A thread reply opens the thread, and any other hit opens the room at the message. An edit
-    /// with no original in the results fetches the message to learn its thread. The latest open
-    /// wins, so an older lookup's result opens nothing.
     pub(crate) fn open_hit(&self, hit: &crate::matrix::SearchHit) {
         self.open_hit_with(hit, Self::open_target);
     }
 
-    // Takes `open` as a parameter so tests can observe the target.
     fn open_hit_with(
         &self,
         hit: &crate::matrix::SearchHit,
         open: impl FnOnce(&Self, crate::matrix::HitTarget<'_>) + 'static,
     ) {
+        if hit.needs_thread_lookup() {
+            self.open_message_with(&hit.room_id, &hit.event_id, open);
+            return;
+        }
+        crate::support::generation::start_open();
+        open(self, hit.opens());
+    }
+
+    pub(crate) fn open_message(&self, room_id: &str, event_id: &str) {
+        self.open_message_with(room_id, event_id, Self::open_target);
+    }
+
+    fn open_message_with(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        open: impl FnOnce(&Self, crate::matrix::HitTarget<'_>) + 'static,
+    ) {
         let stamp = crate::support::generation::start_open();
-        let room = hit
-            .needs_thread_lookup()
-            .then(|| self.sdk_room(&hit.room_id))
-            .flatten();
-        let Some(room) = room else {
-            open(self, hit.opens());
+        let Some(room) = self.sdk_room(room_id) else {
+            open(self, crate::matrix::HitTarget::of(room_id, event_id, None));
             return;
         };
-        let asked = hit.event_id.clone();
+        if self.open_room_by_id(room.room_id(), stamp) == Opening::Elsewhere {
+            return;
+        }
+        let asked = event_id.to_owned();
         let lookup = crate::support::runtime::spawn_tokio(async move {
             crate::matrix::message_thread(&room, &asked, crate::matrix::Reach::Homeserver).await
         });
         let lookup = async move { lookup.await.unwrap_or_default() };
-        self.open_after_lookup(stamp, &hit.room_id, &hit.event_id, lookup, open);
+        self.open_after_lookup(stamp, room_id, event_id, lookup, open);
     }
 
     fn open_after_lookup(
@@ -382,8 +373,12 @@ impl MatrixClientApplication {
 
     pub(crate) fn open_target(&self, target: crate::matrix::HitTarget<'_>) {
         match target {
-            crate::matrix::HitTarget::Thread { room_id, root } => {
-                self.open_room_and_thread(room_id, root);
+            crate::matrix::HitTarget::Thread {
+                room_id,
+                root,
+                event_id,
+            } => {
+                self.open_room_and_thread(room_id, root, Some(event_id));
             }
             crate::matrix::HitTarget::Message { room_id, event_id } => {
                 self.open_room_and_jump(room_id, event_id);
@@ -396,16 +391,14 @@ impl MatrixClientApplication {
         crate::matrix::room_by_id(&client, room_id)
     }
 
-    /// Opens the thread instead of searching the timeline: a thread reply isn't in it.
-    pub(crate) fn open_room_and_thread(&self, room: &str, thread: &str) {
+    pub(crate) fn open_room_and_thread(&self, room: &str, thread: &str, event_id: Option<&str>) {
         let (owned, thread) = (room.to_owned(), thread.to_owned());
+        let event_id = event_id.map(ToOwned::to_owned);
         self.open_then_retry(room, move |windows| {
-            crate::chat_window::thread_in_room_tab(windows, &owned, &thread)
+            crate::chat_window::thread_in_room_tab(windows, &owned, &thread, event_id.as_deref())
         });
     }
 
-    /// Retries for longer than the wait for a just-joined room's type: the first attempt can't
-    /// find the tab.
     pub(crate) fn open_room_and_quote(&self, room_id: &str, sender: &str, body: &str) {
         let (owned, sender, body) = (room_id.to_owned(), sender.to_owned(), body.to_owned());
         self.open_then_retry(room_id, move |windows| {
@@ -413,7 +406,6 @@ impl MatrixClientApplication {
         });
     }
 
-    // Opens the room here, then retries `step` until done, out of tries or a later open starts.
     fn open_then_retry(
         &self,
         room_id: &str,
@@ -447,7 +439,6 @@ impl MatrixClientApplication {
         );
     }
 
-    /// Starting the open cancels any pending hit lookup, but a refused open cancels nothing.
     pub(super) fn open_room_now(&self, room_id: &RoomId) -> Opening {
         let Some(room) = self.openable_room(room_id) else {
             return Opening::Elsewhere;
@@ -456,8 +447,7 @@ impl MatrixClientApplication {
         self.open_known(room, stamp, None)
     }
 
-    /// A later open wins, so a stale stamp opens nothing. `then` doesn't run for a space, an
-    /// invite, a stale stamp or a sign-out.
+    /// `then` doesn't run for a space, an invite, a stale `stamp` or a sign-out.
     pub(super) fn open_room_after(
         &self,
         room_id: &RoomId,
@@ -473,8 +463,6 @@ impl MatrixClientApplication {
         self.open_known(room, stamp, then)
     }
 
-    /// Tells a waiting caller whether a tab can appear and cancels nothing. `stamp` is the open
-    /// that asked, and an open that waits for the room's type opens it only while it is the latest.
     pub(super) fn open_room_by_id(&self, room_id: &RoomId, stamp: u64) -> Opening {
         let Some(room) = self.openable_room(room_id) else {
             return Opening::Elsewhere;
@@ -482,7 +470,6 @@ impl MatrixClientApplication {
         self.open_known(room, stamp, None)
     }
 
-    // Shows a toast and returns `None` if the room can't be opened.
     fn openable_room(&self, room_id: &RoomId) -> Option<matrix_sdk::Room> {
         let client = self.imp().session.borrow().clone()?;
         let Some(room) = client.get_room(room_id) else {
@@ -493,19 +480,14 @@ impl MatrixClientApplication {
             if let Some(window) = self.active_window() {
                 crate::support::widgets::toast_near(
                     &window,
-                    &gettextrs::gettext(
-                        "This device doesn't have the room yet. Try again in a few seconds.",
-                    ),
+                    &gettext("This device doesn't have the room yet. Try again in a few seconds."),
                 );
             }
             return None;
         };
         if !invite::openable(room.state()) {
             if let Some(window) = self.active_window() {
-                crate::support::widgets::toast_near(
-                    &window,
-                    &gettextrs::gettext("You're not in this room."),
-                );
+                crate::support::widgets::toast_near(&window, &gettext("You're not in this room."));
             }
             return None;
         }
@@ -532,8 +514,8 @@ impl MatrixClientApplication {
         self.open_then(&room, invite::destination(invited, room.is_space()), then)
     }
 
-    // Skips the open if the user signed out during the wait (the room belongs to the old account)
-    // or a later open took priority.
+    // A sign-out or a later open during the wait cancels this open, as the room may belong to the
+    // old account.
     fn open_after_type_wait(
         &self,
         room: &matrix_sdk::Room,
@@ -582,27 +564,20 @@ impl MatrixClientApplication {
     }
 }
 
-/// Runs after a room's chat tab opens, such as the invite offer for a new room.
 pub(super) type AfterOpen = Box<dyn FnOnce(&MatrixClientApplication, &matrix_sdk::Room)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Opening {
     Chat,
-    /// No chat tab will appear. A notice explained why, or a space or an invite opened instead.
     Elsewhere,
 }
 
-// Wait between jump attempts. The timeline needs time to load.
 const JUMP_TICK: std::time::Duration = std::time::Duration::from_millis(600);
-// 20 attempts span 12 s, longer than [`ROOM_TYPE_WAIT`]. A just-joined room has its tab by
-// the last attempt.
+// 20 attempts span 12 s, which must stay longer than [`ROOM_TYPE_WAIT`].
 const JUMP_TRIES: u8 = 20;
 const QUOTE_TICK: std::time::Duration = std::time::Duration::from_millis(200);
-// 60 attempts at 200 ms also span 12 s.
 const QUOTE_TRIES: u8 = 60;
 
-// Attempts of one jump to a message. They share one flag, which shows the room timeline once.
-// They belong to the open that is latest when they start, and a later open stops them.
 struct JumpTries {
     room_id: String,
     event_id: String,
@@ -664,8 +639,7 @@ fn docked_window(windows: &[gtk::Window]) -> Option<MatrixClientWindow> {
         .find_map(|window| window.downcast_ref::<MatrixClientWindow>().cloned())
 }
 
-// `None` for a policy that never reuses a window. A room outside a space uses the empty bucket,
-// which is also the single window's key and keeps that window under `by-space`.
+// A room outside a space uses the empty bucket, which is also the single window's key.
 fn window_bucket(policy: crate::settings::TabGrouping, space_id: &str) -> Option<String> {
     match policy {
         crate::settings::TabGrouping::Floating => None,

@@ -1,5 +1,3 @@
-//! Badge of a tab that shows a thread. It counts unread messages of that thread only.
-
 use super::*;
 use crate::matrix::thread_counts::ThreadCounts;
 
@@ -29,7 +27,6 @@ impl RoomTab {
         });
     }
 
-    /// Takes counts for `root` and drops counts of a thread the tab no longer shows.
     pub(crate) fn note_thread_counts(&self, root: &str, counts: ThreadCounts) {
         let shown = self
             .imp()
@@ -51,7 +48,6 @@ impl RoomTab {
         self.imp().thread_counts.set(ThreadCounts::default());
     }
 
-    /// The counts the badge shows when the tab shows a thread, `None` on the room view.
     pub(crate) fn thread_counts(&self) -> Option<ThreadCounts> {
         self.is_thread().then(|| self.imp().thread_counts.get())
     }

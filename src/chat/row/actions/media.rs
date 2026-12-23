@@ -1,10 +1,9 @@
-//! Media actions of a row: open a link, save, hand off, add to stickers, open the viewer, play.
+use gettextrs::gettext;
 
 use super::super::*;
 
 thread_local! {
-    // Attachments being downloaded for Open in Another App, keyed by room and URI. Kept here, not
-    // on the row: a recycled row binds another message. A forwarded file keeps its own key.
+    // Kept here, not on the row: a recycled row binds another message.
     static OPENING: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::default();
 }
@@ -14,7 +13,6 @@ fn opening_key(room_id: &str, mxc: &str) -> String {
 }
 
 impl super::super::ChatRow {
-    /// Video sites play in the row, other links open in the browser. The URL comes from the item.
     pub(in crate::chat::row) fn open_preview_link(&self) {
         let url = self
             .imp()
@@ -28,11 +26,8 @@ impl super::super::ChatRow {
         }
     }
 
-    /// Plays a `YouTube` or Vimeo link in its official player, in the row. A build without the
-    /// player, the low performance mode, and any other link open in the browser.
     pub(in crate::chat::row) fn watch_site_video(&self, url: &str) {
-        // The media settings can hide the video. The browser takes it until they show it, and a
-        // click waits while they are not known.
+        // The media settings can hide the video, so a click waits while they are unknown.
         #[cfg(feature = "web-embed")]
         if let Some(video) = crate::domain::video_site::site_video(url)
             .filter(|_| !crate::support::performance::active())
@@ -50,7 +45,6 @@ impl super::super::ChatRow {
         self.open_uri(url);
     }
 
-    // A row with no message has nothing to hide, and one with no room can't read the settings.
     #[cfg(feature = "web-embed")]
     fn media_gate(&self) -> crate::domain::media_preview::Gate {
         use crate::domain::media_preview::Gate;
@@ -64,7 +58,6 @@ impl super::super::ChatRow {
         }
     }
 
-    // A message with no video the settings can hide plays at once.
     fn video_may_play(&self) -> bool {
         let imp = self.imp();
         let item = imp.bound_item.borrow().clone();
@@ -81,7 +74,7 @@ impl super::super::ChatRow {
         self.extras().link_video_slot.remove(&widget);
     }
 
-    /// Pauses sounds and animations in place. The video site player can't pause and is removed.
+    /// The video site player can't pause, so it is removed.
     pub(in crate::chat) fn pause_media(&self) {
         let imp = self.imp();
         for video in [imp.media_video.get(), imp.link_video.get()]
@@ -107,8 +100,6 @@ impl super::super::ChatRow {
         self.stop_embed();
     }
 
-    /// A Matrix URI opens in Breve (profile, room or join offer). Other URIs go to the system
-    /// handler (through the portal in the Flatpak). A scheme other than web or mail asks first.
     pub(in crate::chat::row) fn open_uri(&self, uri: &str) {
         match crate::domain::matrix_uri::parse(uri) {
             Some(crate::domain::matrix_uri::Target::User(user)) => {
@@ -127,9 +118,32 @@ impl super::super::ChatRow {
         }
     }
 
-    /// Asks where to save, then downloads. The sender's file name is reduced to a bare name, which
-    /// keeps it inside the chosen directory.
+    pub(in crate::chat::row) fn refuses_hidden_media(
+        &self,
+        again: impl FnOnce() + 'static,
+    ) -> bool {
+        let imp = self.imp();
+        let item = imp.bound_item.borrow().clone();
+        let room = imp.room.borrow().clone();
+        let hidden =
+            matches!((item, room), (Some(item), Some(room)) if item.parent_hides_media(&room));
+        let limit = crate::domain::parental::Limit::PrivateMedia;
+        // A recycled row binds another message by the time a parent unlocks this.
+        let bound = self.bound_weak();
+        let again = weak!(self as row, move || {
+            if row.is_bound_to_weak(&bound) {
+                again();
+            }
+        });
+        hidden && crate::support::parent_prompt::refuses(Some(self.upcast_ref()), limit, again)
+    }
+
+    /// The sender's file name is reduced to a bare name, which keeps it inside the chosen
+    /// directory.
     pub(in crate::chat::row) fn save_media(&self) {
+        if self.refuses_hidden_media(weak!(self as row, move || row.save_media())) {
+            return;
+        }
         let (Some((source, name)), Some(room)) = (
             self.imp().media.borrow().clone(),
             self.imp().room.borrow().clone(),
@@ -139,7 +153,7 @@ impl super::super::ChatRow {
         let parent = self.root().and_downcast::<gtk::Window>();
         crate::support::files::ask_save(
             parent.as_ref(),
-            &gettextrs::gettext("Save attachment"),
+            &gettext("Save attachment"),
             &crate::room_files::save_name(&name),
             weak!(self as row, move |chosen| download_media_to(
                 &row,
@@ -150,20 +164,16 @@ impl super::super::ChatRow {
         );
     }
 
-    /// Opens the attachment from the private media cache, and the next start empties the cache.
     pub(in crate::chat::row) fn open_media_externally(&self) {
-        self.hand_media_over();
-    }
-
-    // Both actions share the downloaded file and the guard against a second click.
-    fn hand_media_over(&self) {
+        if self.refuses_hidden_media(weak!(self as row, move || row.open_media_externally())) {
+            return;
+        }
         let (Some((source, name)), Some(room)) = (
             self.imp().media.borrow().clone(),
             self.imp().room.borrow().clone(),
         ) else {
             return;
         };
-        // A second click during the download does nothing, even on a recycled or another row.
         let key = opening_key(
             room.room_id().as_str(),
             crate::matrix::source_mxc(&source).as_str(),
@@ -182,7 +192,7 @@ impl super::super::ChatRow {
                 Some(path) => crate::chat::open_in_system_app(&row, &path),
                 None => crate::support::widgets::toast_near(
                     &row,
-                    &gettextrs::gettext("Breve couldn't open this attachment"),
+                    &gettext("Breve couldn't open this attachment"),
                 ),
             }
         });
@@ -202,8 +212,23 @@ impl super::super::ChatRow {
         item.is_some() && *self.imp().bound_item.borrow() == item
     }
 
-    /// Works in an encrypted room: the bytes upload again as plain media.
+    /// Re-uploads the bytes as plain media, so it works in an encrypted room.
     pub(in crate::chat::row) fn add_image_to_stickers(&self) {
+        if self.refuses_hidden_media(weak!(self as row, move || row.add_image_to_stickers())) {
+            return;
+        }
+        let bound = self.bound_weak();
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::AddingStickers,
+            weak!(self as row, move || {
+                if row.is_bound_to_weak(&bound) {
+                    row.add_image_to_stickers();
+                }
+            }),
+        ) {
+            return;
+        }
         let (Some((source, name)), Some(room)) = (
             self.imp().media.borrow().clone(),
             self.imp().room.borrow().clone(),
@@ -213,8 +238,8 @@ impl super::super::ChatRow {
         if self.imp().sticker_upload.replace(true) {
             return;
         }
-        // Weak across the download and the upload, to let a closed conversation free its row. The
-        // sticker still goes into the pack.
+        // Weak across download and upload, so a closed conversation frees its row. The sticker
+        // still goes into the pack.
         let row = self.downgrade();
         let bound = self.bound_weak();
         glib::spawn_future_local(async move {
@@ -231,15 +256,14 @@ impl super::super::ChatRow {
                 row.imp().sticker_upload.set(false);
             }
             let words = if result.is_ok() {
-                gettextrs::gettext("Added to stickers")
+                gettext("Added to stickers")
             } else {
-                gettextrs::gettext("Breve couldn't add this image to your stickers")
+                gettext("Breve couldn't add this image to your stickers")
             };
             crate::support::widgets::toast_near(&row, &words);
         });
     }
 
-    /// Details open in the viewer's details pane for a sent image or video, else in a dialog.
     pub(in crate::chat) fn show_details(&self) {
         let imp = self.imp();
         let item = imp.bound_item.borrow().clone();
@@ -280,7 +304,6 @@ impl super::super::ChatRow {
         );
     }
 
-    /// Opens the playing video in the viewer among the room's media, and the row stops (one sound).
     pub(in crate::chat) fn enlarge_media(&self) {
         let imp = self.imp();
         let (Some(video), Some(room)) = (imp.media_video.get(), imp.room.borrow().clone()) else {
@@ -315,7 +338,6 @@ impl super::super::ChatRow {
         );
     }
 
-    /// Viewer file actions run on the row and use the sent media, not the frame on screen.
     pub(in crate::chat) fn open_media_viewer(&self) {
         let imp = self.imp();
         let Some(paintable) = self.extras().media_picture.paintable() else {
@@ -334,7 +356,6 @@ impl super::super::ChatRow {
             .map(TimelineItemObject::event_id)
             .filter(|id| !id.is_empty());
         let room = imp.room.borrow().clone();
-        // A sent image opens among the room's images. A local echo has no event ID to look up yet.
         let viewer = if let (Some(event_id), Some(room)) = (event_id, room) {
             crate::chat::present_room_viewer(
                 self,
@@ -368,8 +389,8 @@ impl super::super::ChatRow {
                 },
             )
         };
-        // The viewer shares the paintable. It starts a paused animation and pauses it again on
-        // close, and the badge refreshes at both ends.
+        // The viewer shares the paintable: it starts a paused animation and pauses it again on
+        // close.
         self.refresh_animation_badge();
         viewer.connect_unrealize(weak!(self as row, move |_| row.refresh_animation_badge()));
     }
@@ -388,8 +409,6 @@ impl super::super::ChatRow {
         self.refresh_animation_badge();
     }
 
-    /// Plays the animation while the pointer is on the image (`entered`). `enabled` comes from
-    /// [`crate::chat::media::hover_drives_animation`]. Hover leaves a pinned animation alone.
     pub(in crate::chat) fn apply_hover_animation(&self, entered: bool, enabled: bool) {
         if !enabled || self.imp().animation_pinned.get() {
             return;
@@ -445,8 +464,8 @@ impl super::super::ChatRow {
                 return;
             };
             let imp = row.imp();
-            // A recycled row shows another message now, and plays nothing. Its bind cleared the
-            // flag, and the flag belongs to its own message.
+            // A recycled row shows another message now and must play nothing. The flag belongs to
+            // the clicked message.
             if *imp.bound_item.borrow() != clicked {
                 return;
             }
@@ -458,10 +477,7 @@ impl super::super::ChatRow {
                     .media_poster_play
                     .set_icon_name("media-playback-start-symbolic");
                 row.voice_load_failed();
-                crate::support::widgets::toast_near(
-                    &row,
-                    &gettextrs::gettext("Breve can't get this file"),
-                );
+                crate::support::widgets::toast_near(&row, &gettext("Breve can't get this file"));
                 return;
             };
             let file = gio::File::for_path(&path);
@@ -500,7 +516,6 @@ impl super::super::ChatRow {
         crate::chat::row::video::fit_paintable(&x.media_poster_frame, &*x.media_poster, poster);
     }
 
-    /// A failure leaves the play badge over an empty frame. The item keeps the decoded poster.
     pub(in crate::chat::row) fn fetch_video_poster(
         &self,
         item: &TimelineItemObject,
@@ -530,7 +545,6 @@ impl super::super::ChatRow {
                 source,
                 format: MediaFormat::File,
             };
-            // The image gate joins equal fetches and respects a busy origin.
             let bytes = crate::support::runtime::spawn_tokio(async move {
                 crate::models::fetch_image(&room.client(), &request).await
             })
@@ -551,8 +565,7 @@ impl super::super::ChatRow {
         });
     }
 
-    /// Downloads a direct video URL to the media cache, then plays it inline. GTK reads files via
-    /// GIO, which can't read an `https` URL, so the bytes come first. A recycled row plays nothing.
+    /// GTK reads files via GIO, which can't read an `https` URL, so the bytes are downloaded first.
     pub(in crate::chat::row) fn play_link_video(&self) {
         let url = self.imp().link_video_url.borrow().clone();
         if url.is_empty() || !self.video_may_play() {
@@ -591,10 +604,7 @@ impl super::super::ChatRow {
             let imp = row.imp();
             row.extras().link_video_play.set_sensitive(true);
             let Some(path) = path else {
-                crate::support::widgets::toast_near(
-                    &row,
-                    &gettextrs::gettext("Breve can't get this video"),
-                );
+                crate::support::widgets::toast_near(&row, &gettext("Breve can't get this video"));
                 return;
             };
             let file = gio::File::for_path(&path);
@@ -613,8 +623,7 @@ impl super::super::ChatRow {
 }
 
 impl ChatRow {
-    /// Deletes the downloaded copy of a linked video. A stream that still reads it keeps the open
-    /// file until it is retired.
+    /// A stream still reading the deleted file keeps it open until retired.
     pub(in crate::chat::row) fn drop_link_video_file(&self) {
         if let Some(path) = self.imp().link_video_file.take() {
             crate::logging::warn_err(

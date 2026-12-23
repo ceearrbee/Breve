@@ -1,5 +1,5 @@
 //! Keeps per-room avatars and names across an account avatar change, which homeservers write into
-//! every member event. [`keep`] restores them and watches [`LATE_WRITE_WAIT`] for late writes.
+//! every member event.
 
 use crate::support::generation::SharedGeneration;
 use std::sync::Mutex;
@@ -42,10 +42,8 @@ fn restored(
     Some(current)
 }
 
-// Homeserver reads at once, for rooms the store can't answer for.
 const AT_ONCE: usize = 8;
 
-/// Rooms whose avatar differs from the account avatar. Errors if either avatar can't be read.
 pub(crate) async fn own_room_avatars(client: &Client) -> Result<Vec<KeptProfile>, String> {
     use futures_util::StreamExt;
     let Some(me) = client.user_id().map(ToOwned::to_owned) else {
@@ -64,7 +62,7 @@ pub(crate) async fn own_room_avatars(client: &Client) -> Result<Vec<KeptProfile>
                 member.display_name().map(ToOwned::to_owned),
             )),
             // A skipped room would lose its picture, so the homeserver answers for it. A joined
-            // room can still hold the invite or the old leave it was joined from.
+            // room can still hold the invite or old leave.
             _ => unstored.push(room),
         }
     }
@@ -101,8 +99,8 @@ pub(crate) async fn own_room_avatars(client: &Client) -> Result<Vec<KeptProfile>
     Ok(kept)
 }
 
-// `None` where the account has no joined member event: none at all (`M_NOT_FOUND`), a room it
-// may no longer read (`M_FORBIDDEN`, a leave sync hasn't brought yet), or a leave or ban.
+// `None` where the account has no joined member event: `M_NOT_FOUND`, `M_FORBIDDEN` (a leave not
+// yet synced), or a leave or ban.
 async fn own_member(
     room: &Room,
     me: &matrix_sdk::ruma::UserId,
@@ -133,10 +131,10 @@ async fn own_member(
     }
 }
 
-/// Writes each kept picture and name back, one room at a time, and returns the names of rooms it
-/// couldn't write. Reads the member event from the homeserver, as the store can hold the old one.
+/// Reads the member event from the homeserver, as the store can hold the old one. Returns the names
+/// of rooms it couldn't write.
 pub(crate) async fn keep(client: &Client, kept: &[KeptProfile]) -> Vec<String> {
-    // The watch starts before `keep_one` reads each member event, so no late write falls between.
+    // Start the watch before `keep_one` reads, or a late write is missed.
     match super::account::account_avatar_url(client).await {
         Ok(Some(account)) => start_watch(client, kept.to_vec(), account),
         Ok(None) => {}
@@ -188,8 +186,7 @@ fn start_watch(client: &Client, kept: Vec<KeptProfile>, account: OwnedMxcUri) {
     });
 }
 
-// The restored event starts no second write. Runs on its own task: a handler runs inside the
-// sync and a request there would block it.
+// Runs on its own task: a handler runs inside the sync and a request there would block it.
 fn watch_late_writes(
     client: &Client,
     kept: Vec<KeptProfile>,
@@ -399,8 +396,7 @@ mod tests {
 
         #[async_test]
         async fn test_homeserver_write_restores_picture() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .sync_joined_room(&client, room_id!("!kitchen:localhost"))
                 .await;
@@ -425,8 +421,7 @@ mod tests {
 
         #[async_test]
         async fn test_unwritten_room_sends_no_event() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .sync_joined_room(&client, room_id!("!kitchen:localhost"))
                 .await;
@@ -445,8 +440,7 @@ mod tests {
 
         #[async_test]
         async fn test_late_homeserver_write_restores_picture() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let me = client.user_id().expect("signed in").to_owned();
             let kitchen_id = room_id!("!kitchen:localhost");
             server.sync_joined_room(&client, kitchen_id).await;
@@ -485,8 +479,7 @@ mod tests {
 
         #[async_test]
         async fn test_own_leave_picture_sends_nothing() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let me = client.user_id().expect("signed in").to_owned();
             let kitchen_id = room_id!("!kitchen:localhost");
             server.sync_joined_room(&client, kitchen_id).await;
@@ -518,8 +511,7 @@ mod tests {
 
         #[async_test]
         async fn test_other_member_event_no_write() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let kitchen_id = room_id!("!kitchen:localhost");
             server.sync_joined_room(&client, kitchen_id).await;
             answer_member("mxc://localhost/room", "Sam in the kitchen")
@@ -553,8 +545,7 @@ mod tests {
 
         #[async_test]
         async fn test_room_that_refuses_is_named() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .sync_joined_room(&client, room_id!("!kitchen:localhost"))
                 .await;
@@ -577,8 +568,7 @@ mod tests {
 
         #[async_test]
         async fn test_only_differing_picture_is_kept() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let me = client.user_id().expect("signed in").to_owned();
             let own = room_id!("!own:localhost");
             let same = room_id!("!same:localhost");
@@ -619,8 +609,7 @@ mod tests {
 
         #[async_test]
         async fn test_unstored_member_asks_homeserver() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let room = room_id!("!own:localhost");
             server.sync_joined_room(&client, room).await;
             answer_account(&server, "mxc://localhost/account").await;
@@ -638,8 +627,7 @@ mod tests {
         // the answer.
         #[async_test]
         async fn test_stale_invite_asks_homeserver() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let me = client.user_id().expect("signed in").to_owned();
             let room = room_id!("!own:localhost");
             let invite = own_member(
@@ -666,8 +654,7 @@ mod tests {
 
         #[async_test]
         async fn test_missing_member_event_skipped() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .sync_joined_room(&client, room_id!("!gone:localhost"))
                 .await;
@@ -686,8 +673,7 @@ mod tests {
 
         #[async_test]
         async fn test_forbidden_member_read_skipped() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .sync_joined_room(&client, room_id!("!left:localhost"))
                 .await;
@@ -706,8 +692,7 @@ mod tests {
 
         #[async_test]
         async fn test_left_member_not_kept() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .sync_joined_room(&client, room_id!("!left:localhost"))
                 .await;
@@ -726,8 +711,7 @@ mod tests {
 
         #[async_test]
         async fn test_unreadable_member_errors() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .sync_joined_room(&client, room_id!("!own:localhost"))
                 .await;
@@ -743,8 +727,7 @@ mod tests {
 
         #[async_test]
         async fn test_unknown_account_picture_errors() {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .sync_joined_room(&client, room_id!("!own:localhost"))
                 .await;

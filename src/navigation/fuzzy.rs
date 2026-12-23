@@ -1,6 +1,3 @@
-//! Case-insensitive subsequence matcher for the quick switcher, with bonuses for a prefix,
-//! a word boundary and a contiguous run.
-
 #[cfg(test)]
 fn fuzzy_score(query: &str, candidate: &str) -> Option<i32> {
     score_folded(&needle_of(query), candidate)
@@ -10,7 +7,6 @@ fn needle_of(query: &str) -> Vec<char> {
     crate::support::casefold::key(query).chars().collect()
 }
 
-// `None` means `needle` is not a subsequence. An empty needle scores 0, and higher is better.
 fn score_folded(needle: &[char], candidate: &str) -> Option<i32> {
     if needle.is_empty() {
         return Some(0);
@@ -51,7 +47,6 @@ fn score_folded(needle: &[char], candidate: &str) -> Option<i32> {
     (ni == needle.len()).then_some(score)
 }
 
-/// IDs of the matching `(id, text)` items, best first. An empty query or a tie keeps input order.
 pub(crate) fn rank<'a, I>(query: &str, items: I) -> Vec<&'a str>
 where
     I: IntoIterator<Item = (&'a str, &'a str)>,

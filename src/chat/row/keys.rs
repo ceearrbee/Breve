@@ -1,5 +1,4 @@
-//! Keyboard shortcuts of a focused message row. Each runs the same path as a click. The timeline
-//! handles them, while the composer keeps Ctrl+E and Delete.
+//! The composer keeps Ctrl+E and Delete.
 
 use adw::subclass::prelude::*;
 use gtk::gdk;
@@ -18,7 +17,6 @@ pub(crate) enum RowKey {
     Save,
 }
 
-/// Ctrl with R, E, C or S shows in the message menu. Other chords are window shortcuts.
 pub(crate) fn row_key(keyval: gdk::Key, state: gdk::ModifierType) -> Option<RowKey> {
     use gdk::Key;
     let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
@@ -56,14 +54,12 @@ pub(crate) fn row_key(keyval: gdk::Key, state: gdk::ModifierType) -> Option<RowK
 }
 
 impl ChatRow {
-    /// Returns `false` if the row doesn't offer the key.
     pub(crate) fn press_key(&self, key: RowKey) -> bool {
         let offers = self.offers();
         if !offers.menu {
             return false;
         }
         let button: gtk::Widget = match key {
-            // A technical row's menu has no Copy Text.
             RowKey::Copy if self.is_technical() => return false,
             RowKey::Copy | RowKey::Save => {
                 let name = if key == RowKey::Copy {
@@ -99,18 +95,15 @@ impl ChatRow {
         button.is_sensitive() && button.activate()
     }
 
-    /// Opens the menu at `point`, or under the row if `None`.
     pub(super) fn show_context_menu(&self, point: Option<(f64, f64)>) {
         self.context_menu(point).popup();
     }
 
-    /// Parented but not shown. The redesign figures render it.
     pub(crate) fn context_menu(&self, point: Option<(f64, f64)>) -> gtk::PopoverMenu {
         let menu = gtk::PopoverMenu::from_model(Some(&self.menu_model(true)));
         let reactions = self.reaction_buttons(weak!(menu, move || {
             menu.popdown();
         }));
-        // False where the model has no reaction row, so the row then takes no reaction.
         menu.add_child(&reactions, super::menu::REACTION_ROW);
         menu.set_parent(self);
         menu.set_has_arrow(point.is_none());

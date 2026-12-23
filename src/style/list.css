@@ -56,7 +56,7 @@
 .recency-active .recency-tint.activity-step-3 { --activity: 0.14; }
 .recency-active .recency-tint.activity-step-4 { --activity: 0.11; }
 .recency-active .recency-tint.activity-step-5 { --activity: 0.08; }
-.recency-active .recency-tint.activity-step-6 { --activity: 0.05; }
+.recency-active .recency-tint.activity-step-6 { --activity: 0.03; }
 .recency-active .recency-tint:not(.activity-step-7) { background-image: linear-gradient(to right, alpha(@breve_fill, var(--activity)), alpha(@breve_fill, 0)); }
 .recency-active .recency-tint:not(.activity-step-7):dir(rtl) { background-image: linear-gradient(to left, alpha(@breve_fill, var(--activity)), alpha(@breve_fill, 0)); }
 

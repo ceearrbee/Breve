@@ -1,5 +1,3 @@
-//! Joined rooms that can go into a space, and adding several at once.
-
 use matrix_sdk::{Client, Room};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,8 +21,6 @@ pub(crate) async fn space_candidates(client: &Client) -> Vec<SpaceCandidate> {
     out
 }
 
-/// Adds rooms one at a time, paced like Join All (a rate limit waits and retries). Returns the
-/// IDs the homeserver refused.
 pub(crate) async fn add_rooms_to_space(space: &Room, ids: &[String]) -> Vec<String> {
     let client = space.client();
     let space_id = space.room_id().to_owned();

@@ -1,6 +1,3 @@
-//! The GIF providers, with key locations and the wording each provider's terms require.
-//! A new provider is a [`Kind`], a row in [`PROVIDERS`] and an arm in [`super::search`].
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Klipy,
@@ -12,20 +9,17 @@ pub(crate) struct Provider {
     pub(crate) kind: Kind,
     pub(crate) id: &'static str,
     pub(crate) name: &'static str,
-    /// The search box placeholder. Each provider's terms require these words in every
-    /// language, so don't translate them.
+    /// Each provider's terms require these words in every language, so don't translate them.
     pub(crate) search_hint: &'static str,
     pub(crate) keys_url: &'static str,
-    /// The `type` attribute of the keyring item.
     pub(crate) keyring_type: &'static str,
     pub(crate) keyring_label: &'static str,
     pub(crate) env_var: &'static str,
-    /// A key file in the working directory, read by a development build only.
     pub(crate) dev_file: &'static str,
     pub(crate) config_file: &'static str,
 }
 
-/// KLIPY. `docs.klipy.com/attribution` requires the placeholder.
+/// `docs.klipy.com/attribution` requires the placeholder.
 pub(crate) const KLIPY: Provider = Provider {
     kind: Kind::Klipy,
     id: "klipy",
@@ -39,7 +33,7 @@ pub(crate) const KLIPY: Provider = Provider {
     config_file: "klipy",
 };
 
-/// GIPHY. Its terms require "Powered by GIPHY" and the logo beside the results.
+/// GIPHY's terms require "Powered by GIPHY" and the logo beside the results.
 pub(crate) const GIPHY: Provider = Provider {
     kind: Kind::Giphy,
     id: "giphy",
@@ -62,8 +56,6 @@ fn resolve(id: &str) -> &'static Provider {
         .unwrap_or(&PROVIDERS[0])
 }
 
-/// The provider in use for the setting `choice`: the one it names, or for `auto`
-/// the first that `has_key`, so a build that bakes only one key still works.
 pub(crate) fn active_id(choice: &str, has_key: impl Fn(&Provider) -> bool) -> &'static Provider {
     if choice != "auto" {
         return resolve(choice);

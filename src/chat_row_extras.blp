@@ -13,7 +13,7 @@ template $ChatRowExtras: Gtk.Box {
   visible: false;
 
   // Fenced code blocks render here as a distinct, collapsible, horizontally scrollable monospace
-  // block (populated in `chat.rs`).
+  // block (populated in `chat/row/refresh.rs`).
   Gtk.Expander code_expander {
     visible: false;
     margin-top: 2;
@@ -37,8 +37,8 @@ template $ChatRowExtras: Gtk.Box {
     };
   }
 
-  // Poll: question plus one row per answer (count and vote button), built in `chat.rs` for
-  // `KIND_POLL` items.
+  // Poll: question plus one row per answer (count and vote button), built for
+  // `KIND_POLL` items in `chat/row/actions/poll.rs`.
   Gtk.Box poll_box {
     visible: false;
     orientation: vertical;

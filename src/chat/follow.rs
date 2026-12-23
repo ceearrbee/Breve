@@ -1,6 +1,3 @@
-//! Keeps the timeline pinned to the newest message, and only a user scroll releases the pin.
-//! Hidden tabs catch up at their next map. It also places the "New messages" line.
-
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
@@ -11,7 +8,6 @@ use super::ChatView;
 use crate::matrix::TimelineCommand;
 use crate::models::{TimelineItemObject, TimelineLog};
 
-// View moves within this window of a user input count as the user's.
 const USER_INPUT_WINDOW: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy, Debug)]
@@ -20,13 +16,12 @@ pub(super) struct Move {
     pub pinned: bool,
     pub at_bottom: bool,
     pub mapped: bool,
-    /// `upper` or `page-size` changed since the last move.
     pub layout_moved: bool,
     pub user_scrolled: bool,
 }
 
-/// At the bottom the view is always pinned. A user scroll pins or unpins by where it ends, while
-/// an unmapped view or a layout change keeps the current pin.
+/// A user scroll pins or unpins by where it ends. An unmapped view or a layout change keeps the
+/// pin.
 pub(super) fn pin_after_move(m: Move) -> bool {
     if m.at_bottom {
         return true;
@@ -40,14 +35,13 @@ pub(super) fn pin_after_move(m: Move) -> bool {
     false
 }
 
-/// `follow` is the setting. A pinned timeline follows another user's message only when it's on.
 /// Batches with no new message from others (a growing image, the user's own echo) stay pinned.
 pub(super) fn follows_batch(pinned: bool, follow: bool, others_appended: bool) -> bool {
     pinned && (follow || !others_appended)
 }
 
-/// `viewed` is true only while the window has focus. A `queued` receipt means messages arrived
-/// while the user wasn't looking, and the "New messages" line then stays before them.
+/// `viewed` is true only while the window has focus. A `queued` receipt keeps the "New messages"
+/// line before unseen messages.
 #[expect(clippy::fn_params_excessive_bools)]
 pub(super) fn left_at_end(
     viewed: bool,
@@ -64,9 +58,7 @@ pub(crate) struct Follow {
     last_upper: Cell<f64>,
     last_page_size: Cell<f64>,
     user_input_at: Cell<Option<Instant>>,
-    /// A follow requested while out of sight. The next map runs it.
     pub(super) repin_on_map: Cell<bool>,
-    /// On screen in the active window.
     pub(super) viewed: Cell<bool>,
 }
 
@@ -81,9 +73,8 @@ impl Follow {
             .is_some_and(|at| at.elapsed() < USER_INPUT_WINDOW)
     }
 
-    // Records the new values and returns true if either changed.
     fn layout_moved(&self, upper: f64, page_size: f64) -> bool {
-        // Both record, as a `||` would skip the second.
+        // Both must record, so `||` would be wrong: it skips the second.
         let upper_moved = (self.last_upper.replace(upper) - upper).abs() >= 0.5;
         let page_moved = (self.last_page_size.replace(page_size) - page_size).abs() >= 0.5;
         upper_moved || page_moved
@@ -163,8 +154,8 @@ impl ChatView {
         pinned
     }
 
-    /// When mapped, a pinned timeline scrolls to its end after its first layout. While out of
-    /// sight the adjustment is stale, so a batch's follow waits for this.
+    /// While out of sight the adjustment is stale, so the scroll to the end waits for the first
+    /// layout after map.
     pub(super) fn repin_after_map(&self) {
         let pending = self.imp().scroll.follow.repin_on_map.take();
         if !pending && !self.imp().scroll.stick_bottom.get() {
@@ -183,8 +174,6 @@ impl ChatView {
         });
     }
 
-    /// Called on a tab switch, window close or lost focus after the user saw the end. Moves the
-    /// "New messages" line to the end, so what arrives while they're away shows under it.
     pub(super) fn mark_left_off(&self) {
         let imp = self.imp();
         if !left_at_end(

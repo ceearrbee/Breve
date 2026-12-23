@@ -1,6 +1,4 @@
-//! State of one open Search and History dialog. A newer question replaces an older one, and
-//! closing the dialog stops the work.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -20,7 +18,6 @@ const DEVICE_PAGE: usize = 100;
 
 const OLDER_STEP: usize = 100;
 
-// An identical question is not asked again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Question {
     plan: Plan,
@@ -29,12 +26,11 @@ struct Question {
     user_id: Option<String>,
     // From and To dates of a load by time, see `browse_span`.
     span: Option<(Option<u64>, Option<u64>)>,
-    // History about the picked user, whoever sent it. `Some(true)` means member events only.
     involving: Option<bool>,
 }
 
-/// `Some(true)` when room events are the only kind, `Some(false)` when other kinds are on too, and
-/// `None` without a picked user or without room events.
+/// `Some(true)` when room events are the only kind, `Some(false)` with other kinds too, `None`
+/// without a picked user or room events.
 pub(super) fn involving(filters: &Filters) -> Option<bool> {
     let kinds = &filters.kinds;
     (filters.user_id.is_some() && kinds.room_events)
@@ -47,7 +43,6 @@ fn continues(involving: Option<bool>, more: bool, loads: u32) -> bool {
 
 const MEMBER_LOADS: u32 = 10;
 
-// Pause between automatic loads, for the rate limit.
 const MEMBER_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Widget handlers hold it weakly. Closing the dialog frees it and stops the work.
@@ -56,18 +51,14 @@ pub(super) struct Session {
     pub(super) target: Target,
     room_name: String,
     encrypted: bool,
-    // The joined, verified room before an upgrade, kept once found.
     earlier: std::sync::Arc<tokio::sync::OnceCell<Room>>,
     pinned: HashSet<String>,
-    // Read once. `None` before the read.
     device: RefCell<Option<Vec<Found>>>,
     loaded: RefCell<Vec<Found>>,
     hits: RefCell<Vec<crate::matrix::SearchHit>>,
-    // While a question waits for its answer, the list stays as it is.
     busy: Cell<bool>,
     next: RefCell<Option<String>>,
     browse_read: RefCell<BrowseRead>,
-    // The homeserver couldn't reach the To date of the last load.
     from_newest: Cell<bool>,
     device_limit: Cell<usize>,
     asked: RefCell<Option<Question>>,
@@ -76,15 +67,12 @@ pub(super) struct Session {
     work: RefCell<Option<tokio::task::AbortHandle>>,
     older_running: Cell<bool>,
     stepper: Rc<Stepper>,
-    /// Counters of the last question. A read that stops late writes into the old set.
+    /// A read that stops late writes into the old counters.
     pub(super) scan: RefCell<std::sync::Arc<crate::matrix::search_progress::ScanProgress>>,
     member_loads: Cell<u32>,
     pub(super) stopped: Cell<bool>,
-    /// A member search continues by itself. Show More Results then reads Stop.
     pub(super) continuing: Cell<bool>,
-    /// Count and more-flag of the status line, for the progress timer to redraw.
     pub(super) last_status: Cell<(usize, bool)>,
-    /// Shows `scan` while a read runs.
     pub(super) progress_timer: RefCell<Option<glib::SourceId>>,
 }
 
@@ -189,7 +177,6 @@ impl Session {
         }
     }
 
-    /// A new question asks the homeserver or reads the cache. The same question only filters again.
     pub(super) fn run(self: &Rc<Self>, force: bool) {
         let question = self.question();
         let same = self.asked.borrow().as_ref() == Some(&question);
@@ -207,7 +194,6 @@ impl Session {
         }
         self.asked.replace(Some(question.clone()));
         self.device_limit.set(DEVICE_PAGE);
-        // The rows, the next page and the counters belong to the previous question.
         self.scan.replace(std::sync::Arc::default());
         self.loaded.borrow_mut().clear();
         self.hits.borrow_mut().clear();
@@ -216,7 +202,6 @@ impl Session {
         self.member_loads.set(0);
         self.stopped.set(false);
         self.set_continuing(false);
-        // The answer to the previous question doesn't belong in this list.
         self.round.bump();
         self.stop_work();
         self.busy.set(false);
@@ -228,10 +213,8 @@ impl Session {
             Plan::Browse => self.browse(None),
             Plan::Search => self.search(&question, None),
             Plan::EncryptedWords => {
-                self.loaded.borrow_mut().clear();
-                self.next.replace(None);
                 self.stepper.set(Vec::new());
-                results::clear(&self.ui.list);
+                self.ui.list.remove_all();
                 self.ui.more.set_visible(false);
                 self.set_status(0, false);
                 self.ui.stack.set_visible_child_name(view::BLANK);
@@ -239,7 +222,6 @@ impl Session {
         }
     }
 
-    /// Reads both rooms' messages, with deletions grouped, and room events from the cache.
     pub(super) fn read_device(self: &Rc<Self>) {
         self.ui.stack.set_visible_child_name(view::LOADING);
         let (room, earlier) = (self.room().clone(), self.earlier());
@@ -270,7 +252,6 @@ impl Session {
         );
     }
 
-    // `from` is the token to continue from. Without one, it starts from the newest.
     fn browse(self: &Rc<Self>, from: Option<String>) {
         if from.is_none() {
             self.ui.stack.set_visible_child_name(view::LOADING);
@@ -294,7 +275,6 @@ impl Session {
         let continued = from.is_some();
         self.ask(
             async move {
-                // The first load starts at the To date.
                 let (from, missed) = match (from, until) {
                     (None, Some(until)) => {
                         let start = crate::matrix::history_token_before(&room, until).await;
@@ -322,8 +302,8 @@ impl Session {
                     session.show();
                     session.continue_members();
                 }
-                // A later page that fails keeps the rows that already arrived, and the next Show
-                // More Results asks again.
+                // A failed later page keeps the rows that already arrived, and Show More Results
+                // asks again.
                 Err(error) if continued => {
                     session.show();
                     crate::support::widgets::toast_near(
@@ -342,7 +322,6 @@ impl Session {
             self.loaded.borrow_mut().clear();
             self.hits.borrow_mut().clear();
         }
-        // The next page asks for the rooms of the first one.
         let known = from.is_some().then(|| self.earlier.get().cloned());
         let (client, earlier) = (self.room().client(), self.earlier());
         let (room_id, word, order) = (
@@ -363,7 +342,6 @@ impl Session {
             },
             move |session, answer| match answer {
                 Ok(mut page) => {
-                    // A later page ranks after the pages before it.
                     for hit in &mut page.hits {
                         hit.match_order = hit.match_order.saturating_add(seen);
                     }
@@ -381,7 +359,6 @@ impl Session {
         );
     }
 
-    // Loads the next page after a pause, while more history is available.
     fn continue_members(self: &Rc<Self>) {
         let question = self.question();
         let more = self.next.borrow().is_some();
@@ -397,14 +374,12 @@ impl Session {
             let Some(session) = weak.upgrade() else {
                 return;
             };
-            // Another question, a Stop or a running load takes priority.
             if session.stopped.get() || session.is_busy() || *session.asked.borrow() != asked {
                 return;
             }
             let next = session.next.borrow().clone();
             if next.is_some() {
                 session.browse(next);
-                // Stop stays available while the load runs.
                 session.ui.more.set_sensitive(true);
             }
         });
@@ -431,7 +406,6 @@ impl Session {
         }
     }
 
-    /// Updates the Get Older Messages buttons for the connection state and a running request.
     pub(super) fn show_older(&self) {
         self.ui.show_older(
             self.older_running.get(),
@@ -439,7 +413,6 @@ impl Session {
         );
     }
 
-    /// Asks the homeserver for older history onto this device, then reads the cache again.
     pub(super) fn older(self: &Rc<Self>, button: &gtk::Button) {
         if !button.is_sensitive() {
             return;
@@ -449,7 +422,6 @@ impl Session {
         let held = self.device.borrow().as_ref().map_or(0, |rows| {
             rows.iter()
                 .filter(|row| row.kind != crate::domain::message_kind::Kind::RoomEvent)
-                // Only the dialog's own room loads older messages.
                 .filter(|row| row.earlier_room.is_none())
                 .map(|row| row.group_size.max(1))
                 .sum::<usize>()
@@ -470,7 +442,7 @@ impl Session {
                 if !answered {
                     crate::support::widgets::toast_near(
                         &button,
-                        &gettextrs::gettext("The homeserver didn't send older messages"),
+                        &gettext("The homeserver didn't send older messages"),
                     );
                 }
             }
@@ -481,11 +453,6 @@ impl Session {
         });
     }
 
-    pub(super) fn clear_filters(&self) {
-        self.ui.filters.reset();
-    }
-
-    // Passes the answer to `then` unless a newer question started meanwhile.
     fn ask<T: Send + 'static>(
         self: &Rc<Self>,
         work: impl std::future::Future<Output = T> + Send + 'static,
@@ -517,15 +484,11 @@ impl Session {
             // A dropped sender in the current round means the work panicked.
             match value {
                 Ok(value) => then(&session, value),
-                Err(_) => session.fail(&gettextrs::gettext(
+                Err(_) => session.fail(&gettext(
                     "The search stopped because of an error. Try again.",
                 )),
             }
         });
-    }
-
-    pub(super) fn forget_question(&self) {
-        self.asked.replace(None);
     }
 
     pub(super) fn is_busy(&self) -> bool {
@@ -536,14 +499,12 @@ impl Session {
         self.question().plan
     }
 
-    /// Ends the busy state, as Stop does. A late answer is dropped.
     pub(super) fn end_busy(&self) {
         self.round.bump();
         self.busy.set(false);
         self.ui.more.set_sensitive(true);
     }
 
-    /// Oldest row and row count of the device rows.
     pub(super) fn device_reach(&self) -> Option<crate::matrix::search_progress::Reach> {
         let device = self.device.borrow();
         let rows = device.as_ref()?;
@@ -573,7 +534,6 @@ impl Session {
         self.ui.stack.set_visible_child_name(view::FAILED);
     }
 
-    // The rows that the filters keep, and whether more are available.
     fn kept(&self) -> (Vec<Found>, bool) {
         let filters: Filters = self.ui.filters.filters();
         let question = self.question();
@@ -599,9 +559,7 @@ impl Session {
         }
     }
 
-    /// Shows the state that fits: the spinner, the list, or an empty or failed page.
     pub(super) fn show(self: &Rc<Self>) {
-        // The spinner or the list stays until the answer comes.
         if self.busy.get() {
             return;
         }
@@ -622,7 +580,7 @@ impl Session {
         });
         self.ui.list.set_placeholder(note.as_ref());
         self.stepper.set(rows.clone());
-        results::clear(&self.ui.list);
+        self.ui.list.remove_all();
         self.shown.order.set(question.order);
         self.shown.rows.replace(rows.clone());
         if rows.is_empty() {
@@ -638,7 +596,6 @@ impl Session {
             self.ui
                 .empty
                 .set_description(self.no_membership().as_deref());
-            // More rows can wait past the ones the filters remove. Show More Results stays.
             self.ui
                 .stack
                 .set_visible_child_name(if more { view::LIST } else { view::EMPTY });
@@ -661,18 +618,21 @@ impl Session {
         self.ui.stack.set_visible_child_name(view::LIST);
     }
 
-    /// Show More Results is Stop while a member search goes on by itself.
     pub(super) fn set_continuing(&self, on: bool) {
         self.continuing.set(on);
         self.ui.more.set_label(&if on {
-            gettextrs::gettext("Stop")
+            gettext("Stop")
         } else {
-            gettextrs::gettext("Show More Results")
+            gettext("Show More Results")
         });
         if on {
             self.ui.more.set_visible(true);
             self.ui.more.set_sensitive(true);
         }
+    }
+
+    pub(super) fn forget_question(&self) {
+        self.asked.replace(None);
     }
 
     pub(super) fn redraw_status(&self) {
@@ -699,7 +659,7 @@ impl Session {
         status
     }
 
-    /// Opening closes the dialog first. The timeline then takes the focus the dialog gives back.
+    /// Opening closes the dialog first, so the timeline takes the focus the dialog gives back.
     pub(super) fn act(self: &Rc<Self>, act: Act, found: &Found) {
         match act {
             Act::Open | Act::Reply | Act::Quote => {
@@ -717,10 +677,7 @@ impl Session {
             Act::CopyText => {
                 let line = found.line(&found.name());
                 self.ui.list.clipboard().set_text(&line);
-                crate::support::widgets::toast_near(
-                    &self.ui.list,
-                    &gettextrs::gettext("Text copied"),
-                );
+                crate::support::widgets::toast_near(&self.ui.list, &gettext("Text copied"));
             }
             Act::CopyLink => {
                 super::open::copy_link(self.room(), found, self.ui.list.upcast_ref());
@@ -738,7 +695,6 @@ impl Session {
     }
 }
 
-// One row per event, worded as in the timeline. A change with nothing to show gets no row.
 fn room_event_rows(events: &[crate::matrix::RoomEventEntry], from_device: bool) -> Vec<Found> {
     let name_of = |id: &str| {
         crate::matrix::user_display_name(id)
@@ -753,8 +709,7 @@ fn room_event_rows(events: &[crate::matrix::RoomEventEntry], from_device: bool) 
         .collect()
 }
 
-// Keeps only a room it found, so a lookup that timed out runs again with the next request. A word
-// on This device filters the rows already read and makes none.
+// Keeps only a room it found, so a lookup that timed out runs again with the next request.
 async fn held_earlier(held: &tokio::sync::OnceCell<Room>, room: &Room) -> Option<Room> {
     let lookup = || async { crate::matrix::predecessor_above(room).await.ok_or(()) };
     held.get_or_try_init(lookup).await.ok().cloned()

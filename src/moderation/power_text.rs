@@ -1,5 +1,4 @@
-//! Wording for power level changes: question, risks, refusals and result.
-
+use gettextrs::gettext;
 use matrix_sdk::ruma::OwnedUserId;
 
 use crate::matrix::power::{Change, Refusal, Risk, Role, UserLevel};
@@ -9,40 +8,38 @@ pub(crate) fn question(change: &Change, risks: &[Risk], name: &str) -> String {
         .iter()
         .any(|risk| matches!(risk, Risk::LowersYou { .. }))
     {
-        return gettextrs::gettext("Lower Your Power Level?");
+        return gettext("Lower Your Power Level?");
     }
     match change {
-        Change::Person { .. } => {
-            gettextrs::gettext("Change {name}'s Power Level?").replace("{name}", name)
-        }
-        Change::People { .. } => gettextrs::gettext("Change These Power Levels?"),
-        Change::Rules(_) => gettextrs::gettext("Change Room Permissions?"),
+        Change::Person { .. } => gettext("Change {name}'s Power Level?").replace("{name}", name),
+        Change::People { .. } => gettext("Change These Power Levels?"),
+        Change::Rules(_) => gettext("Change Room Permissions?"),
     }
 }
 
 pub(crate) fn risk(risk: Risk, name: &str) -> String {
     match risk {
-        Risk::LowersYou { from, to } => gettextrs::gettext(
+        Risk::LowersYou { from, to } => gettext(
             "Your power level will drop from {from} to {to}. You can't raise it again.",
         )
         .replace("{from}", &from.to_string())
         .replace("{to}", &to.to_string()),
-        Risk::LosesControl => gettextrs::gettext("After this, you can't change permissions."),
-        Risk::MatchesYou => gettextrs::gettext(
+        Risk::LosesControl => gettext("After this, you can't change permissions."),
+        Risk::MatchesYou => gettext(
             "{name} gets the same power level as you. You can't lower it again.",
         )
         .replace("{name}", name),
-        Risk::LosesRole => gettextrs::gettext(
+        Risk::LosesRole => gettext(
             "{name} loses their role. Unmute doesn't give it back.",
         )
         .replace("{name}", name),
-        Risk::EveryoneModerates => gettextrs::gettext(
+        Risk::EveryoneModerates => gettext(
             "All members at the default level can remove people and delete messages.",
         ),
         Risk::DefaultIsSilent => {
-            gettextrs::gettext("A member at the default level can't send messages.")
+            gettext("A member at the default level can't send messages.")
         }
-        Risk::WeakensBot => gettextrs::gettext(
+        Risk::WeakensBot => gettext(
             "The moderation bot in this room will lose permissions it needs. It might stop working here.",
         ),
     }
@@ -59,31 +56,31 @@ pub(crate) fn risks(risks: &[Risk], name: &str) -> String {
 pub(crate) fn refusal(refusal: Refusal, name: &str) -> String {
     match refusal {
         Refusal::NotAllowed => {
-            gettextrs::gettext("You can't change the permissions of this room.")
+            gettext("You can't change the permissions of this room.")
         }
-        Refusal::Creator => gettextrs::gettext(
+        Refusal::Creator => gettext(
             "{name} is a room owner. An owner's power can't change.",
         )
         .replace("{name}", name),
-        Refusal::OwnerListed => gettextrs::gettext(
+        Refusal::OwnerListed => gettext(
             "This room's permissions list an owner, which the homeserver rejects. Only an owner can fix it.",
         ),
-        Refusal::NotBelowYou => gettextrs::gettext(
+        Refusal::NotBelowYou => gettext(
             "{name}'s power level is the same as yours or higher.",
         )
         .replace("{name}", name),
         Refusal::AboveYou { own } => {
-            gettextrs::gettext("You can't set a level above your own level, {own}.")
+            gettext("You can't set a level above your own level, {own}.")
                 .replace("{own}", &own.to_string())
         }
-        Refusal::OutOfRange => gettextrs::gettext("The number is too large."),
-        Refusal::TooLarge => gettextrs::gettext(
+        Refusal::OutOfRange => gettext("The number is too large."),
+        Refusal::TooLarge => gettext(
             "This room's permissions have reached the homeserver's size limit. Remove a person from the list first.",
         ),
-        Refusal::LeavesNobody => gettextrs::gettext(
+        Refusal::LeavesNobody => gettext(
             "After this, nobody in this room can change permissions. Give someone else that permission first.",
         ),
-        Refusal::CannotCheck => gettextrs::gettext(
+        Refusal::CannotCheck => gettext(
             "Couldn't check who else can change permissions. Try again later.",
         ),
     }
@@ -92,7 +89,7 @@ pub(crate) fn refusal(refusal: Refusal, name: &str) -> String {
 pub(crate) fn failure(change: &Change, name: &str) -> String {
     match change {
         Change::Person { .. } => {
-            gettextrs::gettext("Couldn't change {name}'s power level.").replace("{name}", name)
+            gettext("Couldn't change {name}'s power level.").replace("{name}", name)
         }
         Change::People {
             user_ids,
@@ -113,13 +110,13 @@ pub(crate) fn failure(change: &Change, name: &str) -> String {
             ),
             user_ids,
         ),
-        Change::Rules(_) => gettextrs::gettext("Couldn't change room permissions."),
+        Change::Rules(_) => gettext("Couldn't change room permissions."),
     }
 }
 
 pub(crate) fn success(change: &Change, role: Role, name: &str) -> String {
     match change {
-        Change::Rules(_) => gettextrs::gettext("Room permissions updated."),
+        Change::Rules(_) => gettext("Room permissions updated."),
         Change::People {
             user_ids,
             to: UserLevel::Mute,
@@ -142,12 +139,12 @@ pub(crate) fn success(change: &Change, role: Role, name: &str) -> String {
         Change::Person {
             to: UserLevel::Mute,
             ..
-        } => gettextrs::gettext("Muted {name}.").replace("{name}", name),
+        } => gettext("Muted {name}.").replace("{name}", name),
         Change::Person {
             to: UserLevel::Unmute,
             ..
-        } => gettextrs::gettext("{name} can send messages again.").replace("{name}", name),
-        Change::Person { .. } => gettextrs::gettext("Changed {name}'s power level to {role}.")
+        } => gettext("{name} can send messages again.").replace("{name}", name),
+        Change::Person { .. } => gettext("Changed {name}'s power level to {role}.")
             .replace("{name}", name)
             .replace("{role}", &crate::domain::roles::label(role)),
     }

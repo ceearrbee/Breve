@@ -1,6 +1,3 @@
-//! The welcome setup: one dialog over the main window after sign-in. [`steps`] decides what shows.
-//! Each page writes its setting when chosen. Next on Words restarts Breve if the words changed.
-
 mod appearance;
 mod conversation;
 mod encryption;
@@ -12,6 +9,7 @@ mod ui;
 mod welcome;
 mod words;
 
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 
 use adw::prelude::*;
@@ -19,6 +17,7 @@ use adw::subclass::prelude::*;
 use matrix_sdk::Client;
 
 use self::steps::{next_action_label, Facts, Mark, NextLabel, Run, Step};
+use crate::matrix::{BackupBlock, EncryptionStatus, RecoveryAffordance};
 use crate::settings::{StoredChoice as _, Wording};
 use crate::support::i18n::N_;
 use crate::window::MatrixClientWindow;
@@ -56,6 +55,7 @@ mod imp {
         pub(super) layout: Cell<Option<usize>>,
         pub(super) words: Cell<Wording>,
         pub(super) rows: RefCell<Vec<(Step, adw::ActionRow, adw::Bin)>>,
+        pub(super) encryption: Cell<Option<EncryptionStatus>>,
         pub(super) setup_watch: RefCell<Option<glib::JoinHandle<()>>>,
         pub(super) finished: Cell<bool>,
         pub(super) restarting: Cell<bool>,
@@ -127,14 +127,16 @@ impl OnboardingSetup {
         imp.window.set(Some(window));
         imp.client.replace(client.clone());
         imp.user_id.replace(user_id.to_owned());
-        imp.words.set(crate::settings::wording());
+        imp.words.set(crate::settings::WORDING.get());
+        imp.encryption
+            .set(client.as_ref().map(|client| EncryptionStatus {
+                session_verified: crate::matrix::device_verified(client),
+                recovery: crate::matrix::recovery_status(client),
+                backup: BackupBlock::Unknown,
+            }));
         let run = Run::new(facts, at);
         for step in run.steps() {
-            let page = if *step == Step::Encryption {
-                gtk::Box::default().upcast()
-            } else {
-                setup.build_page(*step)
-            };
+            let page = setup.build_page(*step);
             imp.pages.add_named(&page, Some(step.key()));
             let row = adw::ActionRow::builder()
                 .title(title(*step))
@@ -147,22 +149,23 @@ impl OnboardingSetup {
         }
         imp.run.replace(Some(run));
         if let Some(client) = client {
-            setup.watch_verification(&client);
+            setup.watch_encryption(&client);
         }
         setup.show_current();
         setup
     }
 
-    fn watch_verification(&self, client: &Client) {
-        let mut rx = crate::matrix::watch_setup_done(client);
+    fn watch_encryption(&self, client: &Client) {
+        let mut statuses = crate::matrix::watch_encryption_status(client);
         let weak = self.downgrade();
         let handle = glib::spawn_future_local(async move {
-            while let Some(event) = rx.recv().await {
-                if matches!(event, crate::matrix::SetupDone::Verified) {
-                    if let Some(setup) = weak.upgrade() {
-                        setup.on_device_verified();
-                    }
-                }
+            while statuses.changed().await.is_ok() {
+                // Copy out so the watch lock is free while the page is built.
+                let status = *statuses.borrow_and_update();
+                let (Some(setup), Some(status)) = (weak.upgrade(), status) else {
+                    continue;
+                };
+                setup.show_encryption(status);
             }
         });
         if let Some(old) = self.imp().setup_watch.borrow_mut().replace(handle) {
@@ -170,19 +173,29 @@ impl OnboardingSetup {
         }
     }
 
-    fn on_device_verified(&self) {
-        if !self.device_verified() {
+    fn show_encryption(&self, status: EncryptionStatus) {
+        if self.imp().encryption.replace(Some(status)) == Some(status) {
             return;
         }
-        self.with_run(|run| run.mark_done(Step::Encryption));
+        self.rebuild_encryption();
+        if self.encryption_done() {
+            self.with_run(|run| run.mark_done(Step::Encryption));
+        }
         if self.current() == Some(Step::Encryption) {
-            self.rebuild_encryption();
             self.imp()
                 .pages
                 .set_visible_child_name(Step::Encryption.key());
-            self.imp().skip_button.set_visible(false);
+            self.encryption_on_screen();
         }
         self.refresh_choice_rows();
+    }
+
+    fn encryption_on_screen(&self) {
+        let done = self.encryption_done();
+        self.imp().skip_button.set_visible(!done);
+        if self.affordance() == RecoveryAffordance::Create {
+            self.mark_recovery_offered();
+        }
     }
 
     fn build_page(&self, step: Step) -> gtk::Widget {
@@ -212,8 +225,8 @@ impl OnboardingSetup {
     }
 
     fn back(&self) {
-        let verified = self.device_verified();
-        self.with_run(|run| run.back_past(|step| step == Step::Encryption && verified));
+        let done = self.encryption_done();
+        self.with_run(|run| run.back_past(|step| step == Step::Encryption && done));
         self.show_current();
     }
 
@@ -226,6 +239,7 @@ impl OnboardingSetup {
         match self.current() {
             Some(Step::Words) if self.restart_for_words() => return,
             Some(Step::Layout) => self.apply_layout(),
+            Some(Step::Encryption) if !self.encryption_done() => return self.skip(),
             _ => {}
         }
         if self.with_run(Run::next) == Some(false) {
@@ -260,7 +274,7 @@ impl OnboardingSetup {
         if !restart {
             return false;
         }
-        crate::settings::ONBOARDING_SETUP_STEP.set(Step::Layout.key());
+        crate::settings::ONBOARDING_SETUP_STEP.set(Step::Encryption.key());
         self.imp().restarting.set(true);
         let restarted = self
             .activate_action(&format!("app.{}", crate::application::RESTART_ACTION), None)
@@ -283,7 +297,7 @@ impl OnboardingSetup {
         };
         layout.apply_to(&window);
         if !layout.single_window {
-            crate::settings::set_tab_grouping(crate::settings::TabGrouping::Floating);
+            crate::settings::TAB_GROUPING.set(crate::settings::TabGrouping::Floating);
         }
         crate::settings::ONBOARDING_LAYOUT_SEEN.set(true);
     }
@@ -294,17 +308,11 @@ impl OnboardingSetup {
             return;
         };
         let step = run.current();
-        if step == Step::Encryption {
-            if self.device_verified() {
-                self.with_run(|r| r.mark_done(Step::Encryption));
-            }
-            self.rebuild_encryption();
-        }
         imp.pages.set_visible_child_name(step.key());
         let (number, total) = run.position();
         imp.step_title.set_title(&title(step));
         imp.step_title.set_subtitle(&crate::support::i18n::fill(
-            &gettextrs::gettext("Step {number} of {total}"),
+            &gettext("Step {number} of {total}"),
             &[
                 ("{number}", &number.to_string()),
                 ("{total}", &total.to_string()),
@@ -313,8 +321,10 @@ impl OnboardingSetup {
         imp.content_page.set_title(&title(step));
         imp.back_button.set_visible(!run.is_first());
         imp.next_button.set_visible(step != Step::Welcome);
-        imp.skip_button
-            .set_visible(step.skippable() && !self.device_verified());
+        imp.skip_button.set_visible(false);
+        if step == Step::Encryption {
+            self.encryption_on_screen();
+        }
         self.sync_next_button();
         self.refresh_rows(&run);
     }
@@ -329,9 +339,9 @@ impl OnboardingSetup {
             self.imp().words.get().as_str(),
         );
         let label = match next_action_label(run.current(), run.is_last(), will_restart) {
-            NextLabel::Next => gettextrs::gettext("Next"),
-            NextLabel::RestartAndContinue => gettextrs::gettext("Restart and Continue"),
-            NextLabel::Done => gettextrs::gettext("Done"),
+            NextLabel::Next => gettext("Next"),
+            NextLabel::RestartAndContinue => gettext("Restart and Continue"),
+            NextLabel::Done => gettext("Done"),
         };
         self.imp().next_button.set_label(&label);
     }
@@ -349,7 +359,7 @@ impl OnboardingSetup {
         }
         let (done, total) = run.done_count();
         imp.done_label.set_label(&crate::support::i18n::fill(
-            &gettextrs::gettext("{done} of {total} steps done"),
+            &gettext("{done} of {total} steps done"),
             &[
                 ("{done}", &done.to_string()),
                 ("{total}", &total.to_string()),
@@ -382,10 +392,15 @@ impl OnboardingSetup {
             }
             Step::Appearance => appearance::style_name(crate::settings::message_style()),
             Step::Encryption => {
-                if self.device_verified() {
-                    gettextrs::gettext("Verified")
+                if !self.device_verified() {
+                    gettext("Not verified")
+                } else if matches!(
+                    self.affordance(),
+                    RecoveryAffordance::Create | RecoveryAffordance::Reset
+                ) {
+                    gettext("Recovery is off")
                 } else {
-                    gettextrs::gettext("Not verified")
+                    gettext("Verified")
                 }
             }
             Step::Conversation => {
@@ -409,12 +424,26 @@ impl OnboardingSetup {
         pages.add_named(&self.encryption_page(), Some(key));
     }
 
+    fn client(&self) -> Option<Client> {
+        self.imp().client.borrow().clone()
+    }
+
     fn device_verified(&self) -> bool {
         self.imp()
-            .client
-            .borrow()
-            .as_ref()
-            .is_some_and(crate::matrix::device_verified)
+            .encryption
+            .get()
+            .is_some_and(|status| status.session_verified)
+    }
+
+    fn affordance(&self) -> RecoveryAffordance {
+        self.imp()
+            .encryption
+            .get()
+            .map_or(RecoveryAffordance::Checking, EncryptionStatus::affordance)
+    }
+
+    fn encryption_done(&self) -> bool {
+        self.device_verified() && self.affordance() == RecoveryAffordance::None
     }
 
     fn invites(&self) -> Vec<matrix_sdk::Room> {
@@ -424,18 +453,6 @@ impl OnboardingSetup {
             .as_ref()
             .map(invites_of)
             .unwrap_or_default()
-    }
-
-    pub(super) fn finish_and_run_action(&self, action: &str) {
-        self.finish();
-        self.close();
-        let action = action.to_owned();
-        let window = self.imp().window.clone();
-        glib::idle_add_local_once(move || {
-            if let Some(window) = window.upgrade() {
-                let _ = gtk::prelude::WidgetExt::activate_action(&window, &action, None);
-            }
-        });
     }
 
     pub(crate) fn abandon(&self) {
@@ -478,7 +495,7 @@ pub(crate) fn invites_of(client: &Client) -> Vec<matrix_sdk::Room> {
 }
 
 fn title(step: Step) -> String {
-    gettextrs::gettext(match step {
+    gettext(match step {
         Step::Welcome => N_("Welcome"),
         Step::Words => N_("Words"),
         Step::Layout => N_("Layout"),
@@ -515,9 +532,7 @@ fn set_badge(badge: &adw::Bin, number: usize, mark: Mark) {
                 .valign(gtk::Align::Center)
                 .build();
             badge.set_child(Some(&icon));
-            widget.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-                "Done",
-            ))]);
+            widget.update_property(&[gtk::accessible::Property::Label(&gettext("Done"))]);
         }
         Mark::Skipped => {
             badge.add_css_class("skipped");
@@ -527,9 +542,7 @@ fn set_badge(badge: &adw::Bin, number: usize, mark: Mark) {
                 .valign(gtk::Align::Center)
                 .build();
             badge.set_child(Some(&icon));
-            widget.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-                "Skipped",
-            ))]);
+            widget.update_property(&[gtk::accessible::Property::Label(&gettext("Skipped"))]);
         }
         Mark::Current => {
             badge.add_css_class("current");
@@ -540,9 +553,7 @@ fn set_badge(badge: &adw::Bin, number: usize, mark: Mark) {
                 .css_classes(["numeric"])
                 .build();
             badge.set_child(Some(&label));
-            widget.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-                "Current step",
-            ))]);
+            widget.update_property(&[gtk::accessible::Property::Label(&gettext("Current step"))]);
         }
         Mark::Waiting => {
             let label = gtk::Label::builder()
@@ -611,6 +622,23 @@ mod tests {
     }
 
     #[gtk::test]
+    fn next_leaves_open_encryption_undone() {
+        skip_without_gtk!();
+        let window = test_window();
+        let setup = OnboardingSetup::new(
+            &window,
+            None,
+            "@alice:example.org",
+            Facts::default(),
+            Step::Encryption,
+        );
+        setup.next();
+        assert_eq!(setup.current(), Some(Step::Conversation));
+        let mark = setup.with_run(|run| run.mark(Step::Encryption));
+        assert_eq!(mark, Some(Mark::Skipped));
+    }
+
+    #[gtk::test]
     fn encryption_page_visible_after_rebuild() {
         skip_without_gtk!();
         crate::home::figures::load_style();
@@ -619,7 +647,7 @@ mod tests {
             &window,
             None,
             "@you:example.org",
-            Facts { verified: false },
+            Facts::default(),
             Step::Encryption,
         );
         assert_eq!(
@@ -638,6 +666,81 @@ mod tests {
         window.destroy();
     }
 
+    fn row_titled(widget: &gtk::Widget, title: &str) -> Option<adw::ActionRow> {
+        if let Some(row) = widget.downcast_ref::<adw::ActionRow>() {
+            if row.title() == title {
+                return Some(row.clone());
+            }
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(found) = row_titled(&current, title) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+
+    #[gtk::test]
+    fn verified_device_still_offers_recovery() {
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        let _dirs = crate::test_support::isolate_user_dirs();
+        skip_without_gtk!();
+        let window = test_window();
+        let setup = OnboardingSetup::new(
+            &window,
+            None,
+            "@alice:example.org",
+            Facts::default(),
+            Step::Conversation,
+        );
+        let off = EncryptionStatus {
+            session_verified: true,
+            recovery: crate::matrix::RecoveryStatus::Disabled,
+            backup: BackupBlock::Clear,
+        };
+        let offered = || {
+            crate::settings::RECOVERY_OFFERED
+                .get()
+                .contains(&"@alice:example.org".to_owned())
+        };
+        setup.show_encryption(off);
+        assert!(!setup.encryption_done());
+        assert!(!offered(), "not on screen yet");
+        setup.back();
+        assert_eq!(setup.current(), Some(Step::Encryption));
+        assert!(setup.imp().skip_button.get_visible());
+        assert!(offered(), "asked again after setup");
+        setup.show_encryption(EncryptionStatus {
+            recovery: crate::matrix::RecoveryStatus::Enabled,
+            ..off
+        });
+        assert!(setup.encryption_done());
+        assert!(!setup.imp().skip_button.get_visible());
+        window.destroy();
+    }
+
+    #[gtk::test]
+    fn conversation_rows_keep_setup_open() {
+        skip_without_gtk!();
+        let window = test_window();
+        let setup = OnboardingSetup::new(
+            &window,
+            None,
+            "@alice:example.org",
+            Facts::default(),
+            Step::Conversation,
+        );
+        let page = setup.conversation_page();
+        let row = row_titled(&page, "New Direct Message").expect("the launcher row");
+        row.emit_by_name::<()>("activated", &[]);
+        assert!(!setup.imp().finished.get());
+        window.destroy();
+    }
+
     #[gtk::test]
     fn setup_pages_fit_580px() {
         skip_without_gtk!();
@@ -651,7 +754,7 @@ mod tests {
                 &window,
                 None,
                 "@you:example.org",
-                Facts { verified: false },
+                Facts::default(),
                 Step::Welcome,
             );
             for step in steps::ALL {
@@ -707,7 +810,7 @@ mod tests {
                 &window,
                 None,
                 "@alice:example.org",
-                Facts { verified: false },
+                Facts::default(),
                 Step::Welcome,
             );
             setup

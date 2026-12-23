@@ -1,5 +1,4 @@
-//! Rules of the Permissions page: the table actions, their levels, and "What members can do".
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -13,11 +12,8 @@ use crate::support::i18n::N_;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    // A key at the top level of the power levels content.
     Top,
-    // The level needed to send a message of this type.
     Message,
-    // The level needed to send a state event of this type.
     State,
 }
 
@@ -51,7 +47,6 @@ fn top(rule: Rule) -> Spec {
     spec(rule, Kind::Top)
 }
 
-/// A space has one more action, for its rooms.
 pub(super) fn actions(is_space: bool) -> Vec<Action> {
     let mut rows = vec![
         action(N_("Send messages"), vec![top(Rule::EventsDefault)]),
@@ -141,15 +136,14 @@ pub(super) fn groups(
     read_only: bool,
 ) -> Vec<adw::PreferencesGroup> {
     let members = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("What members can do"))
-        .description(gettextrs::gettext(
+        .title(gettext("What members can do"))
+        .description(gettext(
             "Members use the default level. Moderators are 50 and admins are 100.",
         ))
         .build();
     let default = top(Rule::UsersDefault);
-    let title = gettextrs::gettext("Default member level");
+    let title = gettext("Default member level");
     let held = current(&permissions.levels, &default);
-    // A level above your own can't be changed, so show it as text too.
     if read_only || held > permissions.own_level() {
         members.add(&super::super::access::text_row(&title, &held.to_string()));
     } else {
@@ -163,7 +157,7 @@ pub(super) fn groups(
     for row in actions.iter().filter(|row| SUMMED.contains(&row.title)) {
         let held = super::columns::held(&levels_of(permissions, row), &columns);
         members.add(&super::super::access::text_row(
-            &gettextrs::gettext(row.title),
+            &gettext(row.title),
             &super::columns::held_label(held, &columns),
         ));
     }
@@ -181,7 +175,6 @@ pub(super) fn levels_of(permissions: &Permissions, row: &Action) -> Vec<i64> {
 fn default_row(permissions: &Permissions, spec: &Spec, title: &str, asks: &Asks) -> adw::ComboRow {
     let levels = &permissions.levels;
     let held = current(levels, spec);
-    // The default level of a member is itself a level, and its Member item is 0.
     let default = if spec.rule == Rule::UsersDefault {
         0
     } else {
@@ -192,7 +185,7 @@ fn default_row(permissions: &Permissions, spec: &Spec, title: &str, asks: &Asks)
         .levels
         .iter()
         .map(|level| label(*level, default))
-        .chain([gettextrs::gettext("Custom…")])
+        .chain([gettext("Custom…")])
         .collect();
     let model = gtk::StringList::new(&words.iter().map(String::as_str).collect::<Vec<_>>());
     let title = title.to_owned();
@@ -206,7 +199,7 @@ fn default_row(permissions: &Permissions, spec: &Spec, title: &str, asks: &Asks)
     row.connect_selected_notify(move |row| {
         let index = usize::try_from(row.selected()).unwrap_or_default();
         if index == choices.custom() {
-            // Reset the list to the held level. The dialog asks for the number.
+            // Reset the list to the held level from idle. The dialog asks for the number.
             let row = row.clone();
             glib::idle_add_local_once(move || {
                 row.set_selected(u32::try_from(previous).unwrap_or_default());
@@ -221,23 +214,11 @@ fn default_row(permissions: &Permissions, spec: &Spec, title: &str, asks: &Asks)
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
+
     use matrix_sdk::ruma::int;
-    use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
 
     use super::*;
-
-    fn levels(edit: impl FnOnce(&mut RoomPowerLevelsEventContent)) -> RoomPowerLevels {
-        let mut content = RoomPowerLevelsEventContent::new(&AuthorizationRules::V11);
-        edit(&mut content);
-        RoomPowerLevels::new(
-            RoomPowerLevelsSource::Original(content),
-            &AuthorizationRules::V11,
-            Vec::new(),
-        )
-    }
+    use crate::test_support::power_levels as levels;
 
     #[test]
     fn rule_level_falls_back() {

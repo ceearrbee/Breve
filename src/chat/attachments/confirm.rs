@@ -1,14 +1,12 @@
-//! Confirm dialog that previews a batch of attachments before they're sent.
-//! GIFs animate here, while the file chooser shows only one still frame.
-
 use super::super::media::scaled_to;
 use super::staged::{dialog_heading, send_label, ConfirmTarget, Source, Staged};
 use super::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::OwnedEventId;
 
 const THUMB: i32 = 96;
 const SINGLE_PREVIEW: i32 = 220;
-// Larger files show the type icon, as reading one whole into memory is too costly for a tile.
+// Reading a larger file whole into memory is too costly for a preview tile.
 const PREVIEW_MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 impl super::super::ChatView {
@@ -51,12 +49,10 @@ impl super::super::ChatView {
         let captioned = single && target == ConfirmTarget::Message;
         let caption_entry = captioned.then(|| {
             let entry = gtk::Entry::new();
-            entry.set_placeholder_text(Some(&gettextrs::gettext("Add a caption (optional)")));
+            entry.set_placeholder_text(Some(&gettext("Add a caption (optional)")));
             entry.set_input_hints(crate::support::widgets::PROSE);
             entry.set_activates_default(true);
-            entry.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-                "Caption",
-            ))]);
+            entry.update_property(&[gtk::accessible::Property::Label(&gettext("Caption"))]);
             entry
         });
 
@@ -79,8 +75,8 @@ impl super::super::ChatView {
         form.set_body(&content);
         super::confirm_keys::arm(&form.dialog, &form.action);
 
-        // Document-portal copies live in the media cache. Hold them so the age sweep skips
-        // them while the dialog is open.
+        // Document-portal copies live in the media cache. The age sweep must not take them while
+        // the dialog is open.
         let holds: Vec<_> = batch
             .borrow()
             .iter()
@@ -93,7 +89,7 @@ impl super::super::ChatView {
         let asked_for = self.timeline_key();
         form.action
             .connect_clicked(weak!(self as view, move |send| {
-                // By now the view may show another room or thread, so don't send there.
+                // The view may now show another room or thread, so don't send there.
                 if view.timeline_key() != asked_for {
                     send.set_sensitive(false);
                     if let Some(dialog) = dialog.upgrade() {
@@ -101,7 +97,7 @@ impl super::super::ChatView {
                     }
                     crate::support::widgets::toast_near(
                         &view,
-                        &gettextrs::gettext("The conversation changed, so nothing was sent."),
+                        &gettext("The conversation changed, so nothing was sent."),
                     );
                     return;
                 }
@@ -155,14 +151,14 @@ impl super::super::ChatView {
                 } else {
                     crate::support::widgets::toast_near(
                         view,
-                        &gettextrs::gettext("The conversation changed, so nothing was sent."),
+                        &gettext("The conversation changed, so nothing was sent."),
                     );
                 }
             },
         );
     }
 
-    /// Puts the reply on the first file sent, as Element does. The reply stays if none goes out.
+    /// The reply goes on the first file sent, as Element does, and stays pending if none goes out.
     pub(in crate::chat) fn send_within_limit(
         &self,
         files: &[Staged],
@@ -179,7 +175,7 @@ impl super::super::ChatView {
                 let limit = crate::matrix::format_size(limit.unwrap_or_default());
                 crate::support::widgets::toast_near(
                     self,
-                    &gettextrs::gettext("{name} is larger than your homeserver allows ({limit})")
+                    &gettext("{name} is larger than your homeserver allows ({limit})")
                         .replace("{name}", &file.name)
                         .replace("{limit}", &limit),
                 );
@@ -217,7 +213,6 @@ impl super::super::ChatView {
             (ConfirmTarget::React(id), Source::File(path)) => {
                 self.react_with_file(id.clone(), path.clone(), file.mime.clone());
             }
-            // No code path creates a sticker from a file or a reaction from remote media.
             _ => tracing::warn!("staged item does not match accepted kinds"),
         }
     }
@@ -231,7 +226,6 @@ fn can_preview_image(file: &Staged) -> bool {
     file.is_image() && file.size <= PREVIEW_MAX_BYTES
 }
 
-// Decodes at 3x the tile size, for wide images and high-DPI screens.
 fn preview_edge(max: Option<i32>) -> i32 {
     max.unwrap_or(THUMB) * 3
 }
@@ -371,11 +365,11 @@ fn thumbnail_cell(
     remove.set_valign(gtk::Align::Start);
     remove.add_css_class("circular");
     remove.add_css_class("osd");
-    remove.set_tooltip_text(Some(&gettextrs::gettext("Don't send this file")));
-    remove.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+    remove.set_tooltip_text(Some(&gettext("Don't send this file")));
+    remove.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Don't send this file",
     ))]);
-    // An index shifts as the batch shrinks, so this keys on the source.
+    // An index shifts as the batch shrinks, so key on the source.
     let source = file.source.clone();
     remove.connect_clicked(glib::clone!(
         #[weak]
@@ -393,7 +387,6 @@ fn thumbnail_cell(
             title.set_title(&dialog_heading(&ConfirmTarget::Message, left));
             send.set_label(&send_label(&ConfirmTarget::Message, left));
             send.set_sensitive(left > 0);
-            // Focus sat on the removed button, so it moves to Send and Enter sends the rest.
             send.grab_focus();
         }
     ));
@@ -453,7 +446,6 @@ fn content_icon(file: &Staged, pixels: i32) -> gtk::Image {
     image
 }
 
-// Decodes off the GTK thread. With `max`, sets the scaled size first to avoid a layout jump.
 fn load_paintable(
     view: &super::super::ChatView,
     picture: &gtk::Picture,
@@ -463,8 +455,8 @@ fn load_paintable(
     let source = file.source.clone();
     let animated = file.is_animated();
     let room = view.imp().room.borrow().as_ref().and_then(RoomObject::room);
-    // Plain weak ref. `#[weak]` in an async block keeps the `gtk::Picture`, and its dialog, alive
-    // for the whole body, but a closed dialog must free at once.
+    // Plain weak ref: `#[weak]` in an async block keeps the picture and its dialog alive for the
+    // whole body.
     let weak = picture.downgrade();
     glib::spawn_future_local(async move {
         let Some(bytes) = read_source(source, room).await else {
@@ -515,7 +507,7 @@ async fn read_source(source: Source, room: Option<matrix_sdk::Room>) -> Option<V
     }
 }
 
-// Reads at most `max + 1` bytes, which stops a file that grew after staging from filling memory.
+// Bounded read: the file can grow after staging.
 fn read_bounded(path: &std::path::Path, max: u64) -> Option<Vec<u8>> {
     use std::io::Read as _;
     let mut bytes = Vec::new();

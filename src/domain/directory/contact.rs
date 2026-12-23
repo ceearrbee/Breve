@@ -1,5 +1,6 @@
-//! Contact section of Join a Room. It lists the users with power in a readable room and the support
-//! contact of a homeserver (MSC1929).
+//! Users with power in a readable room, and the support contact of a homeserver (MSC1929).
+
+use gettextrs::gettext;
 
 use crate::matrix::power::Role;
 
@@ -15,8 +16,7 @@ pub(crate) struct PowerUser {
     pub role: Role,
 }
 
-/// Creators of a version 12 room as owners (MSC4289), then each user at admin or moderator level,
-/// sorted by role, then level, then ID. Returns at most [`MAX_POWER_USERS`] users.
+/// Creators of a version 12 room count as owners (MSC4289).
 pub(crate) fn top_power_users(creators: &[String], users: &[(String, i64)]) -> Vec<PowerUser> {
     let mut ranked: Vec<(u8, i64, &str)> = creators
         .iter()
@@ -53,7 +53,6 @@ const CONTACTS_MAX: usize = 5;
 // Maximum email address length in the mail spec.
 const EMAIL_MAX: usize = 254;
 
-/// One contact of `/.well-known/matrix/support`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SupportContactEntry {
     pub matrix_id: Option<String>,
@@ -63,13 +62,12 @@ pub(crate) struct SupportContactEntry {
 }
 
 impl SupportContactEntry {
-    /// An unknown role shows only "Contact".
     pub(crate) fn role_label(&self) -> String {
         match self.role.as_str() {
-            "m.role.admin" => gettextrs::gettext("Admin"),
-            "m.role.security" => gettextrs::gettext("Security"),
-            "m.role.moderator" => gettextrs::gettext("Moderator"),
-            _ => gettextrs::gettext("Contact"),
+            "m.role.admin" => gettext("Admin"),
+            "m.role.security" => gettext("Security"),
+            "m.role.moderator" => gettext("Moderator"),
+            _ => gettext("Contact"),
         }
     }
 }
@@ -82,7 +80,6 @@ pub(crate) struct SupportContact {
 }
 
 impl SupportContact {
-    /// Drops invalid fields and returns `None` if nothing in the file is valid.
     pub(crate) fn parse(json: &str) -> Option<Self> {
         let value: serde_json::Value = serde_json::from_str(json).ok()?;
         let object = value.as_object()?;
@@ -130,7 +127,6 @@ fn parse_contact(value: &serde_json::Value) -> Option<SupportContactEntry> {
     })
 }
 
-// A plain email has one `@` with text on each side, no space, no control character and no scheme.
 fn plain_email(mail: &str) -> bool {
     let Some((local, domain)) = mail.split_once('@') else {
         return false;
@@ -147,7 +143,6 @@ fn plain_email(mail: &str) -> bool {
         })
 }
 
-// Returns `page` if it's an `https` URL with a host, else `None`.
 fn https_page(page: &str) -> Option<String> {
     let url = url::Url::parse(page.trim()).ok()?;
     (url.scheme() == "https" && url.host_str().is_some_and(|host| !host.is_empty()))

@@ -1,5 +1,5 @@
-//! Fetches the `m.reference` relations of a stable poll from `/relations`. matrix-sdk-ui 0.19.1
-//! shows no unstable vote or end on a stable start (Element sends them), so this reads them.
+//! matrix-sdk-ui 0.19.1 shows no unstable vote or end on a stable start (Element sends them), so
+//! this reads them from `/relations`.
 
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::room::{IncludeRelations, RelationsOptions};
@@ -13,19 +13,15 @@ use matrix_sdk::Room;
 use crate::matrix::support::{self, Endpoint, Verdict};
 
 const PAGE_LIMIT: u32 = 100;
-// Page cap per poll. A poll with more votes counts the newest.
 const MAX_PAGES: usize = 5;
 
 #[derive(Debug, Clone)]
 pub(crate) struct FetchedRelation {
     pub raw: Raw<AnySyncTimelineEvent>,
     pub encrypted: bool,
-    /// The sender can redact others' events in the room, which lets them end a poll.
     pub may_redact: bool,
 }
 
-/// Oldest first, at most [`MAX_PAGES`] pages. A missing endpoint or failed request returns what
-/// was read.
 pub(crate) async fn fetch(room: &Room, poll_id: OwnedEventId) -> Vec<FetchedRelation> {
     let homeserver = room.client().homeserver().to_string();
     if support::not_served(&homeserver, Endpoint::Relations) {
@@ -45,7 +41,6 @@ pub(crate) async fn fetch(room: &Room, poll_id: OwnedEventId) -> Vec<FetchedRela
             Ok(page) => {
                 support::record(&homeserver, Endpoint::Relations, Verdict::Served);
                 events.extend(page.chunk);
-                // The response's `end` token continues in the direction of travel.
                 match page.next_batch_token {
                     Some(token) => from = Some(token),
                     None => break,

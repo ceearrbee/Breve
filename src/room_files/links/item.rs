@@ -1,5 +1,3 @@
-//! `GObject` row for a [`RoomLink`], with its preview image when this run has cached one.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::gdk;
@@ -55,7 +53,7 @@ impl LinkObject {
             .expect("the link is set at construction")
     }
 
-    /// Takes the cached preview image. It never requests one from the homeserver.
+    /// Takes the cached preview image and never requests it from the homeserver.
     pub(crate) fn find_thumbnail(&self) {
         if self.thumbnail().is_none() {
             if let Some(picture) = crate::models::cached_preview_image(&self.link().url) {

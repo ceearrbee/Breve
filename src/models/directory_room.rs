@@ -9,7 +9,6 @@ use crate::domain::directory::{Context, PublicRoom};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Item {
     Heading(String),
-    /// `from_typed_room` marks a row found from a room ID or alias typed into the search field.
     Room {
         room: PublicRoom,
         from_typed_room: bool,
@@ -24,12 +23,10 @@ mod imp {
     pub struct DirectoryRoom {
         pub(crate) item: RefCell<Option<Item>>,
         pub(crate) context: Cell<Context>,
-        /// Increases on each change of the item or the context. A bound row redraws.
         #[property(get, set)]
         pub(crate) version: Cell<u64>,
         #[property(get, set, nullable)]
         pub(crate) avatar: RefCell<Option<gdk::Paintable>>,
-        /// Set once the avatar was requested. A later bind doesn't request it again.
         pub(crate) asked: Cell<bool>,
     }
 
@@ -94,7 +91,6 @@ impl DirectoryRoom {
         )
     }
 
-    /// Bumps `version` on a change, which a bound row follows.
     pub(crate) fn update(&self, item: Item, context: Context) {
         let changed = self.imp().item.borrow().as_ref() != Some(&item) || self.context() != context;
         if !changed {
@@ -109,9 +105,6 @@ impl DirectoryRoom {
         self.imp().context.get()
     }
 
-    /// Requests the avatar once, when [`choice_for`] says it is needed.
-    ///
-    /// [`choice_for`]: crate::domain::directory::avatar_choice::choice_for
     pub(crate) fn load_avatar(&self, client: &matrix_sdk::Client) {
         use crate::domain::directory::avatar_choice::{choice_for, AvatarChoice};
         let Some(room) = self.room() else {
@@ -120,7 +113,7 @@ impl DirectoryRoom {
         if self.imp().asked.get() {
             return;
         }
-        let policy = crate::matrix::media_preview::current().map(|config| config.media);
+        let policy = crate::matrix::media_preview::with_limits_now().map(|config| config.media);
         if choice_for(policy, room.join_rule, room.avatar_url.is_some()) == AvatarChoice::Letter {
             return;
         }
@@ -145,8 +138,6 @@ impl DirectoryRoom {
     }
 }
 
-/// An object in `held` for the same room is kept and takes the new item. A bound row keeps
-/// its avatar and a selected row stays selected.
 pub(crate) fn reuse(held: &gio::ListStore, items: Vec<(Item, Context)>) -> Vec<DirectoryRoom> {
     let mut kept: std::collections::HashMap<String, DirectoryRoom> = held
         .iter::<DirectoryRoom>()

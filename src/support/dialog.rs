@@ -1,11 +1,9 @@
-//! Close keys, widths and the form header shared by all dialogs ([`close_on_ctrl_w`], [`Form`]).
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 pub(crate) const FORM_WIDTH: i32 = 460;
 pub(crate) const BROWSER_WIDTH: i32 = 940;
 
-/// Ctrl+W closes `dialog` like Escape. An alert gets its close response.
 pub(crate) fn close_on_ctrl_w(dialog: &impl IsA<adw::Dialog>) {
     let close = gtk::ShortcutController::new();
     close.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -23,8 +21,6 @@ pub(crate) fn close_on_ctrl_w(dialog: &impl IsA<adw::Dialog>) {
     dialog.add_controller(close);
 }
 
-/// Form dialog: Cancel at the header start, title and subtitle, action at the end. The action
-/// is the default widget; Enter in an activating field runs it. It starts insensitive.
 pub(crate) struct Form {
     pub(crate) dialog: adw::Dialog,
     pub(crate) title: adw::WindowTitle,
@@ -34,14 +30,13 @@ pub(crate) struct Form {
 }
 
 impl Form {
-    /// `subtitle` may be empty. `action` is the label of the button.
     pub(crate) fn new(title: &str, subtitle: &str, action: &str) -> Self {
         let dialog = adw::Dialog::builder()
             .title(title)
             .content_width(FORM_WIDTH)
             .build();
         let window_title = adw::WindowTitle::new(title, subtitle);
-        let cancel = gtk::Button::with_mnemonic(&gettextrs::gettext("_Cancel"));
+        let cancel = gtk::Button::with_mnemonic(&gettext("_Cancel"));
         let action = gtk::Button::builder()
             .label(action)
             .use_underline(true)
@@ -80,8 +75,7 @@ impl Form {
         self.toolbar.set_content(Some(body));
     }
 
-    /// For actions that lose data. Uses the destructive style, and Enter doesn't run it. Only a
-    /// click or Space on the button does.
+    /// For actions that lose data: Enter must not run it.
     pub(crate) fn set_destructive(&self) {
         self.action.remove_css_class("suggested-action");
         self.action.add_css_class("destructive-action");
@@ -93,14 +87,11 @@ impl Form {
     }
 }
 
-/// CSS class of the navigation view of a form that hosts pages (such as Crop).
 pub(crate) const PAGE_HOST: &str = "page-host";
-/// Tag of the first page (header and body) of a page-hosting form.
 pub(crate) const FORM_PAGE: &str = "form";
 
 impl Form {
-    /// Moves the header and body into the first page of a navigation view. Crop then pushes a page
-    /// of this dialog instead of a dialog over it. Call before the dialog shows.
+    /// Call before the dialog shows.
     pub(crate) fn host_pages(&self) -> adw::NavigationView {
         self.dialog.set_child(None::<&gtk::Widget>);
         let first = adw::NavigationPage::builder()

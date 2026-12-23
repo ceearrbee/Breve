@@ -1,7 +1,6 @@
-//! App-wide preferences as a dedicated top-level window.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
 mod account_pages;
@@ -9,6 +8,7 @@ pub(crate) use account_pages::close_signed_in;
 #[cfg(test)]
 mod account_tests;
 mod advanced_rows;
+mod buddy_list_page;
 mod close_action;
 mod font_rows;
 mod gif_key;
@@ -23,11 +23,12 @@ mod notify_check;
 mod notify_layout;
 mod notify_rules;
 mod page_previews;
+mod parental_anchor;
+mod parental_dialogs;
 #[cfg(test)]
 mod parental_figures;
-// Hidden until its switches work. Only the mockup renders build it.
-#[cfg(test)]
-mod parental_page;
+pub(crate) mod parental_page;
+pub(crate) mod parental_rows;
 mod performance_row;
 pub(crate) mod preview;
 mod proxy_rows;
@@ -50,8 +51,7 @@ impl Default for Preferences {
 }
 
 impl Preferences {
-    // Copies the app version, the system and the end of the log to the clipboard. The log holds no
-    // message content or secrets.
+    // The log holds no message content or secrets.
     fn copy_diagnostics(&self) {
         let memory = crate::support::metrics::diagnostics_line();
         let text = crate::support::runtime::spawn_blocking_tokio(move || {
@@ -62,7 +62,7 @@ impl Preferences {
                 return;
             };
             window.clipboard().set_text(&text);
-            window.toast(&gettextrs::gettext("Diagnostics copied to clipboard"));
+            window.toast(&gettext("Diagnostics copied to clipboard"));
         });
     }
 
@@ -72,13 +72,11 @@ impl Preferences {
             .add_toast(crate::support::widgets::plain_toast(text));
     }
 
-    /// Shows the settings window over `parent`. It isn't modal, which keeps the app visible and
-    /// applies changes live.
     pub(crate) fn present_for(&self, parent: &impl IsA<gtk::Window>) {
         self.set_transient_for(Some(parent));
         self.set_modal(false);
         // The `app.*` actions of the Account and Security rows resolve only in an application
-        // window. The application hook also fits the window on screen.
+        // window.
         crate::support::platform::join_application(self, Some(parent.as_ref()));
         self.present();
     }
@@ -112,10 +110,10 @@ impl Preferences {
         self.connect_media_rows();
     }
 
-    // Groups that read or write the account (server rules and keywords).
     fn show_session_groups(&self, shown: bool) {
         let imp = self.imp();
-        imp.server_rules_group.set_visible(shown);
+        imp.server_rules_group
+            .set_visible(shown && crate::support::advanced::shown());
         imp.keywords_group.set_visible(shown);
     }
 
@@ -130,9 +128,7 @@ impl Preferences {
         crate::support::widgets::on_tokio_ok(
             self,
             async move { crate::matrix::keywords(&client).await },
-            move |prefs, keywords| {
-                prefs.populate_keywords(keywords);
-            },
+            Self::populate_keywords,
         );
     }
 
@@ -150,13 +146,13 @@ impl Preferences {
             let remove = gtk::Button::from_icon_name("user-trash-symbolic");
             remove.set_valign(gtk::Align::Center);
             remove.add_css_class("flat");
-            crate::support::widgets::name_control(&remove, &gettextrs::gettext("Remove keyword"));
+            crate::support::widgets::name_control(&remove, &gettext("Remove keyword"));
             remove.connect_clicked(glib::clone!(
                 #[weak(rename_to = prefs)]
                 self,
                 #[strong]
                 keyword,
-                move |_| prefs.remove_keyword(&keyword)
+                move |_| prefs.mutate_keyword(keyword.clone(), false)
             ));
             row.add_suffix(&remove);
             imp.keywords_group.add(&row);
@@ -172,10 +168,6 @@ impl Preferences {
         }
         entry.set_text("");
         self.mutate_keyword(keyword, true);
-    }
-
-    fn remove_keyword(&self, keyword: &str) {
-        self.mutate_keyword(keyword.to_owned(), false);
     }
 
     fn mutate_keyword(&self, keyword: String, add: bool) {
@@ -201,14 +193,11 @@ impl Preferences {
                 }
                 Err(error) => {
                     tracing::warn!(%error, "failed to update keyword");
-                    // The keyword that wasn't sent goes back to the field for another try.
                     let entry = &prefs.imp().keyword_entry;
                     if let Some(typed) = typed.filter(|_| entry.text().is_empty()) {
                         entry.set_text(&typed);
                     }
-                    prefs.toast(&gettextrs::gettext(
-                        "Breve can't change the keywords. Try again.",
-                    ));
+                    prefs.toast(&gettext("Breve can't change the keywords. Try again."));
                     prefs.refresh_keywords();
                 }
             },
@@ -305,7 +294,7 @@ mod tests {
         let prefs = Preferences::default();
         let imp = prefs.imp();
         let pages = crate::dialogs::sidebar_window::visible_pages(&imp.stack).len();
-        assert_eq!(pages, 7);
+        assert_eq!(pages, 9);
         let pages = u32::try_from(pages).unwrap_or(0);
 
         let mut rows = 0;
@@ -321,6 +310,6 @@ mod tests {
             .row_at_index(i32::try_from(pages).unwrap_or(0) - 1)
             .expect("last row");
         imp.sidebar_list.select_row(Some(&last));
-        assert_eq!(imp.content_page.title(), "Advanced");
+        assert_eq!(imp.content_page.title(), "Parental Controls");
     }
 }

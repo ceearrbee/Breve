@@ -1,11 +1,9 @@
-//! Rows for the rooms shared with a user, each with an avatar and a name.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
 use crate::matrix::MutualRoom;
 
-/// Clicking the row opens a joined room in the main window, then runs `opened`.
 pub(crate) fn room_row(
     client: &Client,
     room: &MutualRoom,
@@ -23,7 +21,7 @@ pub(crate) fn room_row(
     load_avatar(&avatar, client, room);
     row.add_prefix(&avatar);
     if !room.joined {
-        row.set_subtitle(&gettextrs::gettext("Not joined"));
+        row.set_subtitle(&gettext("Not joined"));
         return row;
     }
     row.set_activatable(true);
@@ -38,7 +36,6 @@ pub(crate) fn room_row(
     row
 }
 
-// Initials stay if the room has no avatar or this device doesn't know the room.
 fn load_avatar(avatar: &adw::Avatar, client: &Client, room: &MutualRoom) {
     let Some(url) = client
         .get_room(&room.room_id)
@@ -49,7 +46,6 @@ fn load_avatar(avatar: &adw::Avatar, client: &Client, room: &MutualRoom) {
     load_mxc_avatar(avatar, client, url);
 }
 
-/// Initials stay if the image at `url` fails to load.
 pub(crate) fn load_mxc_avatar(
     avatar: &adw::Avatar,
     client: &Client,

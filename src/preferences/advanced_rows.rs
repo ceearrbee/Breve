@@ -1,6 +1,3 @@
-//! Feedback and Developer groups of the Advanced page, built in code to keep the template
-//! under its line cap. `row_setup.rs` connects the rows.
-
 use adw::prelude::*;
 use gettextrs::gettext;
 
@@ -15,7 +12,6 @@ impl super::imp::Preferences {
         self.support_open_button.set_label(&gettext("Open"));
         self.support_open_button.set_valign(gtk::Align::Center);
         self.support_open_button.add_css_class("flat");
-        // The subtitle is set in `row_setup.rs`, from `config::SUPPORT_ROOM_URI`.
         self.support_row.set_title(&gettext("Breve room"));
         self.support_row.add_suffix(&self.support_open_button);
         self.support_row
@@ -31,8 +27,16 @@ impl super::imp::Preferences {
             "Show the event ID and raw JSON of a message in its menu",
         ));
         developer.add(&self.message_source_row);
+        crate::support::advanced::bind(&developer);
         self.diagnostics_page.add(&developer);
         self.diagnostics_page.add(&reset_group());
+        self.add_advanced_switch();
+    }
+
+    fn add_advanced_switch(&self) {
+        let group = adw::PreferencesGroup::new();
+        group.add(&crate::support::advanced::switch_row(&group));
+        self.diagnostics_page.insert(&group, 0);
     }
 }
 
@@ -58,7 +62,6 @@ fn reset_group() -> adw::PreferencesGroup {
     group
 }
 
-// With Sync Settings on, the user picks between this device and every device.
 fn ask_reset(button: &gtk::Button) {
     use crate::settings::Reach;
     let body = gettext(

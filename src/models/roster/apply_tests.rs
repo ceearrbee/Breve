@@ -1,6 +1,5 @@
 use gtk::prelude::*;
 use matrix_sdk::ruma::room_id;
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_ui::eyeball_im::{Vector, VectorDiff};
 
 use super::Roster;
@@ -9,11 +8,8 @@ use crate::models::RoomObject;
 fn two_rooms() -> (matrix_sdk::Room, matrix_sdk::Room) {
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
     runtime.block_on(async {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let a = server
-            .sync_joined_room(&client, room_id!("!a:localhost"))
-            .await;
+        let (server, client, a) =
+            crate::test_support::mock_client_room(room_id!("!a:localhost")).await;
         let b = server
             .sync_joined_room(&client, room_id!("!b:localhost"))
             .await;
@@ -151,8 +147,7 @@ fn reset_of_2000_rooms_timed() {
     skip_without_gtk!();
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
     let rooms: Vec<matrix_sdk::Room> = runtime.block_on(async {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_sync()
             .ok_and_run(&client, |builder| {

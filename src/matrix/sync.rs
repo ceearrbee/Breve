@@ -1,6 +1,3 @@
-//! Background sync and the room-list stream over [`SyncService`] (MSC4186) and [`RoomListService`].
-//! [`start`] sends room-list [`VectorDiff`] batches to [`crate::models`], and only SDK types cross.
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -31,8 +28,7 @@ pub(super) enum NotifCommand {
 
 static NOTICE_QUEUE: Mutex<Option<UnboundedSender<NotifCommand>>> = Mutex::new(None);
 
-/// Withdraws all notifications and stops the task that shows them. A press after the session
-/// ends could otherwise act on the next account.
+/// A notification press after the session ends could otherwise act on the next account.
 pub(crate) fn withdraw_notifications() {
     if let Some(queue) = crate::support::locks::lock(&NOTICE_QUEUE).take() {
         let _ = queue.send(NotifCommand::ClearAll);
@@ -45,8 +41,7 @@ pub(crate) type RoomDiffReceiver = mpsc::UnboundedReceiver<Vec<VectorDiff<Room>>
 
 pub(crate) type OpenRoomReceiver = mpsc::UnboundedReceiver<super::notify_actions::NotifEvent>;
 
-/// The room lets the open conversation stay silent. GNOME Shell ignores the `sound-name` hint;
-/// the app plays the sound itself.
+/// GNOME Shell ignores the `sound-name` hint, so the app plays the sound itself.
 #[derive(Clone, Debug)]
 pub(crate) struct SoundPing {
     pub room_id: matrix_sdk::ruma::OwnedRoomId,
@@ -78,16 +73,12 @@ pub(crate) enum SyncError {
     Service(#[from] matrix_sdk_ui::sync_service::Error),
     #[error("room list error: {0}")]
     RoomList(#[from] matrix_sdk_ui::room_list_service::Error),
-    #[error("event cache error: {0}")]
-    EventCache(#[from] matrix_sdk::event_cache::EventCacheError),
     #[error("the session ended during startup")]
     Ended,
     #[error(transparent)]
     Stopped(#[from] crate::support::runtime::Panicked),
 }
 
-/// Returns the service and the room-list feed each buddy list attaches to. The SDK push-engine
-/// handler drives notifications, which a D-Bus task shows while `notifications_enabled` is set.
 pub(crate) async fn start(
     client: Client,
     presence: String,
@@ -108,7 +99,7 @@ pub(crate) async fn start(
 > {
     // Publish before the first sync so the first request carries the user's choice.
     super::presence::publish(&client, &presence).await;
-    // `generation` was read before the first await, and a sign-out since then owns the globals.
+    // A sign-out since `generation` was read owns the globals.
     if !crate::matrix::session_is(generation) {
         return Err(SyncError::Ended);
     }
@@ -120,9 +111,8 @@ pub(crate) async fn start(
     let (typing_tx, typing_rx) = mpsc::unbounded_channel();
 
     // The room-list timeline limit stays 1. An open room subscribes at 20, which makes the server
-    // send a history `prev_batch`. Offline mode recovers through `/versions`; `watch_sync_state`
-    // covers the rest. The subscription goes in before the builder takes the client, which keeps
-    // it out of the heartbeat.
+    // send a history `prev_batch`. The room-update subscription goes in before the builder takes
+    // the client, which keeps it out of the heartbeat.
     let responses = client.subscribe_to_all_room_updates();
     let sync_service = Arc::new(
         SyncService::builder(client.clone())
@@ -133,8 +123,8 @@ pub(crate) async fn start(
     if !crate::matrix::session_is(generation) {
         return Err(SyncError::Ended);
     }
-    // Register after the build (which can fail) and before the start. A retry then adds no second
-    // handler. `build_notification` waits for a late key.
+    // Register after the build (which can fail), so a retry adds no second handler, and before the
+    // start.
     let session_start = SystemTime::now();
     watch_all_typing(&client, typing_tx);
     register_notification_handler(
@@ -155,11 +145,9 @@ pub(crate) async fn start(
     }
     sync_service.start().await;
 
-    // `generation` is the caller's session, read before the awaits. A sign-out during them must not
-    // lend this sync the next session.
+    // A sign-out during the awaits must not lend this sync the next session.
     crate::support::runtime::spawn_detached(watch_sync_state(sync_service.clone(), generation));
-    // Start the pulse and watchdog for a quiet sync. A stale service must not replace the session's
-    // pulse.
+    // A stale service must not replace the session's pulse.
     if crate::matrix::session_is(generation) {
         super::heartbeat::start(responses, &sync_service);
     }
@@ -183,7 +171,6 @@ pub(crate) async fn start(
         notification_show_content,
         session_start,
     );
-    // Sends kept from the last run wait until something wakes their room's queue.
     crate::support::runtime::spawn_detached(super::resume_sending(client));
     crate::support::runtime::spawn_detached(async move {
         if let Err(error) = forward_entries(room_list_service, windows, notif_tx).await {
@@ -194,7 +181,6 @@ pub(crate) async fn start(
     Ok((sync_service, feed, open_rx, sound_rx, mention_rx, typing_rx))
 }
 
-// Builds each desktop notification off the sync task: a decrypt can wait for a late key.
 async fn register_notification_handler(
     client: &Client,
     notif_tx: UnboundedSender<NotifCommand>,
@@ -239,8 +225,8 @@ async fn register_notification_handler(
         .await;
 }
 
-// The room list service turns the typing extension on for each list and subscription. One
-// handler therefore covers all rooms.
+// The room list service turns the typing extension on for each list and subscription, so one
+// handler covers all rooms.
 fn watch_all_typing(client: &Client, typing_tx: UnboundedSender<TypingNote>) {
     use matrix_sdk::ruma::events::typing::SyncTypingEvent;
     client.add_event_handler(move |event: SyncTypingEvent, room: Room| {
@@ -256,8 +242,7 @@ fn watch_all_typing(client: &Client, typing_tx: UnboundedSender<TypingNote>) {
     });
 }
 
-// Drops mentions of deleted messages and left rooms. A handler runs inside the sync and only
-// sends.
+// A handler runs inside the sync, so it only sends.
 fn forget_gone_mentions(client: &Client, mention_tx: &UnboundedSender<MentionNote>) {
     use matrix_sdk::ruma::events::room::member::OriginalSyncRoomMemberEvent;
     use matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent;
@@ -280,8 +265,8 @@ fn forget_gone_mentions(client: &Client, mention_tx: &UnboundedSender<MentionNot
     });
 }
 
-// Before room version 11 the top level names the redacted event and the content is free. With
-// no `rules` known, the top level wins.
+// Before room version 11 the top level names the redacted event and the content is free. With no
+// `rules`, the top level wins.
 fn redacted_id<'a>(
     event: &'a matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent,
     rules: Option<&matrix_sdk::ruma::room_version_rules::RedactionRules>,
@@ -304,9 +289,8 @@ struct PopupSwitches {
     call_notices: Arc<AtomicBool>,
 }
 
-// With the switches off no popup shows, but each notification still sends its cue and the GTK
-// side decides by the sound switches. A failed portal connect retries at the next notification,
-// at most once per `PORTAL_RETRY_GAP`.
+// With the switches off no popup shows, but each notification still sends its cue. A failed portal
+// connect retries at the next notification, at most once per `PORTAL_RETRY_GAP`.
 async fn run_notifications(
     mut commands: UnboundedReceiver<NotifCommand>,
     open_tx: UnboundedSender<super::notify_actions::NotifEvent>,
@@ -319,7 +303,6 @@ async fn run_notifications(
     while let Some(command) = commands.recv().await {
         let enabled = switches.enabled.load(Ordering::Relaxed);
         match command {
-            // The session ended, though the client's handler sender lives on.
             NotifCommand::ClearAll => {
                 if let Some(portal) = portal.as_mut() {
                     portal.clear_all().await;
@@ -327,6 +310,9 @@ async fn run_notifications(
                 break;
             }
             NotifCommand::Show(notification) => {
+                if crate::support::parent_lock::resting_until().is_some() {
+                    continue;
+                }
                 let _ = sound_tx.send(super::notify_gate::cue_of(&notification));
                 let call_notices = switches.call_notices.load(Ordering::Relaxed);
                 if popup_wanted(&notification, enabled, call_notices, commands.len()) {
@@ -345,7 +331,6 @@ async fn run_notifications(
     }
 }
 
-// `queued` is the number of commands still waiting behind this one.
 fn popup_wanted(
     notification: &Notification,
     enabled: bool,
@@ -370,8 +355,7 @@ async fn reconnect_if_due(
 
 const PORTAL_RETRY_GAP: Duration = Duration::from_secs(60);
 
-// Past this many queued commands, popups of plain messages are dropped, while sound, mentions,
-// calls, invites and Clear still go.
+// Past this backlog only popups of plain messages are dropped.
 const NOTICE_BACKLOG: usize = 64;
 
 fn sheds_show(queued: usize, kind: notifications::NoticeKind) -> bool {
@@ -414,8 +398,8 @@ pub(crate) async fn stop(sync_service: &SyncService) {
     sync_service.stop().await;
 }
 
-// Offline mode restarts sync at once after `/versions`. A rate-limited sync then flaps about
-// every 1.6 s.
+// Offline mode restarts sync at once after `/versions`, so a rate-limited sync flaps about every
+// 1.6 s.
 const FLAP_THRESHOLD: usize = 3;
 const FLAP_WINDOW: Duration = Duration::from_secs(30);
 const STABLE_AFTER: Duration = Duration::from_secs(60);
@@ -428,24 +412,18 @@ struct SyncFlapDetector {
     offline_at: VecDeque<Instant>,
     trips: u32,
     last_failure: Option<Instant>,
-    // End of the last pause. Stability counts from here: a stopped sync says nothing about the
+    // Stability counts from the end of the last pause: a stopped sync says nothing about the
     // server.
     hold_until: Option<Instant>,
 }
 
 impl SyncFlapDetector {
-    // Returns `Some(pause)` at `FLAP_THRESHOLD` entries within `FLAP_WINDOW`.
     fn on_offline(&mut self, now: Instant) -> Option<Duration> {
         self.maybe_reset(now);
         self.last_failure = Some(now);
         self.offline_at.push_back(now);
-        while let Some(&front) = self.offline_at.front() {
-            if now.saturating_duration_since(front) > FLAP_WINDOW {
-                self.offline_at.pop_front();
-            } else {
-                break;
-            }
-        }
+        self.offline_at
+            .retain(|&at| now.saturating_duration_since(at) <= FLAP_WINDOW);
         if self.offline_at.len() >= FLAP_THRESHOLD {
             self.offline_at.clear();
             self.trips += 1;
@@ -467,15 +445,10 @@ impl SyncFlapDetector {
     }
 
     fn maybe_reset(&mut self, now: Instant) {
-        let reference = match (self.last_failure, self.hold_until) {
-            (Some(failure), Some(hold)) => Some(failure.max(hold)),
-            (reference, None) | (None, reference) => reference,
-        };
-        if let Some(reference) = reference {
-            if now.saturating_duration_since(reference) > STABLE_AFTER {
-                self.trips = 0;
-                self.offline_at.clear();
-            }
+        let reference = self.last_failure.max(self.hold_until);
+        if reference.is_some_and(|at| now.saturating_duration_since(at) > STABLE_AFTER) {
+            self.trips = 0;
+            self.offline_at.clear();
         }
     }
 }
@@ -485,9 +458,8 @@ fn escalated(base: Duration, trips: u32) -> Duration {
     base.saturating_mul(factor).min(MAX_SYNC_PAUSE)
 }
 
-// The SDK never leaves `Error` or `Terminated` itself, and Offline has no 429 backoff. Fast Offline
-// entries stop the service for 30 to 300 s, and a terminal state restarts it. The watcher ends when
-// session `generation` ends.
+// The SDK never leaves `Error` or `Terminated` itself, and Offline has no 429 backoff. So fast
+// Offline entries stop the service for 30 to 300 s, and a terminal state restarts it.
 async fn watch_sync_state(sync_service: Arc<SyncService>, generation: u64) {
     let mut watch = StateWatch {
         sync_service: &sync_service,
@@ -511,7 +483,6 @@ struct StateWatch<'a> {
     // The `session_scope` generation, a separate counter from `generation`.
     scope: u64,
     detector: SyncFlapDetector,
-    // Set while an Idle caused by our own `stop()` can still be observed.
     expecting_idle: bool,
 }
 
@@ -539,7 +510,6 @@ impl StateWatch<'_> {
             State::Idle => {
                 let expected = self.expecting_idle || super::heartbeat::stopped_lately();
                 match idle_action(crate::matrix::session_active(), expected) {
-                    // A `stop()` of ours, as at logout. Drop the clone so the service can be freed.
                     IdleAction::Retire => false,
                     IdleAction::Keep => true,
                     IdleAction::Restart => {
@@ -555,61 +525,43 @@ impl StateWatch<'_> {
         }
     }
 
+    // Stops the service (which stops the `/versions` loop), waits, restarts. Returns false if the
+    // session ended during the pause.
     async fn offline(&mut self) -> bool {
-        match self.detector.on_offline(Instant::now()) {
-            Some(pause) => {
-                self.expecting_idle = true;
-                pause_offline_flap(
-                    self.sync_service,
-                    &mut self.detector,
-                    pause,
-                    self.generation,
-                )
-                .await
-            }
-            None => true,
-        }
+        let Some(pause) = self.detector.on_offline(Instant::now()) else {
+            return true;
+        };
+        self.expecting_idle = true;
+        tracing::warn!(
+            ?pause,
+            "sync offline-flap detected (likely rate limit); pausing sync and media"
+        );
+        // The server limits each account. The media limiter pauses for the same window.
+        super::media_limiter::pause_all(pause);
+        self.sync_service.stop().await;
+        self.retry(Some(pause)).await
     }
 
+    // Retries after each failed restart. Returns false, and starts nothing, if the session ended
+    // during a pause.
     async fn recover(&mut self, reason: &'static str) -> bool {
-        recover_sync(
+        tracing::warn!(reason, "sync stopped; restarting it");
+        self.retry(None).await
+    }
+
+    async fn retry(&mut self, mut first: Option<Duration>) -> bool {
+        let (detector, generation) = (&mut self.detector, self.generation);
+        super::heartbeat::restart_until_running(
             self.sync_service,
-            &mut self.detector,
-            reason,
-            self.generation,
+            || {
+                first
+                    .take()
+                    .unwrap_or_else(|| detector.on_terminal(Instant::now()))
+            },
+            || crate::matrix::session_is(generation),
         )
         .await
     }
-}
-
-// Retries after each failed restart. Returns false, and starts nothing, if the session of
-// `generation` ended during a pause.
-async fn recover_sync(
-    sync_service: &SyncService,
-    detector: &mut SyncFlapDetector,
-    reason: &'static str,
-    generation: u64,
-) -> bool {
-    tracing::warn!(reason, "sync stopped; restarting it");
-    retry_until_running(sync_service, detector, None, generation).await
-}
-
-async fn retry_until_running(
-    sync_service: &SyncService,
-    detector: &mut SyncFlapDetector,
-    mut first: Option<Duration>,
-    generation: u64,
-) -> bool {
-    super::heartbeat::restart_until_running(
-        sync_service,
-        || {
-            first
-                .take()
-                .unwrap_or_else(|| detector.on_terminal(Instant::now()))
-        },
-        || crate::matrix::session_is(generation),
-    )
-    .await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -619,9 +571,8 @@ enum IdleAction {
     Restart,
 }
 
-// An `Idle` is either a stop of ours or the SDK supervisor after a termination report in
-// offline mode. The watcher must not end on the second, or sync stops for the rest of the
-// session.
+// An `Idle` is a stop of ours or the SDK supervisor in offline mode. Ending the watcher on the
+// second stops sync for the whole session.
 fn idle_action(session_active: bool, expecting_idle: bool) -> IdleAction {
     if !session_active {
         IdleAction::Retire
@@ -632,31 +583,12 @@ fn idle_action(session_active: bool, expecting_idle: bool) -> IdleAction {
     }
 }
 
-// Stops the service (which stops the `/versions` loop), waits `pause`, restarts. Returns false
-// if the session of `generation` ended during the pause.
-async fn pause_offline_flap(
-    sync_service: &SyncService,
-    detector: &mut SyncFlapDetector,
-    pause: Duration,
-    generation: u64,
-) -> bool {
-    tracing::warn!(
-        ?pause,
-        "sync offline-flap detected (likely rate limit); pausing sync and media"
-    );
-    // The server limits each account. The media limiter pauses for the same window.
-    super::media_limiter::pause_all(pause);
-    sync_service.stop().await;
-    retry_until_running(sync_service, detector, Some(pause), generation).await
-}
-
 static SUBSCRIPTION_TICKET: crate::support::generation::SharedGeneration =
     crate::support::generation::SharedGeneration::new();
 
 static SUBSCRIPTION_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// True while a newer set waits to go out. The caller then sends a new set: a room dropped now
-/// could be in it.
+/// True while a newer set waits to go out. Then send a new set: a room dropped now could be in it.
 pub(crate) fn subscription_pending() -> bool {
     SUBSCRIPTION_SENT.load(std::sync::atomic::Ordering::SeqCst) != SUBSCRIPTION_TICKET.current()
 }
@@ -665,17 +597,15 @@ fn note_subscription_sent(ticket: u64) {
     SUBSCRIPTION_SENT.fetch_max(ticket, std::sync::atomic::Ordering::SeqCst);
 }
 
-// Each request replaces the whole set, and only one runs at a time.
+// Each subscription request replaces the whole set, and only one runs at a time.
 static SUBSCRIBING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Take the ticket on the GTK thread, before the request goes to tokio, to keep tickets in set
-/// order.
+/// Call on the GTK thread so tickets follow set order.
 pub(crate) fn subscription_ticket() -> u64 {
     SUBSCRIPTION_TICKET.bump()
 }
 
-/// Subscribes sliding sync to exactly `room_ids`, which gives each open room live events and
-/// pagination tokens (the room list alone is a snapshot). An empty slice clears. A set older
+/// Subscribes sliding sync to exactly `room_ids`, as the room list alone is a snapshot. A set older
 /// than the newest is skipped: out-of-order requests could drop a new tab's room.
 pub(crate) async fn subscribe_to_rooms(
     room_list: Arc<RoomListService>,
@@ -691,16 +621,15 @@ pub(crate) async fn subscribe_to_rooms(
         rooms = room_ids.len(),
         "subscribing sliding sync to open rooms"
     );
-    // Reset and re-add: `set_room_subscriptions` keeps the old set and history needs the 1 to 20
-    // increase. The members are fetched again.
+    // `set_room_subscriptions` keeps the old set, and history needs the 1 to 20 increase, so reset
+    // and re-add.
     room_list.reset_and_add_room_subscriptions(&refs).await;
     // Runs after the set lands. A removal during the await waits for it and sends a newer set.
     note_subscription_sent(ticket);
     tracing::debug!("sliding-sync room subscription request sent");
 }
 
-// An upgraded room leaves the list once its successor is joined. The controller must live as
-// long as the stream.
+// The controller must live as long as the stream.
 fn every_room(
     room_list: &RoomList,
 ) -> (
@@ -715,8 +644,6 @@ fn every_room(
     (stream, controller)
 }
 
-// Forwards diff batches until the feed drops at the end of the session. A room whose unread
-// count falls to zero (a read elsewhere) has its notification closed.
 async fn forward_entries(
     room_list_service: Arc<RoomListService>,
     mut windows: UnboundedReceiver<UnboundedSender<Vec<VectorDiff<Room>>>>,
@@ -726,8 +653,7 @@ async fn forward_entries(
     let (stream, controller) = every_room(&room_list);
 
     // The room list sends a `VectorDiff::Set` on each unread or latest-event change. The event
-    // cache takes each sync response before the room list does. Counts can move even while
-    // every conversation is stopped. `super::heartbeat` watches it.
+    // cache takes each sync response before the room list does.
     let mut seen: HashMap<OwnedRoomId, u64> = HashMap::new();
     let mut invites = InviteArrivals::default();
     let mut calls = crate::domain::call_notice::CallNotices::default();
@@ -761,6 +687,9 @@ async fn forward_entries(
         );
         for room in changed {
             let is_invited = room.state() == matrix_sdk::RoomState::Invited;
+            if is_invited && invites.screen(&room, loaded, &notif_tx) {
+                continue;
+            }
             if invites.observe(room.room_id(), is_invited, loaded) {
                 spawn_notice(&notif_tx, room, |room| async move {
                     notifications::invite_notification(
@@ -773,7 +702,6 @@ async fn forward_entries(
             }
             let now_ms = crate::support::time::now_ms();
             let facts = super::calls::call_facts(&room);
-            // A ring of the same call has its own notification, with Decline.
             if calls.observe(room.room_id().as_str(), facts, loaded, now_ms)
                 && !super::ring::rang_lately(room.room_id(), now_ms)
             {
@@ -846,22 +774,6 @@ fn read_elsewhere(
     count == 0 && previous > 0
 }
 
-// Before the room list loads, every invite counts as one that waited at sign-in.
-#[derive(Default)]
-struct InviteArrivals {
-    known: std::collections::HashSet<OwnedRoomId>,
-}
-
-impl InviteArrivals {
-    fn observe(&mut self, room: &matrix_sdk::ruma::RoomId, invited: bool, loaded: bool) -> bool {
-        if !invited {
-            self.known.remove(room);
-            return false;
-        }
-        self.known.insert(room.to_owned()) && loaded
-    }
-}
-
 fn rooms_in_diffs(diffs: &[VectorDiff<Room>]) -> Vec<Room> {
     let mut rooms = Vec::new();
     for diff in diffs {
@@ -884,6 +796,9 @@ mod popup_tests;
 
 #[cfg(test)]
 mod invite_tests;
+
+mod invites;
+use invites::InviteArrivals;
 
 #[cfg(test)]
 mod idle_tests;

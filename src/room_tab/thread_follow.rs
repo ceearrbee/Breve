@@ -1,36 +1,33 @@
-//! Follow button in the side panel header, for the thread the panel shows. It appears only on a
-//! homeserver with thread subscriptions (MSC4306) and reverts if the homeserver refuses.
+use gettextrs::gettext;
 
 use super::*;
 use crate::matrix::FollowError;
 
 fn follow_words(following: bool) -> String {
     if following {
-        gettextrs::gettext("Unfollow thread")
+        gettext("Unfollow thread")
     } else {
-        gettextrs::gettext("Follow thread")
+        gettext("Follow thread")
     }
 }
 
 fn failure_words(follow: bool, error: FollowError) -> String {
     match (error, follow) {
         (FollowError::Unsupported, _) => {
-            gettextrs::gettext("Your homeserver doesn't support following threads")
+            gettext("Your homeserver doesn't support following threads")
         }
         (FollowError::Failed, true) => {
-            gettextrs::gettext("Breve couldn't follow the thread. Try again later.")
+            gettext("Breve couldn't follow the thread. Try again later.")
         }
         (FollowError::Failed, false) => {
-            gettextrs::gettext("Breve couldn't unfollow the thread. Try again later.")
+            gettext("Breve couldn't unfollow the thread. Try again later.")
         }
     }
 }
 
 impl RoomTab {
-    /// Hides the button until the homeserver answers, and for good without thread subscriptions.
     pub(super) fn refresh_thread_follow(&self, thread_root: OwnedEventId) {
-        // The write's answer sets the button for this thread. Until then it hides, as it can show
-        // the state of the thread that was open meanwhile.
+        // Hidden until the write answers, or it could show the state of the previously open thread.
         if self.imp().follow_writing.borrow().as_ref() == Some(&thread_root) {
             self.imp().thread_follow.set_visible(false);
             return;
@@ -84,7 +81,6 @@ impl RoomTab {
         let follow = imp.thread_follow.is_active();
         imp.follow_load.bump();
         imp.follow_writing.replace(Some(thread_root.clone()));
-        // One request at a time. The label shows the state being set.
         imp.thread_follow.set_sensitive(false);
         crate::support::widgets::name_control(&*imp.thread_follow, &follow_words(follow));
         let asked = thread_root.clone();
@@ -93,7 +89,6 @@ impl RoomTab {
             async move { crate::matrix::set_following(&room, asked, follow).await },
             move |tab, result| {
                 tab.imp().follow_writing.replace(None);
-                // One write runs at a time, and a refresh of another thread doesn't drop it.
                 if tab.imp().panel_thread_root.borrow().as_ref() != Some(&thread_root) {
                     return;
                 }

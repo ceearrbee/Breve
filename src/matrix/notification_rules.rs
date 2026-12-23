@@ -4,10 +4,8 @@ use matrix_sdk::notification_settings::{
 use matrix_sdk::ruma::push::{PredefinedOverrideRuleId, RuleKind};
 use matrix_sdk::Client;
 
-/// The SDK keeps this instance current from sync and its own writes, which lets back-to-back
-/// changes build on each other. A fresh instance reads the store, which learns of a write only
-/// at the next sync. The instance is therefore cached per session generation (a new sign-in is
-/// a new client).
+/// The SDK keeps this instance current from sync and its own writes, while a fresh one learns of a
+/// write only at the next sync. So it is cached per session generation.
 pub(crate) async fn settings(client: &Client) -> NotificationSettings {
     let generation = crate::matrix::current_session_generation();
     if let Some((held, settings)) = crate::support::locks::lock(&SHARED).as_ref() {
@@ -16,8 +14,7 @@ pub(crate) async fn settings(client: &Client) -> NotificationSettings {
         }
     }
     let fresh = client.notification_settings().await;
-    // Don't cache a client from a session that ended during the read, or a read begun after
-    // sign-out.
+    // Don't cache for an ended session.
     if crate::matrix::session_is(generation) {
         *crate::support::locks::lock(&SHARED) = Some((generation, fresh.clone()));
     }
@@ -39,7 +36,7 @@ pub(crate) struct Defaults {
     pub room_mentions: bool,
 }
 
-/// The current rule and the deprecated one that clients older than Matrix 1.7 still trigger.
+/// Clients older than Matrix 1.7 still trigger the deprecated rule.
 #[expect(deprecated)]
 fn mention_rules(room: bool) -> [PredefinedOverrideRuleId; 2] {
     if room {
@@ -55,7 +52,7 @@ fn mention_rules(room: bool) -> [PredefinedOverrideRuleId; 2] {
     }
 }
 
-/// The unencrypted rule speaks for both: this app writes the two together.
+/// The unencrypted rule speaks for both, as this app writes the two together.
 pub(crate) async fn defaults(client: &Client) -> Defaults {
     let settings = settings(client).await;
     let all = |mode: RoomNotificationMode| mode == RoomNotificationMode::AllMessages;
@@ -98,8 +95,7 @@ pub(crate) async fn set_default(client: &Client, direct: bool, all: bool) -> Res
     Ok(())
 }
 
-/// `room` selects the room mention rule instead of the user mention rule. An error for a missing
-/// older rule is not a failure.
+/// An error for a missing older rule is not a failure.
 pub(crate) async fn set_mentions(client: &Client, room: bool, enabled: bool) -> Result<(), String> {
     let settings = settings(client).await;
     let [current, older] = mention_rules(room);
@@ -165,7 +161,6 @@ pub(crate) async fn category_on(client: &Client, category: Category) -> Option<b
     Some(enabled == on_notifies)
 }
 
-/// A homeserver with no such rule allows it.
 pub(crate) async fn category_allows(client: &Client, category: Category) -> bool {
     permits(category_on(client, category).await)
 }
@@ -223,8 +218,7 @@ mod tests {
     fn settings_follow_session() {
         let runtime = crate::test_support::current_runtime();
         runtime.block_on(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (_server, client) = crate::test_support::mock_client().await;
             crate::matrix::set_session_active(true);
             super::settings(&client).await;
             assert_eq!(

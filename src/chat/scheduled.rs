@@ -1,8 +1,5 @@
-//! Send Later in the composer: the arrow beside Send and Send's context menu offer the choices,
-//! and a status-bar button lists what the homeserver has scheduled. Encrypted rooms get none.
-//! Requests live in `crate::matrix::scheduled`.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 
 use super::ChatView;
@@ -37,7 +34,6 @@ impl ChatView {
         send.add_controller(click);
         let later = self.imp().send_later_button.get();
         later.connect_clicked(weak!(self as view, move |_| view.show_send_later()));
-        // A blank message has nothing to schedule.
         send.bind_property("sensitive", &later, "sensitive")
             .sync_create()
             .build();
@@ -70,7 +66,7 @@ impl ChatView {
         let popover = gtk::Popover::new();
         let column = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let heading = gtk::Label::builder()
-            .label(gettextrs::gettext("Send Later"))
+            .label(gettext("Send Later"))
             .xalign(0.0)
             .css_classes(["heading"])
             .build();
@@ -117,13 +113,13 @@ impl ChatView {
             return;
         }
         if self.imp().composer.in_context() {
-            self.toast(&gettextrs::gettext(
+            self.toast(&gettext(
                 "Send Later works for new messages only. Cancel the reply or the edit first",
             ));
             return;
         }
         if self.imp().thread_root.borrow().is_some() {
-            self.toast(&gettextrs::gettext(
+            self.toast(&gettext(
                 "Scheduled messages can only be sent to the main conversation, not a thread",
             ));
             return;
@@ -153,9 +149,9 @@ impl ChatView {
                 (Err((_, text)), None) => keep_unscheduled(&room_id, &text),
                 (Err((failure, text)), Some(view)) => {
                     let words = if view.take_back_unscheduled(&room_id, &text) {
-                        gettextrs::gettext("Breve couldn't schedule the message")
+                        gettext("Breve couldn't schedule the message")
                     } else {
-                        gettextrs::gettext(
+                        gettext(
                             "Breve couldn't schedule the message. Its text is saved as a draft in the conversation",
                         )
                     };
@@ -165,8 +161,6 @@ impl ChatView {
         });
     }
 
-    /// Restores the text of a failed Send Later ahead of anything typed since: in this composer if
-    /// it shows the main conversation of `room_id`, else in that room's draft.
     pub(super) fn take_back_unscheduled(&self, room_id: &str, text: &str) -> bool {
         let is_showing_room = self
             .imp()
@@ -178,7 +172,7 @@ impl ChatView {
             keep_unscheduled(room_id, text);
             return false;
         }
-        // Ending the edit restores the earlier text, which must contain the words.
+        // Ending the edit restores the earlier text, which must contain these words.
         if self.imp().composer.is_editing() {
             keep_unscheduled(room_id, text);
             self.show_saved_draft(&super::drafts::key(room_id, None));
@@ -193,7 +187,6 @@ impl ChatView {
         true
     }
 
-    /// The previous room's count hides at once. `open` and `open_thread` hide the arrow.
     pub(super) fn refresh_scheduled(&self) {
         if let Some(button) = self.imp().composer.scheduled_button.borrow().as_ref() {
             button.set_visible(false);
@@ -212,7 +205,6 @@ impl ChatView {
                 if !same {
                     return;
                 }
-                // The list notes a homeserver without delayed events, so the arrow waits for it.
                 let thread = view.imp().thread_root.borrow().is_some();
                 let refusal = view
                     .sdk_room()
@@ -233,7 +225,6 @@ impl ChatView {
         let Some(button) = self.imp().composer.scheduled_button.borrow().clone() else {
             return;
         };
-        // Send Later sends to the conversation, and a thread shows no count.
         let main = self.imp().thread_root.borrow().is_none();
         button.set_visible(main && !held.is_empty());
         if !button.is_visible() {
@@ -263,10 +254,7 @@ impl ChatView {
             .xalign(0.0)
             .build();
         row.append(&words);
-        for (label, send_now) in [
-            (gettextrs::gettext("Send Now"), true),
-            (gettextrs::gettext("Cancel"), false),
-        ] {
+        for (label, send_now) in [(gettext("Send Now"), true), (gettext("Cancel"), false)] {
             let button = gtk::Button::builder()
                 .label(label)
                 .css_classes(["flat"])
@@ -292,9 +280,9 @@ impl ChatView {
             async move { crate::matrix::scheduled::act(&room.client(), delay_id, send_now).await },
             |view, done| {
                 if let Ok(Err(failure)) = done {
-                    view.toast(&failure.after(&gettextrs::gettext(
-                        "Breve couldn't change the scheduled message",
-                    )));
+                    view.toast(
+                        &failure.after(&gettext("Breve couldn't change the scheduled message")),
+                    );
                 }
                 view.refresh_scheduled();
             },
@@ -302,7 +290,6 @@ impl ChatView {
     }
 }
 
-// The arrow beside Send. Right-click and the Menu key still explain a refusal.
 fn offers_later(refusal: Option<Refusal>, thread: bool) -> bool {
     refusal.is_none() && !thread
 }
@@ -319,11 +306,11 @@ fn keep_unscheduled(room_id: &str, text: &str) {
 
 fn refusal_words(refusal: Refusal) -> String {
     match refusal {
-        Refusal::Encrypted => gettextrs::gettext(
+        Refusal::Encrypted => gettext(
             "Scheduled messages aren't available in encrypted rooms because the homeserver would store them unencrypted",
         ),
-        Refusal::NotServed => gettextrs::gettext("Your homeserver can't schedule messages"),
-        Refusal::NotKnown => gettextrs::gettext(
+        Refusal::NotServed => gettext("Your homeserver can't schedule messages"),
+        Refusal::NotKnown => gettext(
             "Still checking whether this room is encrypted. Try again in a moment",
         ),
     }

@@ -5,8 +5,8 @@ using Gtk 4.0;
 using Adw 1;
 
 // One room's chat as a reusable widget (a page of the tabbed `ChatWindow`). Wraps the `ChatView`.
-// An action and info bar shows encryption, alias and topic and the members/threads/settings
-// controls. A single end side panel tabs between the room members and an open thread.
+// A bar shows the room's picture, topic and pins, and the search, side panel and menu controls.
+// A single end side panel tabs between the members, pins, threads and widgets.
 template $RoomTab: Adw.Bin {
   Adw.ToolbarView tab_toolbar {
     // The bar of a conversation outside a pane: the name and the tools. In a pane the pane's bar
@@ -70,7 +70,7 @@ template $RoomTab: Adw.Bin {
       }
     }
 
-    // The line under the bar: the picture, the lock, the space, the topic, the
+    // The line under the bar: the picture, the space, the topic, the
     // pins and a call. It stays in the tab. A right-click or a long press on
     // it copies the name, the address or the room ID.
     [top]
@@ -100,21 +100,6 @@ template $RoomTab: Adw.Bin {
       Gtk.Box header_title {
         spacing: 6;
         hexpand: true;
-
-        // The lock says, in the chat itself, that only room members can read the messages. Shown
-        // for an encrypted room (set in code).
-        Gtk.Image header_lock {
-          visible: false;
-          valign: center;
-          icon-name: "channel-secure-symbolic";
-          tooltip-text: _("Encrypted. Only room members can read the messages.");
-
-          accessibility {
-            label: _("Encrypted");
-          }
-
-          styles ["dimmed"]
-        }
 
         // "Space › Room" breadcrumb: which space this room belongs to, with the space's color dot.
         // Clicking opens the space's page. Hidden for orphan rooms.
@@ -453,7 +438,7 @@ template $RoomTab: Adw.Bin {
 }
 
 // What to do with the thread that is open in the side panel. Shown only while one is open (see
-// `room_tab.rs`).
+// `room_tab/threads.rs`).
 menu thread_menu_model {
   section {
     item {
@@ -501,7 +486,7 @@ menu room_tools_menu {
   }
 
   // If the room's power levels don't allow it, Invite is insensitive. The button above the member
-  // list shows the reason, because a menu item can't have a tooltip.
+  // list shows the reason, as a menu item can't have a tooltip.
   section {
     item {
       label: _("_Invite People…");

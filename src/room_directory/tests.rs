@@ -1,5 +1,3 @@
-//! Widget tests of Join a Room, without a homeserver. The state is set by hand.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
@@ -86,6 +84,31 @@ fn filter_dot_and_local_note() {
         .count_label
         .label()
         .ends_with("Filters and sorting apply only to rooms that Breve has received."));
+}
+
+#[test]
+fn filters_need_advanced_options() {
+    if !crate::test_support::use_build_schema() {
+        return;
+    }
+    let _dirs = crate::test_support::isolate_user_dirs();
+    skip_without_gtk!();
+    crate::support::parent_lock::hold(None);
+    crate::settings::ADVANCED_OPTIONS.set(false);
+    let dialog = dialog();
+    let button = dialog.imp().filters_button.get();
+    assert!(!button.get_visible());
+    assert!(dialog.imp().sort_button.get_visible());
+    crate::settings::ADVANCED_OPTIONS.set(true);
+    assert!(crate::test_support::pump_until(|| button.get_visible()));
+
+    dialog.imp().state.borrow_mut().filters.guests = true;
+    crate::settings::ADVANCED_OPTIONS.set(false);
+    crate::test_support::pump();
+    assert!(button.get_visible(), "filter still on");
+    dialog.imp().state.borrow_mut().filters = Filters::default();
+    crate::support::advanced::refresh();
+    assert!(!button.get_visible());
 }
 
 #[test]

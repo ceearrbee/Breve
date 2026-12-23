@@ -1,5 +1,3 @@
-//! Home's onboarding walk, using the pointers and text of the full tour.
-
 use gtk::prelude::*;
 
 use super::HomeView;
@@ -7,7 +5,6 @@ use crate::onboarding::eligibility::HOME_STEPS;
 use crate::onboarding::walks::{self, WalkId};
 
 impl HomeView {
-    /// A collapsed icon strip has no button on screen, so the offer then points at Home itself.
     pub(super) fn offer_walk(&self) {
         let Some(window) = self
             .root()

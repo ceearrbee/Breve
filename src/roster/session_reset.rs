@@ -1,16 +1,11 @@
-//! Resets what the previous account's session left in the buddy list.
-
 use super::*;
 
 impl RosterView {
-    /// Records whether the sync failed to start. An empty list then shows the reason and Try
-    /// Again, instead of the first-run page.
     pub(super) fn set_sync_failed(&self, failed: bool) {
         let imp = self.imp();
         if imp.sync_failed.replace(failed) == failed {
             return;
         }
-        // A retry ends a failure, and the list shows loading until the rooms arrive.
         if !failed {
             imp.list_loaded.set(false);
         }
@@ -20,16 +15,14 @@ impl RosterView {
         }
     }
 
-    /// Drops the client. A late `profile-changed` can still run on it. The list ignores the
-    /// pointer until the next account is in, or a row would open a room on a dead client.
+    /// A late `profile-changed` can still run on the dropped client. The list ignores the pointer
+    /// until the next account is in, or a row would open a room on a dead client.
     pub(crate) fn reset_for_new_session(&self) {
         let imp = self.imp();
         self.stop_diffs();
         self.stop_recovery_watch();
         imp.client.take();
         self.set_sensitive(false);
-        // The first session of a new account asks for the recovery key again, and
-        // shows the loading page until its room list arrives.
         imp.auto_recovery_prompted.set(false);
         imp.list_loaded.set(false);
         imp.sync_failed.set(false);

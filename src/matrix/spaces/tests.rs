@@ -119,7 +119,6 @@ fn invert_child_map_dedups_parents() {
     children.insert("!spaceB".into(), set(&["!room2"])); // room2 in two spaces
     let inverted = invert_child_map(&children);
     assert_eq!(inverted.get("!room1"), Some(&vec!["!spaceA".to_string()]));
-    // A room with several parents lists them sorted and deduped.
     assert_eq!(
         inverted.get("!room2"),
         Some(&vec!["!spaceA".to_string(), "!spaceB".to_string()])

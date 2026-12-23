@@ -1,6 +1,4 @@
-//! Actions for the split panes, with their keys and the tab menu items.
-//! Ctrl+W acts in the focused pane.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -10,7 +8,6 @@ use gtk::gio;
 use super::{MatrixClientWindow, PaneParts, Side};
 use crate::support::keys::closes_tab;
 
-// Window actions for the panes. `imp::class_init` installs them.
 const SPLIT_RIGHT: &str = "win.split-right";
 const SPLIT_BELOW: &str = "win.split-below";
 const CLOSE_PANE: &str = "win.close-pane";
@@ -19,7 +16,6 @@ const PREVIOUS_PANE: &str = "win.previous-pane";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PaneActions {
-    /// A split moves a tab to a new pane and the pane needs at least two tabs.
     pub(super) split: bool,
     pub(super) close: bool,
     pub(super) cycle: bool,
@@ -62,8 +58,6 @@ impl MatrixClientWindow {
         self.action_set_enabled(PREVIOUS_PANE, state.cycle);
     }
 
-    /// Ctrl+W closes the selected tab in the focused pane, unless a dialog over the window keeps
-    /// the key.
     pub(super) fn install_close_keys(&self) {
         if self.imp().close_keys.borrow().is_some() {
             return;
@@ -87,7 +81,6 @@ impl MatrixClientWindow {
         self.imp().close_keys.replace(Some(close_keys));
     }
 
-    /// Home isn't a tab, and the tab under it isn't visible.
     pub(crate) fn close_active_tab(&self) {
         if let Some(parts) = self.active_pane().filter(|parts| !parts.covers_tabs()) {
             if let Some(page) = parts.view.selected_page() {
@@ -157,17 +150,11 @@ impl MatrixClientWindow {
         view: &adw::TabView,
         actions: &gio::SimpleActionGroup,
     ) {
-        let layout = self.panes().map(|panes| panes.layout.borrow().clone());
         let state = pane_actions(
             self.pane_count(),
             u32::try_from(view.n_pages()).unwrap_or(0),
         );
-        let states = menu_action_states(state, |side| {
-            layout
-                .as_ref()
-                .and_then(|layout| layout.neighbor(id, side))
-                .is_some()
-        });
+        let states = menu_action_states(state, |side| self.pane_beside(id, side).is_some());
         for (name, enabled) in states {
             if let Some(action) = crate::support::actions::simple_action(actions, name) {
                 action.set_enabled(enabled);
@@ -191,20 +178,18 @@ fn menu_action_states(
     ]
 }
 
-// The splits form one section, then the pane section follows with the moves and Close Pane last.
-// A disabled item stays in view, greyed, so one tab still shows what panes can do.
 fn add_pane_items(menu: &gio::Menu) {
     let item = |label: String, action: &str| gio::MenuItem::new(Some(&label), Some(action));
     let splits = gio::Menu::new();
-    splits.append_item(&item(gettextrs::gettext("Split _Right"), "tab.split-right"));
-    splits.append_item(&item(gettextrs::gettext("Split _Below"), "tab.split-below"));
+    splits.append_item(&item(gettext("Split _Right"), "tab.split-right"));
+    splits.append_item(&item(gettext("Split _Below"), "tab.split-below"));
     let pane = gio::Menu::new();
     for (label, action) in [
-        (gettextrs::gettext("Move to L_eft Pane"), "tab.move-left"),
-        (gettextrs::gettext("Move to Ri_ght Pane"), "tab.move-right"),
-        (gettextrs::gettext("Move to Pane _Above"), "tab.move-up"),
-        (gettextrs::gettext("Move to Pane Belo_w"), "tab.move-down"),
-        (gettextrs::gettext("Close _Pane"), "tab.close-pane"),
+        (gettext("Move to L_eft Pane"), "tab.move-left"),
+        (gettext("Move to Ri_ght Pane"), "tab.move-right"),
+        (gettext("Move to Pane _Above"), "tab.move-up"),
+        (gettext("Move to Pane Belo_w"), "tab.move-down"),
+        (gettext("Close _Pane"), "tab.close-pane"),
     ] {
         pane.append_item(&item(label, action));
     }

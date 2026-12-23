@@ -1,5 +1,5 @@
-//! Declines many invites and blocks their senders with one write of the ignore list. Each change
-//! clears every loaded room's cache in the SDK. Declines go one at a time ([`super::bulk`]).
+//! One write of the ignore list blocks all senders, as each change clears every loaded room's cache
+//! in the SDK.
 
 use std::collections::BTreeSet;
 
@@ -10,13 +10,10 @@ use matrix_sdk::{Client, Room};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Declined {
     pub failed: usize,
-    /// The senders' block didn't write, but the declines went anyway.
     pub block_failed: bool,
-    /// Invites whose sender didn't read. Nobody was blocked for them.
     pub sender_unknown: usize,
 }
 
-/// Distinct inviters excluding the user, plus the count of invites with an unreadable sender.
 pub(crate) async fn inviters(invites: &[Room]) -> (Vec<OwnedUserId>, usize) {
     let mut found = BTreeSet::new();
     let mut unknown = 0;
@@ -69,7 +66,6 @@ pub(crate) async fn decline_all(client: &Client, invites: Vec<Room>, block: bool
             block_failed = true;
         }
     }
-    // An invite the homeserver no longer holds is dropped locally and counts as declined.
     let failed = super::bulk::each_paced(invites, super::bulk::PACING, |room| async move {
         super::room_settings::leave_room(&room)
             .await
@@ -102,11 +98,9 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_block_writes_list_once() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("PUT"))
             .and(path_regex(r"/account_data/m\.ignored_user_list$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))

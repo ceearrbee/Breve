@@ -16,8 +16,26 @@
   them.</p>
 
   <media type="image" src="figures/encryption.png">
-    <p>An encrypted conversation with a lock notice above the messages.</p>
+    <p>An encrypted conversation with a lock in the message box.</p>
   </media>
+
+  <section id="see">
+    <title>See what is encrypted and who is verified</title>
+    <p>The lock in the message box means the conversation is encrypted. An open
+    lock means it isn't. Select it to see who can read the messages and how many
+    of the people there you verified. To see locks in the buddy list too, turn
+    on <gui>Encryption</gui> on the <gui>Buddy List</gui> page of Settings.</p>
+
+    <p>In the member list, a green shield marks a person you verified. A warning
+    sign marks a person you verified before, when that no longer holds because
+    their encryption identity or yours was reset. Everyone else has no mark. For
+    a person with several accounts, expand the row to see the mark of each
+    account.</p>
+
+    <p><gui>What does this mean?</gui> opens Encryption Explained, five short
+    pages about encrypted rooms, verified people, your devices, your recovery key
+    and warnings. You can also open it from <gui>Learn Breve</gui> in Help.</p>
+  </section>
 
   <section id="verify">
     <title>Verify this device</title>
@@ -55,7 +73,7 @@
       correct</gui> to cancel.</p></item>
     </steps>
 
-    <p>Prefer comparing emoji instead? Select <gui>Compare Emoji Instead</gui>.
+    <p>To compare emoji instead, select <gui>Compare Emoji Instead</gui>.
     If the other device can't scan codes, verification skips straight to emoji.
     Breve can display a code, though it doesn't scan codes with a camera.</p>
   </section>
@@ -94,8 +112,8 @@
     you've verified them. <gui>Devices</gui> lists their devices and whether each
     one is verified.</p>
 
-    <p>If someone's encryption identity changes after you verified them, the
-    profile warns you so you can verify them again. The <gui>Verify</gui> button
+    <p>If someone's encryption identity or yours changes after you verified them,
+    the profile warns you so you can verify them again. The <gui>Verify</gui> button
     only appears once you share an encrypted room with them and haven't verified
     them yet.</p>
   </section>
@@ -106,9 +124,9 @@
     is the only way to unlock your encrypted history. Save it somewhere safe
     outside this computer. Nobody can recover it for you.</p>
 
-    <p>The first time you sign in to an account without recovery set up, Breve
-    offers to turn it on. Select <gui>Turn On Recovery</gui>, or <gui>Not
-    Now</gui> to set it up later from the <gui>Keep access to your encrypted
+    <p>The first time you sign in to an account without recovery set up, the
+    welcome setup or a question after it offers to turn it on. Select <gui>Turn On Recovery</gui>, or
+    <gui>Skip for Now</gui> or <gui>Not Now</gui> to set it up later from the <gui>Keep access to your encrypted
     messages</gui> banner above the buddy list (or on the <gui>Encryption</gui>
     page of Settings).</p>
 
@@ -117,7 +135,9 @@
     </media>
 
     <p>Breve shows your new recovery key once. Select <gui>Copy Recovery
-    Key</gui>, store it somewhere safe, then select <gui>Saved It</gui>. While recovery is unlocking your
+    Key</gui> or <gui>Save to File…</gui>, store it somewhere safe, then select
+    <gui>Saved It</gui>. The file isn't encrypted, so anyone who opens it can use
+    the key. While recovery is unlocking your
     history, seeing a notice that no backup key was found is normal. Keys unlock
     as each room loads.</p>
   </section>
@@ -174,14 +194,13 @@
 
     <p>Breve deletes the old key backup and generates new keys. Old encrypted
     messages remain unreadable, and your contacts will see a new identity for
-    you. Be sure to verify your other devices again and save the new recovery
-    key.</p>
+    you. Verify your other devices again and save the new recovery key.</p>
   </section>
 
   <section id="utd">
     <title>Messages you can't read yet</title>
-    <p>When a message says <gui>This device can't read this message yet</gui>,
-    this device doesn't have the key for it. When Breve knows why, the line
+    <p>When a message says <gui>You can't read this message on this device
+    yet</gui>, this device doesn't have the key for it. When Breve knows why, the line
     under the lock explains:</p>
 
     <list>
@@ -207,14 +226,20 @@
     looks wrong, a red line under the message tells you what happened:</p>
 
     <list>
-      <item><p><gui>The sender hasn't verified the device that sent this
-      message</gui>. Ask them to verify their new device.</p></item>
-      <item><p><gui>This message came from an unknown or deleted
-      device</gui>.</p></item>
-      <item><p><gui>The sender reset their identity after you verified
-      them</gui>. Verify them again before trusting new messages.</p></item>
+      <item><p><gui>The sender hasn't verified the device they sent this
+      from</gui>. Ask them to verify their new device.</p></item>
+      <item><p><gui>This message came from a device that is unknown or was
+      removed</gui>.</p></item>
+      <item><p><gui>Your earlier verification of the sender no longer
+      holds</gui>. Their encryption identity or yours was reset. Verify them
+      again before trusting new messages.</p></item>
+      <item><p><gui>This message may not really be from this sender</gui>. Ask
+      them another way before you trust it.</p></item>
       <item><p><gui>This message wasn't encrypted</gui>.</p></item>
     </list>
+
+    <p>Select <gui>What does this mean?</gui> beside a warning to open
+    Encryption Explained.</p>
 
     <p>A gray shield next to the timestamp means the key came from your key backup
     or another device, so this device can't independently verify the sender. That
@@ -235,9 +260,11 @@
       <item><p>Select <gui>View Profile</gui> to verify them again.</p></item>
     </list>
 
-    <p>If you had verified them before, the button reads <gui>Remove
-    Verification</gui>. Verify them again from their profile if you want them
-    marked as verified.</p>
+    <p>If you had verified them before, the notice says that your verification no
+    longer holds, and the button reads <gui>Remove Verification</gui>. After
+    you reset your own identity, the notice can also appear for people you
+    verified before the reset. Verify them again from their profile if you want
+    them marked as verified.</p>
   </section>
 
   <section id="keys-file">

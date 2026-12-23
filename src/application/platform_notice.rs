@@ -1,8 +1,6 @@
-//! Startup dialog that lists what Breve can't do on this platform or in this package.
-//! [`crate::domain::platform_limits`] holds the rules.
-
 use crate::domain::platform_limits::{self, Host, Limit};
 use adw::prelude::*;
+use gettextrs::gettext;
 
 fn host() -> Host {
     static HOST: std::sync::OnceLock<Host> = std::sync::OnceLock::new();
@@ -17,7 +15,6 @@ fn host() -> Host {
     })
 }
 
-// Includes the latest keyring probe, also one that Check Again ran.
 fn host_now() -> Host {
     Host {
         keyring_ready: crate::shell::keyring_setup::last_ready(),
@@ -33,13 +30,11 @@ fn has_dictionary(dir: &std::path::Path) -> bool {
     })
 }
 
-/// The limits of this run. Empty for a build from source on a Linux desktop.
 pub(crate) fn limits_here() -> Vec<Limit> {
     platform_limits::limits(host_now())
 }
 
-/// Shows the dialog if there are limits the user hasn't seen. Probes the keyring first to report
-/// its state in the dialog. Does nothing where no dialog can show.
+/// Probes the keyring first so the dialog can report its state.
 pub(super) fn notice_once(window: &impl IsA<gtk::Widget>) {
     if platform_limits::place(host()).is_none() {
         return;
@@ -54,7 +49,6 @@ pub(super) fn notice_once(window: &impl IsA<gtk::Widget>) {
     });
 }
 
-/// Shows the dialog and records the current limits as seen.
 pub(crate) fn present(widget: &impl IsA<gtk::Widget>) {
     let limits = limits_here();
     let Some(place) = platform_limits::place(host_now()) else {
@@ -67,12 +61,12 @@ pub(crate) fn present(widget: &impl IsA<gtk::Widget>) {
         Some(&platform_limits::heading(place)),
         Some(&platform_limits::body(&limits)),
         &[
-            ("close", &gettextrs::gettext("Close")),
-            ("help", &gettextrs::gettext("Read More")),
+            ("close", &gettext("Close")),
+            ("help", &gettext("Read More")),
         ],
     );
     if platform_limits::offers_keyring_setup(&limits) {
-        dialog.add_response("keyring", &gettextrs::gettext("Keyring Steps"));
+        dialog.add_response("keyring", &gettext("Keyring Steps"));
         dialog.set_response_appearance("keyring", adw::ResponseAppearance::Suggested);
     }
     dialog.set_default_response(Some("close"));

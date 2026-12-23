@@ -1,5 +1,4 @@
-//! One edit of the server ACL. Reads the list from the homeserver, applies the edit and sends the
-//! result, as the list on the page may be stale (an earlier edit, another moderator).
+//! Reads the list from the homeserver before applying, as the list on the page may be stale.
 
 use matrix_sdk::ruma::ServerName;
 use matrix_sdk::Room;
@@ -32,7 +31,6 @@ impl Side {
 pub(super) enum AclEdit {
     Add(Side, String),
     Remove(Side, String),
-    /// Allow or deny servers given as IP literals.
     IpLiterals(bool),
 }
 
@@ -58,7 +56,7 @@ impl AclEdit {
 
 #[derive(Debug)]
 pub(super) enum AclWriteError {
-    /// The homeserver returned no list, and a write replaces the whole list.
+    /// A write replaces the whole list, so nothing is written when the homeserver returned none.
     Unreadable,
     Refused(AclRefusal),
     Failed(RoomSettingsError),
@@ -66,7 +64,6 @@ pub(super) enum AclWriteError {
 
 from_panicked!(AclWriteError, |panicked| Self::Failed(panicked.into()));
 
-/// Returns `None` when the edit leaves the list unchanged and nothing is sent.
 pub(super) fn plan(
     held: &ServerAcl,
     edit: &AclEdit,
@@ -102,7 +99,7 @@ mod tests {
     use matrix_sdk::ruma::events::room::server_acl::RoomServerAclEventContent;
     use matrix_sdk::ruma::events::StateEventType;
     use matrix_sdk::ruma::{room_id, server_name};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use serde_json::{json, Value};
     use std::sync::{Arc, Mutex};
     use wiremock::matchers::{method, path_regex};
@@ -186,9 +183,8 @@ mod tests {
     fn write_rereads_acl_before_sending() {
         let context = glib::MainContext::new();
         let sent = context.block_on(crate::test_support::on_runtime(async {
-            let server = MatrixMockServer::new().await;
-            let room =
-                crate::test_support::mock_joined_room(&server, room_id!("!acl:localhost")).await;
+            let (server, room) =
+                crate::test_support::mock_server_room(room_id!("!acl:localhost")).await;
             Mock::given(method("GET"))
                 .and(path_regex(r"/state/m\.room\.server_acl/?$"))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({

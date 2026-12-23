@@ -52,6 +52,28 @@ fn split_moves_tab_to_pane() {
 }
 
 #[test]
+fn rtl_split_opens_on_named_side() {
+    skip_without_gtk!();
+    gtk::Widget::set_default_direction(gtk::TextDirection::Rtl);
+    let window = window_with(&["!a:example.org", "!b:example.org"]);
+    window.split_active(Side::Right);
+    let split = tabs(&window);
+    let new = window.active_pane().expect("a pane");
+    let page = new.view.selected_page().expect("a tab");
+    let edge = window.move_page_to(new.id, &page, Side::Right);
+    let back = window.move_page_to(new.id, &page, Side::Left);
+    gtk::Widget::set_default_direction(gtk::TextDirection::Ltr);
+
+    // A paned draws its first child on the right.
+    assert_eq!(
+        split,
+        vec![ids(&["!b:example.org"]), ids(&["!a:example.org"])]
+    );
+    assert!(!edge, "nothing is further right");
+    assert!(back);
+}
+
+#[test]
 fn single_tab_pane_no_split() {
     skip_without_gtk!();
     let window = window_with(&["!a:example.org"]);

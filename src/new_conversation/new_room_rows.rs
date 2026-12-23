@@ -1,6 +1,4 @@
-//! Alias and avatar rows of the New Room form. The alias row shows only for a public room and
-//! follows the name until the user types an alias.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -14,7 +12,6 @@ type Chosen = Rc<RefCell<Option<(Vec<u8>, String)>>>;
 
 pub(super) struct AliasRow {
     pub row: adw::EntryRow,
-    // Set once the user types an alias, after which the name stops changing it.
     typed: Rc<Cell<bool>>,
     setting: Rc<Cell<bool>>,
 }
@@ -22,7 +19,7 @@ pub(super) struct AliasRow {
 impl AliasRow {
     pub(super) fn new(server: &str) -> Self {
         let row = adw::EntryRow::builder()
-            .title(gettextrs::gettext("Address"))
+            .title(gettext("Address"))
             .input_hints(crate::support::widgets::IDENTIFIER)
             .visible(false)
             .build();
@@ -41,7 +38,6 @@ impl AliasRow {
             setting,
             move |row| {
                 if !setting.get() {
-                    // An empty alias follows the name again.
                     typed.set(!row.text().is_empty());
                 }
                 row.set_class("error", !(is_valid_alias_localpart(&row.text())));
@@ -72,8 +68,6 @@ impl AliasRow {
     }
 }
 
-/// Whether the form can create a room with this `public` flag and alias `text`. Handlers pass
-/// the text and need not hold the [`AliasRow`].
 pub(super) fn text_is_usable(text: &str, public: bool) -> bool {
     !public || is_valid_alias_localpart(text)
 }
@@ -87,21 +81,19 @@ pub(super) struct AvatarRow {
 
 impl AvatarRow {
     pub(super) fn new() -> Self {
-        let row = adw::ActionRow::builder()
-            .title(gettextrs::gettext("Picture"))
-            .build();
+        let row = adw::ActionRow::builder().title(gettext("Picture")).build();
         let avatar = adw::Avatar::new(40, None, true);
         avatar.add_css_class("room-avatar");
         row.add_prefix(&avatar);
         let remove = gtk::Button::from_icon_name("user-trash-symbolic");
-        remove.set_tooltip_text(Some(&gettextrs::gettext("Remove the picture")));
-        remove.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        remove.set_tooltip_text(Some(&gettext("Remove the picture")));
+        remove.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Remove the picture",
         ))]);
         remove.set_valign(gtk::Align::Center);
         remove.add_css_class("flat");
         remove.set_visible(false);
-        let select = gtk::Button::with_label(&gettextrs::gettext("Select…"));
+        let select = gtk::Button::with_label(&gettext("Select…"));
         select.set_valign(gtk::Align::Center);
         row.add_suffix(&remove);
         row.add_suffix(&select);
@@ -168,7 +160,7 @@ fn choose_avatar(
     );
     crate::support::files::ask_one(
         parent.as_ref(),
-        &gettextrs::gettext("Select a room picture"),
+        &gettext("Select a room picture"),
         &crate::support::files::Kinds::images(),
         move |file| {
             let file = file.gio_file();
@@ -176,7 +168,7 @@ fn choose_avatar(
                 &button,
                 async move {
                     let (data, mime) = crate::support::files::read_image(&file).await?;
-                    // Cap the size so a huge image is refused before its pixels are decoded.
+                    // The size is capped before decoding, to refuse a huge image.
                     let texture = crate::models::texture_capped_async(data.clone(), 512).await;
                     Some((data, mime, texture))
                 },
@@ -186,7 +178,7 @@ fn choose_avatar(
                     if !kept {
                         crate::support::widgets::toast_near(
                             button,
-                            &gettextrs::gettext("Couldn't read that file."),
+                            &gettext("Couldn't read that file."),
                         );
                     }
                 },

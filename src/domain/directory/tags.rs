@@ -1,3 +1,5 @@
+use gettextrs::gettext;
+
 use super::{Context, PublicRoom};
 
 pub(crate) const ROW_TAGS: usize = 3;
@@ -14,15 +16,14 @@ pub(crate) enum Tag {
 impl Tag {
     pub(crate) fn label(self) -> String {
         match self {
-            Self::BanList => gettextrs::gettext("Ban list"),
-            Self::Joined => gettextrs::gettext("Joined"),
-            Self::Replaced => gettextrs::gettext("Replaced"),
-            Self::Space => gettextrs::gettext("Space"),
-            Self::AskToJoin => gettextrs::gettext("Ask to join"),
+            Self::BanList => gettext("Ban list"),
+            Self::Joined => gettext("Joined"),
+            Self::Replaced => gettext("Replaced"),
+            Self::Space => gettext("Space"),
+            Self::AskToJoin => gettext("Ask to join"),
         }
     }
 
-    /// A ban list uses the error tone.
     pub(crate) const fn css_class(self) -> &'static str {
         match self {
             Self::BanList => "directory-tag-ban",

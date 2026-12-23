@@ -1,14 +1,9 @@
-//! Room pack (`im.ponies.room_emotes`). A user with the power to write it adds and removes
-//! stickers, and a switch turns a room pack on in every room.
-
 use matrix_sdk::ruma::{OwnedMxcUri, RoomId};
 use matrix_sdk::{Client, Room};
 
 use super::{image_info, mark_changed, unique_shortcode};
 use crate::domain::image_packs::{PackImage, PackUsage};
 
-/// Uploads an image and adds it as a sticker to the pack of `room` under
-/// `state_key`. `dims` is the pixel width and height, or `None`.
 pub(crate) async fn add_room_sticker(
     room: &Room,
     state_key: &str,

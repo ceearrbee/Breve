@@ -1,7 +1,6 @@
-//! Thread list of a room: live thread roots from the `matrix` layer. A row opens its thread.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 use matrix_sdk::ruma::OwnedEventId;
 
@@ -35,8 +34,8 @@ mod imp {
         pub(crate) room: RefCell<Option<RoomObject>>,
         #[expect(clippy::type_complexity)]
         pub(crate) on_open_thread: RefCell<Option<std::rc::Rc<dyn Fn(OwnedEventId)>>>,
-        // Unread counts by thread root. A `Reset` or `Insert` creates a row with a zero count, so
-        // the counts live here and are applied again.
+        // A `Reset` or `Insert` creates a row with a zero count, so the counts live here and are
+        // applied again.
         pub(crate) counts: RefCell<HashMap<String, ThreadCounts>>,
     }
 
@@ -71,8 +70,6 @@ mod imp {
             self.threads_list
                 .set_factory(Some(&row_factory(&self.obj())));
             self.threads_list.set_single_click_activate(true);
-            // Focus sits on the list item, so the list handles Menu and Shift+F10 for its
-            // focused row.
             crate::support::keys::on_menu_key(&*self.threads_list, |list| {
                 list.focus_child()
                     .and_then(|item| item.first_child())
@@ -152,7 +149,7 @@ impl ThreadListView {
             let mut diffs = handles.diffs;
             let mut counts = handles.counts;
             loop {
-                // Both `recv` calls are safe to cancel. The end of either one ends the loop.
+                // Both `recv` calls are safe to cancel.
                 let update = tokio::select! {
                     batch = diffs.recv() => Update::Shape(batch),
                     count = counts.recv() => Update::Count(count),
@@ -222,10 +219,7 @@ impl ThreadListView {
         let Some(store) = self.imp().store.get() else {
             return;
         };
-        for position in 0..store.n_items() {
-            let Some(thread) = store.item(position).and_downcast::<ThreadObject>() else {
-                continue;
-            };
+        for thread in crate::support::list_model::items::<ThreadObject>(store) {
             if let Some(known) = counts.get(&thread.root_event_id()) {
                 thread.set_counts(*known);
             }
@@ -409,7 +403,6 @@ mod row {
                 .build();
         }
 
-        /// The counts arrive after the row, so a watch keeps the badge and `item`'s name current.
         pub(crate) fn bind(&self, thread: &ThreadObject, item: &gtk::ListItem) {
             let imp = self.imp();
             imp.bound_root.replace(thread.root_event_id());
@@ -430,7 +423,6 @@ mod row {
             }
         }
 
-        // A mention shows a mark as well as a color.
         fn show_counts(&self, thread: &ThreadObject, item: &gtk::ListItem) {
             let imp = self.imp();
             let (unread, mentions) = (thread.unread_count(), thread.mention_count());
@@ -485,7 +477,7 @@ fn row_name(root: &str, replies: u32, unread: u32, mentions: u32) -> String {
         reply_count_label(replies),
     ];
     if unread > 0 {
-        parts.push(gettextrs::gettext("{n} unread").replace("{n}", &unread.to_string()));
+        parts.push(gettext("{n} unread").replace("{n}", &unread.to_string()));
     }
     if mentions > 0 {
         parts.push(

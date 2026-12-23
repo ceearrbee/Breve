@@ -1,28 +1,22 @@
-//! Reads an image's size from its header and holds the pixel limits of a decode. Nothing
-//! here decodes pixels.
-
 pub(crate) mod gif;
 mod header;
 
-/// Maximum pixels an image may declare. Only the JPEG loader scales while decoding. The
-/// others decode at full size, which lets a small file with a huge declared size take gigabytes.
+/// Only the JPEG loader scales while decoding. The others decode at full size, so a small file with
+/// a huge declared size can take gigabytes.
 pub(crate) const MAX_PIXELS: i64 = 64_000_000;
 
 pub(crate) fn too_many_pixels(width: i32, height: i32) -> bool {
     i64::from(width) * i64::from(height) > MAX_PIXELS
 }
 
-/// [`header::declared_size`] in pixbuf-loader units. An edge past `i32::MAX`
-/// becomes `i32::MAX`, which [`too_many_pixels`] refuses.
 pub(crate) fn known_size(bytes: &[u8]) -> Option<(i32, i32)> {
     let (width, height) = header::declared_size(bytes)?;
     let edge = |edge: u32| i32::try_from(edge).unwrap_or(i32::MAX);
     Some((edge(width), edge(height)))
 }
 
-/// Width and height of encoded image bytes, without decoding. PNG, JPEG, GIF and
-/// WebP are read here, and another format in glycin's loader (sandboxed on Linux), which reads
-/// only the header. Blocks on that loader, so call it from a blocking thread.
+/// Blocks on glycin's loader for formats other than PNG, JPEG, GIF and WebP, so call it from a
+/// blocking thread.
 pub(crate) fn header_size(bytes: &[u8]) -> Option<(i32, i32)> {
     known_size(bytes).or_else(|| {
         let bytes = bytes.to_vec();
@@ -30,7 +24,6 @@ pub(crate) fn header_size(bytes: &[u8]) -> Option<(i32, i32)> {
     })
 }
 
-/// [`header_size`] for async code.
 pub(crate) async fn declared_size(bytes: &[u8]) -> Option<(i32, i32)> {
     if let Some(size) = known_size(bytes) {
         return Some(size);
@@ -38,15 +31,13 @@ pub(crate) async fn declared_size(bytes: &[u8]) -> Option<(i32, i32)> {
     crate::support::runtime::spawn_loader(sandboxed_size(bytes.to_vec())).await
 }
 
-/// The `AppImage` keeps glycin's loader configuration out of `XDG_DATA_DIRS` and names it in
-/// `BREVE_GLY_CONFS`. The glycin crate reads only `GLYCIN_DATA_DIR`. Call before any thread starts.
+/// The glycin crate reads only `GLYCIN_DATA_DIR`. Call before any thread starts.
 pub(crate) fn apply_appimage_loader_dir() {
     if let Some(dir) = std::env::var_os("BREVE_GLY_CONFS") {
         std::env::set_var("GLYCIN_DATA_DIR", dir);
     }
 }
 
-// Timeout for a hung glycin loader.
 const LOADER_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 async fn sandboxed_size(bytes: Vec<u8>) -> Option<(i32, i32)> {
@@ -61,17 +52,13 @@ async fn sandboxed_size(bytes: Vec<u8>) -> Option<(i32, i32)> {
     Some((edge(details.width()), edge(details.height())))
 }
 
-// Bytes read for a size. GIF frames sit anywhere in the file, so an image up to this
-// size is read whole.
 const READ_LIMIT: u64 = 64 * 1024 * 1024;
 
-/// [`header_size`] of the image at `path`. Blocks, so call it from a blocking thread.
 pub(crate) fn file_size(path: &std::path::Path) -> std::io::Result<Option<(i32, i32)>> {
     Ok(header_size(&read_head(path)?))
 }
 
-// The whole of `path`, for a GIF's frame count, which needs every block. A file over
-// `4 * READ_LIMIT` is `FileTooLarge`, as a cut GIF would count too few frames. Blocks.
+// A file over `4 * READ_LIMIT` is `FileTooLarge`, as a cut GIF would count too few frames. Blocks.
 pub(crate) fn read_all(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     read_whole(path, 4 * READ_LIMIT)
 }
@@ -89,7 +76,6 @@ fn read_whole(path: &std::path::Path, limit: u64) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// The first [`READ_LIMIT`] bytes of `path`. Blocks.
 pub(crate) fn read_head(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read as _;
     let mut head = Vec::new();
@@ -104,16 +90,13 @@ pub(crate) fn decodable_size(bytes: &[u8]) -> bool {
     header_size(bytes).is_some_and(|(width, height)| !too_many_pixels(width, height))
 }
 
-/// Whether `bytes` has a readable header that names at most [`MAX_PIXELS`].
 pub(crate) async fn decodable_size_async(bytes: &[u8]) -> bool {
     declared_size(bytes)
         .await
         .is_some_and(|(width, height)| !too_many_pixels(width, height))
 }
 
-// Largest canvas of an animation. Each frame is kept at full size plus a texture for the frame on
-// screen, which makes the cap lower than for a still. A frame this size takes at least 240 ms
-// (`animated_paintable::min_frame_delay`), so a larger canvas is no use as an animation.
+// Each frame of an animation is kept at full size, so this cap is lower than for a still.
 const MAX_ANIMATED_PIXELS: i64 = 1_500_000;
 
 pub(crate) fn animatable_size(bytes: &[u8]) -> bool {
@@ -121,7 +104,6 @@ pub(crate) fn animatable_size(bytes: &[u8]) -> bool {
         .is_some_and(|(width, height)| i64::from(width) * i64::from(height) <= MAX_ANIMATED_PIXELS)
 }
 
-/// [`declared_size`] in unsigned pixels.
 pub(crate) async fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let (width, height) = declared_size(bytes).await?;
     Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))

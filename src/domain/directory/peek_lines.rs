@@ -1,6 +1,7 @@
-//! Safe preview line for one event of a room the user hasn't joined. The line is plain text only,
-//! with no markup, links, images or text-direction marks.
+//! The user hasn't joined the room, so a line is plain text with no markup, links, images or
+//! text-direction marks.
 
+use gettextrs::gettext;
 use serde_json::Value;
 
 pub(crate) const BODY_CHARS: usize = 300;
@@ -10,11 +11,10 @@ pub(crate) struct PeekLine {
     pub sender: String,
     pub text: String,
     pub time_ms: Option<u64>,
-    /// The text is Breve's own, not the sender's, and is shown dimmed.
+    /// The text is Breve's own, not the sender's.
     pub stands_in: bool,
 }
 
-/// `None` if the section skips the event, such as a state event, reaction or edit.
 pub(crate) fn line_of(event: &Value) -> Option<PeekLine> {
     let sender = event.get("sender")?.as_str()?;
     let kind = event.get("type")?.as_str()?;
@@ -30,14 +30,12 @@ pub(crate) fn line_of(event: &Value) -> Option<PeekLine> {
     let words = |text: String| (text, true);
     let (text, stands_in) = match kind {
         _ if redacted && matches!(kind, "m.room.message" | "m.room.encrypted" | "m.sticker") => {
-            words(gettextrs::gettext("A deleted message"))
+            words(gettext("A deleted message"))
         }
-        "m.room.encrypted" => words(gettextrs::gettext("An encrypted message")),
-        "m.sticker" => words(gettextrs::gettext("Sent a sticker")),
+        "m.room.encrypted" => words(gettext("An encrypted message")),
+        "m.sticker" => words(gettext("Sent a sticker")),
         "m.room.message" => message_text(content?)?,
-        "org.matrix.msc3381.poll.start" | "m.poll.start" => {
-            words(gettextrs::gettext("Started a poll"))
-        }
+        "org.matrix.msc3381.poll.start" | "m.poll.start" => words(gettext("Started a poll")),
         _ => return None,
     };
     if !stands_in && content.is_some_and(is_edit) {
@@ -58,11 +56,11 @@ fn message_text(content: &serde_json::Map<String, Value>) -> Option<(String, boo
         .unwrap_or_default();
     let words = |text: String| Some((text, true));
     match msgtype {
-        "m.image" => return words(gettextrs::gettext("Sent a picture")),
-        "m.video" => return words(gettextrs::gettext("Sent a video")),
-        "m.audio" => return words(gettextrs::gettext("Sent audio")),
-        "m.file" => return words(gettextrs::gettext("Sent a file")),
-        "m.location" => return words(gettextrs::gettext("Shared a location")),
+        "m.image" => return words(gettext("Sent a picture")),
+        "m.video" => return words(gettext("Sent a video")),
+        "m.audio" => return words(gettext("Sent audio")),
+        "m.file" => return words(gettext("Sent a file")),
+        "m.location" => return words(gettext("Shared a location")),
         _ => {}
     }
     let body = content
@@ -71,7 +69,7 @@ fn message_text(content: &serde_json::Map<String, Value>) -> Option<(String, boo
         .unwrap_or_default();
     let clean = safe_body(body);
     if clean.is_empty() {
-        return words(gettextrs::gettext("Unsupported message"));
+        return words(gettext("Unsupported message"));
     }
     let clean = if msgtype == "m.emote" {
         format!("* {clean}")
@@ -81,8 +79,6 @@ fn message_text(content: &serde_json::Map<String, Value>) -> Option<(String, boo
     Some((clean, false))
 }
 
-/// `body` as one line of plain text: control and text-direction characters removed,
-/// whitespace collapsed, and cut at [`BODY_CHARS`] with an ellipsis.
 pub(crate) fn safe_body(body: &str) -> String {
     let visible = crate::support::chars::visible_with_breaks(body, true);
     let collapsed = visible.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -94,7 +90,6 @@ pub(crate) fn safe_body(body: &str) -> String {
     }
 }
 
-// An edit gets no line of its own.
 fn is_edit(content: &serde_json::Map<String, Value>) -> bool {
     content
         .get("m.relates_to")

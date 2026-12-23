@@ -1,32 +1,28 @@
-//! Reports the result of a moderation action. Every surface goes through here.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::Action;
 use crate::matrix::moderation::{FlagOutcome, Report};
 
 pub(crate) fn success(action: Action, name: &str, report: Report) -> String {
     let head = match action {
-        Action::Kick => gettextrs::gettext("Removed {name} from the room."),
-        Action::Ban => gettextrs::gettext("Banned {name}."),
-        Action::Unban => gettextrs::gettext("Unbanned {name}."),
+        Action::Kick => gettext("Removed {name} from the room."),
+        Action::Ban => gettext("Banned {name}."),
+        Action::Unban => gettext("Unbanned {name}."),
         Action::Delete if report.redacted == 0 && report.failed == 0 => {
-            gettextrs::gettext("This device has no recent messages from {name}.")
+            gettext("This device has no recent messages from {name}.")
         }
-        Action::Delete => gettextrs::gettext("Deleted messages from {name}."),
+        Action::Delete => gettext("Deleted messages from {name}."),
     }
     .replace("{name}", name);
     let mut parts = vec![head];
     match report.flag {
         FlagOutcome::Applied => parts.push(
-            gettextrs::gettext("The homeserver deleted every message from {name}.")
-                .replace("{name}", name),
+            gettext("The homeserver deleted every message from {name}.").replace("{name}", name),
         ),
         FlagOutcome::Carried => parts.push(
-            gettextrs::gettext(
-                "The homeserver accepted the request to delete every message from {name}.",
-            )
-            .replace("{name}", name),
+            gettext("The homeserver accepted the request to delete every message from {name}.")
+                .replace("{name}", name),
         ),
         FlagOutcome::NotAsked | FlagOutcome::Unsupported => {}
     }
@@ -36,7 +32,7 @@ pub(crate) fn success(action: Action, name: &str, report: Report) -> String {
         (redacted, failed) => {
             parts.push(redacted_count(redacted));
             parts.push(
-                gettextrs::gettext("The homeserver rejected {count} of them.")
+                gettext("The homeserver rejected {count} of them.")
                     .replace("{count}", &failed.to_string()),
             );
         }
@@ -56,10 +52,10 @@ fn redacted_count(redacted: usize) -> String {
 
 pub(crate) fn failure(action: Action, name: &str) -> String {
     match action {
-        Action::Kick => gettextrs::gettext("Breve can't remove {name} from the room."),
-        Action::Ban => gettextrs::gettext("Breve can't ban {name}."),
-        Action::Unban => gettextrs::gettext("Breve can't unban {name}."),
-        Action::Delete => gettextrs::gettext("Breve can't delete the messages from {name}."),
+        Action::Kick => gettext("Breve can't remove {name} from the room."),
+        Action::Ban => gettext("Breve can't ban {name}."),
+        Action::Unban => gettext("Breve can't unban {name}."),
+        Action::Delete => gettext("Breve can't delete the messages from {name}."),
     }
     .replace("{name}", name)
 }
@@ -90,9 +86,9 @@ pub(crate) fn group_success(action: Action, reports: &[Report]) -> String {
     let mut parts = vec![head.replace("{count}", &count.to_string())];
     let all = |takes: &[FlagOutcome]| reports.iter().all(|report| takes.contains(&report.flag));
     if all(&[FlagOutcome::Applied]) {
-        parts.push(gettextrs::gettext("The homeserver deleted their messages."));
+        parts.push(gettext("The homeserver deleted their messages."));
     } else if all(&[FlagOutcome::Applied, FlagOutcome::Carried]) {
-        parts.push(gettextrs::gettext(
+        parts.push(gettext(
             "The homeserver accepted the request to delete their messages.",
         ));
     }
@@ -103,7 +99,7 @@ pub(crate) fn group_success(action: Action, reports: &[Report]) -> String {
     }
     if failed > 0 {
         parts.push(
-            gettextrs::gettext("The homeserver rejected {count} of them.")
+            gettext("The homeserver rejected {count} of them.")
                 .replace("{count}", &failed.to_string()),
         );
     }
@@ -127,19 +123,18 @@ pub(crate) fn group_failure(action: Action, failed: usize, asked: usize) -> Stri
     .replace("{count}", &asked.to_string())
 }
 
-/// Surfaces with no toasts already show the change and report nothing.
 pub(crate) fn toast_outcome(parent: &impl IsA<gtk::Widget>, message: &str) {
     crate::support::widgets::toast_near(parent, message);
 }
 
-/// Alert dialog for a refusal to a user action. `error` goes in the details, without its URLs,
-/// which name the homeserver and the room.
+/// URLs and IDs are removed from `error`, as they name the homeserver and the room.
 pub(crate) fn report_failure(parent: &impl IsA<gtk::Widget>, message: &str, error: &str) {
     let error = &crate::domain::error_text::redact_urls(error);
     tracing::warn!(%error, "homeserver refused change");
-    let dialog = adw::AlertDialog::new(
+    let dialog = crate::support::widgets::alert(
         Some(message),
         Some(&crate::domain::error_text::reason(error)),
+        &[("close", &gettext("Close"))],
     );
     let details = gtk::Label::builder()
         .label(error)
@@ -149,30 +144,21 @@ pub(crate) fn report_failure(parent: &impl IsA<gtk::Widget>, message: &str, erro
         .css_classes(["caption", "dimmed"])
         .build();
     let expander = gtk::Expander::builder()
-        .label(gettextrs::gettext("Details"))
+        .label(gettext("Details"))
         .child(&details)
         .build();
     dialog.set_extra_child(Some(&expander));
-    dialog.add_response("close", &gettextrs::gettext("Close"));
     dialog.set_default_response(Some("close"));
-    dialog.set_close_response("close");
-    crate::support::dialog::close_on_ctrl_w(&dialog);
     super::dialog::present_over(dialog.upcast_ref(), parent);
 }
 
-/// Used when Breve refuses before any request and has no error text to show.
 pub(crate) fn report_refusal(parent: &impl IsA<gtk::Widget>, heading: &str, words: &str) {
-    let dialog = crate::support::widgets::alert(
-        Some(heading),
-        Some(words),
-        &[("close", &gettextrs::gettext("Close"))],
-    );
+    let dialog =
+        crate::support::widgets::alert(Some(heading), Some(words), &[("close", &gettext("Close"))]);
     dialog.set_default_response(Some("close"));
     super::dialog::present_over(dialog.upcast_ref(), parent);
 }
 
-/// Runs `write` on the tokio runtime. A refusal shows [`report_failure`] with `message`.
-/// `then` runs after either result while `owner` lives. Without `owner`, a refusal is a toast.
 pub(crate) fn write_then<W, T, E, Fut>(
     owner: &W,
     message: String,
@@ -202,7 +188,6 @@ pub(crate) fn write_then<W, T, E, Fut>(
     );
 }
 
-// Toast text for a refusal after its window closed. The error itself is only logged.
 fn gone_words(message: &str, error: &str) -> String {
     let error = &crate::domain::error_text::redact_urls(error);
     tracing::warn!(%error, "homeserver refused change");

@@ -1,6 +1,3 @@
-//! Wikimedia Commons image search (keyless) through a media-file search that returns a thumbnail
-//! for the grid and the full file URL to download and re-upload as an `m.image`.
-
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -21,7 +18,6 @@ struct Query {
 
 #[derive(Deserialize)]
 struct Page {
-    // The rank of the hit in the search. A page with none goes last.
     #[serde(default = "last")]
     index: u32,
     #[serde(default)]
@@ -49,7 +45,6 @@ fn build_query_url(query: &str) -> String {
             ("action", "query"),
             ("generator", "search"),
             ("gsrsearch", query),
-            // Namespace 6 is File: (media).
             ("gsrnamespace", "6"),
             ("gsrlimit", "30"),
             ("prop", "imageinfo"),
@@ -68,7 +63,6 @@ fn parse(json: &str) -> Result<Vec<ImageResult>, String> {
         .into_iter()
         .filter_map(|page| {
             let info = page.imageinfo.into_iter().next()?;
-            // Drop the "File:" prefix Commons titles have.
             let title = page
                 .title
                 .strip_prefix("File:")

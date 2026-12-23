@@ -1,6 +1,3 @@
-//! Timeline stream of a room over `matrix-sdk-ui`'s `Timeline`. [`open`] spawns the task that
-//! owns it and sends [`VectorDiff`] batches over a channel, and only SDK types leave the module.
-
 use std::sync::Arc;
 
 use matrix_sdk::ruma::OwnedEventId;
@@ -29,7 +26,9 @@ mod send;
 mod video_info;
 mod watch;
 
-pub(crate) use command::{mark_read, EditRevision, FailedAction, ReplyBody, TimelineCommand};
+pub(crate) use command::{
+    mark_read, mark_thread_read, EditRevision, FailedAction, ReplyBody, TimelineCommand,
+};
 pub(crate) use filter::timeline_event_filter;
 pub(crate) use forward_image::{fetch_forward_image, forward_cropped};
 pub(crate) use forwarding::forward_message;
@@ -44,10 +43,7 @@ pub(crate) use watch::{
 
 const PAGE_SIZE: u16 = 20;
 const INITIAL_TARGET: usize = 50;
-// Pages per back-pagination run. Scrolling fetches more as needed. See `paginate_to`.
 const PAGE_BUDGET: u16 = 3;
-// Total pages for the first fill across retries. This bounds rooms that never reach
-// `INITIAL_TARGET` items.
 const INITIAL_FILL_PAGE_BUDGET: u16 = 9;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,13 +62,11 @@ pub(crate) enum TimelineStatus {
     LoadingNewer,
     ReachedEnd,
     Idle,
-    /// History failed to load and the timeline is empty. The view shows a retry button.
     Failed,
-    /// A repair emptied the room's event cache. The SDK forgets the room, so this timeline listens
-    /// to a dead cache and must be rebuilt. See [`super::cache_repair`].
+    /// The SDK forgot the room, so this timeline listens to a dead cache and must be rebuilt. See
+    /// [`super::cache_repair`].
     Restarted,
-    /// Outcome of the receipt with this `stamp`. If it wasn't sent, the view restores its unread
-    /// counts.
+    /// If the receipt wasn't sent, the view restores its unread counts.
     Receipt {
         stamp: u64,
         sent: bool,
@@ -95,7 +89,6 @@ pub(crate) enum TimelineError {
     Stopped(#[from] crate::support::runtime::Panicked),
 }
 
-/// Thread replies are hidden (see [`open_thread`]).
 pub(crate) async fn open(
     room: Room,
 ) -> Result<(TimelineDiffReceiver, CommandSender, TimelineStatusReceiver), TimelineError> {
@@ -123,7 +116,6 @@ pub(crate) async fn open_thread(
 
 const FOCUS_CONTEXT_EVENTS: u16 = 20;
 
-/// Opens a timeline focused on `target`, loaded from the homeserver. Thread replies stay hidden.
 pub(crate) async fn open_at_event(
     room: Room,
     target: OwnedEventId,
@@ -199,8 +191,7 @@ mod tests {
         let context = glib::MainContext::new();
         context.block_on(crate::test_support::on_runtime(async {
             let room_id = room_id!("!live:localhost");
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server.mock_room_state_encryption().plain().mount().await;
             let room = server.sync_joined_room(&client, room_id).await;
 
@@ -238,8 +229,7 @@ mod tests {
         // assert runs here.
         let sent_in_time = context.block_on(crate::test_support::on_runtime(async {
             let room_id = room_id!("!slow:localhost");
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server.mock_room_state_encryption().plain().mount().await;
             Mock::given(method("GET"))
                 .and(path_regex(r"/messages$"))

@@ -1,5 +1,4 @@
 use matrix_sdk::ruma::room_id;
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::async_test;
 
 use super::RoomObject;
@@ -7,8 +6,7 @@ use super::RoomObject;
 #[async_test]
 async fn test_from_room_reads_sync_fields() {
     let room_id = room_id!("!room:localhost");
-    let server = MatrixMockServer::new().await;
-    let room = crate::test_support::mock_joined_room(&server, room_id).await;
+    let (_server, room) = crate::test_support::mock_server_room(room_id).await;
 
     let obj = RoomObject::from_room(&room);
     assert_eq!(obj.room_id(), room_id.as_str());
@@ -67,8 +65,7 @@ fn invite_refresh_skips_avatar_download() {
     use matrix_sdk_test::event_factory::EventFactory;
     let room_id = room_id!("!invite:localhost");
     let (server, room) = crate::support::runtime::block_on_worker(async move {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let factory = EventFactory::new().room(room_id);
         let invite = matrix_sdk_test::InvitedRoomBuilder::new(room_id).add_state_event(
             factory

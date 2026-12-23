@@ -1,6 +1,3 @@
-//! Machine facts for the low performance mode, and the verdict the rest of the app
-//! reads. The verdict is off until the app sets it, which gives tests the full look.
-
 use std::cell::Cell;
 
 use gtk::prelude::*;
@@ -21,12 +18,10 @@ pub(crate) fn verdict() -> Verdict {
     VERDICT.with(Cell::get)
 }
 
-/// Stores `verdict` and returns whether `active` changed.
 pub(crate) fn set_verdict(verdict: Verdict) -> bool {
     VERDICT.with(|v| v.replace(verdict).active != verdict.active)
 }
 
-/// Cores and memory; `cpu_drawn` is `None` until a window realizes.
 pub(crate) fn probe() -> Machine {
     Machine {
         cpu_drawn: None,
@@ -53,7 +48,6 @@ fn memory_bytes() -> Option<u64> {
     None
 }
 
-/// True if the surface uses the Cairo (CPU) renderer; `None` before the surface exists.
 pub(crate) fn cpu_drawn(widget: &impl IsA<gtk::Widget>) -> Option<bool> {
     let renderer = widget.native()?.renderer()?;
     Some(renderer.is::<gtk::gsk::CairoRenderer>())

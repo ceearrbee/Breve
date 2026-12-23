@@ -1,18 +1,13 @@
-//! Windows Subsystem for Linux detection and environment defaults. `WSLg` gives Wayland, X11
-//! and audio, but often no session bus, portal, tray or notification service.
-
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::path::Path;
 
-// Files the WSL kernel shows while it can start a Windows program. A WSL with
-// systemd registers the second name.
+// WSL with systemd registers the second name.
 const INTEROP: [&str; 2] = [
     "/proc/sys/fs/binfmt_misc/WSLInterop",
     "/proc/sys/fs/binfmt_misc/WSLInterop-late",
 ];
 
-// The kernel release, which names Microsoft under WSL.
 const OSRELEASE: &str = "/proc/sys/kernel/osrelease";
 
 const OVERRIDE: &str = "BREVE_WSL";
@@ -31,7 +26,6 @@ pub(crate) fn is_wsl() -> bool {
     })
 }
 
-// The value of `BREVE_WSL`: `Some` for yes or no, `None` to detect.
 fn override_from(value: Option<&OsStr>) -> Option<bool> {
     match value?.to_str()?.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Some(true),
@@ -40,8 +34,6 @@ fn override_from(value: Option<&OsStr>) -> Option<bool> {
     }
 }
 
-// WSL sets `WSL_DISTRO_NAME` in every shell. The interop file and the kernel
-// release cover a process started with a clean environment.
 fn wsl_from(distro: Option<&OsStr>, interop_exists: bool, kernel_release: &str) -> bool {
     distro.is_some_and(|name| !name.is_empty())
         || interop_exists
@@ -52,16 +44,13 @@ pub(crate) fn no_session_bus_from(address: Option<&OsStr>, runtime_bus_exists: b
     address.is_none_or(OsStr::is_empty) && !runtime_bus_exists
 }
 
-// The bus of the user's systemd session, where the environment names none. `WSLg` points
-// `XDG_RUNTIME_DIR` at its own folder. A program started from the Windows menu has no login
-// that sets `DBUS_SESSION_BUS_ADDRESS` and misses a bus that systemd runs.
+// The systemd user bus, where the environment names none. A program from the Windows menu has no
+// login to name it, and `WSLg` moves `XDG_RUNTIME_DIR`.
 fn user_bus_address(no_bus: bool, uid: u32, exists: impl Fn(&Path) -> bool) -> Option<String> {
     let socket = format!("/run/user/{uid}/bus");
     (no_bus && exists(Path::new(&socket))).then(|| format!("unix:path={socket}"))
 }
 
-// The environment defaults for this host, as `(name, value)` pairs. A variable the
-// user set is never in the list.
 fn defaults_from(
     wsl: bool,
     no_session_bus: bool,
@@ -71,8 +60,7 @@ fn defaults_from(
     // dconf can't write with no bus, so settings go to a file.
     if no_session_bus {
         defaults.push(("GSETTINGS_BACKEND", "keyfile"));
-        // With no bus no screen reader listens, and the GTK test context crashes on an
-        // announcement, libadwaita's included.
+        // With no bus the GTK test context crashes on an announcement, libadwaita's included.
         defaults.push(("GTK_A11Y", "none"));
     }
     // Vulkan on WSLg goes through the d3d12 layer of Mesa, which draws badly.
@@ -83,8 +71,8 @@ fn defaults_from(
     defaults
 }
 
-/// Sets the defaults for this host. Call before GTK or GIO starts and before any thread
-/// starts. `set_var` isn't safe while another thread reads the environment.
+/// Call before GTK or GIO starts and before any thread starts, as `set_var` isn't safe while
+/// another thread reads the environment.
 pub(crate) fn apply_environment_defaults() {
     let runtime_bus =
         std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| Path::new(&dir).join("bus").exists());
@@ -97,8 +85,6 @@ pub(crate) fn apply_environment_defaults() {
     let uid = unsafe { libc::getuid() };
     #[cfg(not(unix))]
     let uid = 0;
-    // The keyring finds the bus. The settings stay in their keyfile and accessibility stays off,
-    // as before. dconf or the accessibility bus may be missing.
     if let Some(address) = user_bus_address(is_wsl() && no_bus, uid, Path::exists) {
         std::env::set_var("DBUS_SESSION_BUS_ADDRESS", address);
     }
@@ -107,8 +93,7 @@ pub(crate) fn apply_environment_defaults() {
     }
 }
 
-/// A Windows program by its path on the default mount of drive C, else by name on
-/// `PATH`. The path keeps a same-named program in a Linux directory out.
+/// The full path keeps out a same-named program in a Linux directory.
 pub(crate) fn windows_program(path: &'static str, name: &'static str) -> &'static str {
     if Path::new(path).exists() {
         path
@@ -117,15 +102,12 @@ pub(crate) fn windows_program(path: &'static str, name: &'static str) -> &'stati
     }
 }
 
-// The folder a Windows program starts in. WSL maps the working directory to a
-// Windows path, and a FUSE mount such as an `AppImage`'s doesn't map.
+// WSL maps the working directory to a Windows path, and a FUSE mount such as an `AppImage`'s
+// doesn't map.
 const WINDOWS_DIR: &str = "/mnt/c/Windows";
 
-// Folder of the interop sockets, one `<pid>_interop` per session.
 const RUN_WSL: &str = "/run/WSL";
 
-/// A Windows program with no Linux setting in its environment, started from a
-/// folder that Windows can read and with a live interop socket.
 pub(crate) fn windows_command(program: &str) -> std::process::Command {
     let mut command = std::process::Command::new(program);
     command
@@ -153,9 +135,7 @@ pub(crate) fn windows_command(program: &str) -> std::process::Command {
     command
 }
 
-// The interop socket to give a Windows program, or `None` if `current` still
-// exists. A process that a desktop launcher started has no `WSL_INTEROP`, and a
-// Windows program then starts and reaches nothing.
+// A desktop launcher gives no `WSL_INTEROP`, and a Windows program then starts and reaches nothing.
 fn interop_socket(
     current: Option<&OsStr>,
     exists: impl Fn(&Path) -> bool,
@@ -174,7 +154,6 @@ fn interop_socket(
         .map(|(_, name)| Path::new(RUN_WSL).join(name))
 }
 
-// A Windows program that opens a URL, and the exit codes of a good open.
 struct Opener {
     path: &'static str,
     name: &'static str,
@@ -182,9 +161,8 @@ struct Opener {
     good: &'static [i32],
 }
 
-// `rundll32.exe` hands the URL to the protocol handler. The `explorer.exe` fallback opens a
-// folder on a URL it can't pass on, and exits 1 even on success. One argument each, no shell.
-// Not `wslview`, which puts the URL in a PowerShell string where `$(...)` runs.
+// `explorer.exe` exits 1 even on success. Don't use `wslview`: it puts the URL in a PowerShell
+// string where `$(...)` runs.
 const OPENERS: [Opener; 2] = [
     Opener {
         path: "/mnt/c/Windows/System32/rundll32.exe",
@@ -200,12 +178,8 @@ const OPENERS: [Opener; 2] = [
     },
 ];
 
-// How long to wait for an opener to exit. One still running after that counts as
-// started.
 const OPEN_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Opens `uri` in the Windows application that handles it. `done` gets whether a
-/// program took it, on the main thread.
 pub(crate) fn open_on_windows(uri: &str, done: impl FnOnce(bool) + 'static) {
     let Some(address) = safe_url(uri) else {
         tracing::warn!("address kind not passed to Windows");
@@ -251,8 +225,6 @@ fn try_open(opener: &Opener, address: &str) -> bool {
     }
 }
 
-// The exit code and error output of `child`. One that still runs is reaped later,
-// and its output isn't read.
 fn settle(mut child: std::process::Child) -> (Option<i32>, String) {
     let code = wait_for(&mut child);
     let mut errors = String::new();
@@ -264,7 +236,6 @@ fn settle(mut child: std::process::Child) -> (Option<i32>, String) {
     (code, errors)
 }
 
-// The exit code of `child`, or `None` while it still runs after [`OPEN_WAIT`].
 fn wait_for(child: &mut std::process::Child) -> Option<i32> {
     let deadline = std::time::Instant::now() + OPEN_WAIT;
     loop {
@@ -279,14 +250,12 @@ fn wait_for(child: &mut std::process::Child) -> Option<i32> {
     }
 }
 
-// Whether an opener took the URL. WSL interop writes its own failure to the error output,
-// and the exit code then says nothing.
+// WSL interop writes its own failure to the error output, and the exit code then says nothing.
 fn opened(good: &[i32], code: Option<i32>, errors: &str) -> bool {
     errors.trim().is_empty() && code.is_none_or(|code| good.contains(&code))
 }
 
-// The first line of `errors` for the log, without `address`, which can hold a
-// login token.
+// The line must omit `address`, which can hold a login token.
 fn log_line(errors: &str, address: &str) -> String {
     errors
         .lines()
@@ -298,8 +267,6 @@ fn log_line(errors: &str, address: &str) -> String {
         .collect()
 }
 
-/// Whether `uri` goes to Windows before GTK. Otherwise a Linux browser in the distribution, or
-/// a session bus with no portal, takes or holds it.
 pub(crate) fn windows_first(uri: &str) -> bool {
     windows_first_from(is_wsl(), uri)
 }
@@ -308,13 +275,12 @@ fn windows_first_from(wsl: bool, uri: &str) -> bool {
     wsl && safe_url(uri).is_some()
 }
 
-// Schemes the Windows shell may get. Any other scheme (`file:`, `search-ms:`, a UNC path, an
-// application's handler) can leak a credential or start a program.
+// Any other scheme (`file:`, `search-ms:`, a UNC path, an application's handler) can leak a
+// credential or start a program.
 const SAFE_SCHEMES: [&str; 3] = crate::support::uri::PLAIN_SCHEMES;
 
-// Characters that a shell or `explorer.exe` reads. Each is percent-encoded, which a server reads
-// as the same URL. `&` and escapes stay: a URL needs them. `explorer.exe` gets the URL
-// as one argument with no `cmd`. A `%` that starts no escape is encoded too.
+// `explorer.exe` gets the URL as one argument with no `cmd`. `&` and escapes stay unencoded: a URL
+// needs them.
 const ENCODED: &[char] = &['$', '`', '\'', '(', ')', ';', ',', '"', '|', '^', '!'];
 
 fn safe_url(uri: &str) -> Option<String> {
@@ -345,7 +311,6 @@ fn starts_escape(rest: &str) -> bool {
         .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
 }
 
-/// Waits for `child` off the main thread so it leaves no zombie.
 pub(crate) fn reap(mut child: std::process::Child) {
     std::thread::spawn(move || child.wait());
 }

@@ -1,4 +1,3 @@
-/// Rows added per page. A large space or room can have thousands.
 pub(crate) const PAGE: usize = 100;
 
 pub(crate) fn page_end(from: usize, len: usize) -> usize {

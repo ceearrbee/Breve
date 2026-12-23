@@ -1,14 +1,12 @@
-//! Buddy list room row (`RoomRow`): hover card, context actions and per-room state helpers.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 
 use super::liveliness::RowStage;
 use super::*;
 use crate::support::widgets::SetClass;
 
-/// A room with no parent space (empty `id`) gets a clear chip.
-pub(crate) fn space_chip_classes(id: &str) -> Vec<&'static str> {
-    if id.is_empty() {
+pub(crate) fn space_chip_classes(id: &str, shown: bool) -> Vec<&'static str> {
+    if id.is_empty() || !shown {
         vec!["space-chip"]
     } else {
         vec![
@@ -26,12 +24,21 @@ pub(crate) fn badge_text(count: u32) -> String {
     }
 }
 
-/// A mention takes an "@" prefix so it isn't conveyed by color alone (WCAG 1.4.1).
-pub(crate) fn badge_label(count: u32, mention: bool) -> String {
-    if mention {
-        format!("@\u{2009}{}", badge_text(count))
+pub(crate) fn countless_badge(loud: bool) -> (&'static [&'static str], String) {
+    if loud {
+        (&["unread-badge", "numeric", "mention"], "@".to_owned())
     } else {
-        badge_text(count)
+        (&["unread-badge", "dot"], badge_text(0))
+    }
+}
+
+/// The "@" keeps a mention from being conveyed by color alone (WCAG 1.4.1).
+pub(crate) fn badge_label(count: u32, mention: bool, show_count: bool) -> String {
+    match (mention, show_count) {
+        (true, true) => format!("@\u{2009}{}", badge_text(count)),
+        (true, false) => "@".to_owned(),
+        (false, true) => badge_text(count),
+        (false, false) => badge_text(0),
     }
 }
 
@@ -49,7 +56,6 @@ mod imp {
         pub space_chip: TemplateChild<gtk::Box>,
         #[template_child]
         pub space_label: TemplateChild<gtk::Label>,
-        /// Avatar overlay. The names stage hides it and removes its spacing.
         #[template_child]
         pub avatar_frame: TemplateChild<gtk::Overlay>,
         #[template_child]
@@ -65,6 +71,8 @@ mod imp {
         pub name_line: TemplateChild<gtk::Box>,
         #[template_child]
         pub name_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub lock_mark: TemplateChild<gtk::Image>,
         #[template_child]
         pub draft_mark: TemplateChild<gtk::Label>,
         #[template_child]
@@ -87,27 +95,21 @@ mod imp {
         pub badge_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub thread_toggle: TemplateChild<gtk::Button>,
-        /// Tree row whose threads the toggle expands, which is unset outside the unified list.
         pub thread_row: glib::WeakRef<gtk::TreeListRow>,
         pub thread_watch: RefCell<Option<(glib::WeakRef<gtk::TreeListRow>, glib::SignalHandlerId)>>,
         pub bindings: glib::BindingGroup,
         pub bound_room: RefCell<Option<RoomObject>>,
         pub context_menu: glib::WeakRef<gtk::PopoverMenu>,
-        /// List item holding the row. It takes focus and carries the accessible announcement. Unset
-        /// outside a list view.
         pub list_item: glib::WeakRef<gtk::ListItem>,
         pub notify_action: std::cell::OnceCell<gtk::gio::SimpleAction>,
         pub actions: std::cell::OnceCell<gtk::gio::SimpleActionGroup>,
-        // Handlers for the badge animation and the row size. Unbind disconnects them.
         pub unread_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub liveliness_handlers: RefCell<Vec<glib::SignalHandlerId>>,
         pub is_resting: std::cell::Cell<bool>,
-        /// Stage the row is styled for. A row outside the widget tree misses the collapse walk and
-        /// checks the stage on map.
+        /// A row outside the widget tree misses the collapse walk, so it checks the stage on map.
         pub(super) stage: std::cell::Cell<super::super::liveliness::RowStage>,
         pub recency_timer: RefCell<Option<glib::SourceId>>,
-        /// GTK emits `query-tooltip` on each motion while a tooltip shows. The cache avoids
-        /// building a card per event.
+        /// GTK emits `query-tooltip` on each motion, so cache the card.
         pub(crate) hover_card: super::super::hover::CardCache,
     }
 
@@ -133,7 +135,6 @@ mod imp {
             let obj = self.obj();
             obj.declare_bindings();
             obj.follow_drafts();
-            // After a clock change or wake from sleep, refresh the stamp and the tint.
             let weak = obj.downgrade();
             crate::application::listen(&*obj, crate::application::Signal::Clock, move || {
                 let Some(row) = weak.upgrade() else { return };
@@ -142,12 +143,10 @@ mod imp {
                     row.apply_recency(&room);
                 }
             });
-            // A touch has no second button. A long press opens the same menu.
             crate::support::platform::on_context_press(
                 &*obj,
                 weak!(obj, move |_, _, _| obj.show_context_menu()),
             );
-            // A middle click opens the conversation in a window of its own.
             let middle = gtk::GestureClick::new();
             middle.set_button(gdk::BUTTON_MIDDLE);
             middle.connect_pressed(weak!(obj, move |gesture, _, _, _| {
@@ -161,8 +160,6 @@ mod imp {
             self.thread_toggle
                 .connect_clicked(weak!(obj, move |_| obj.toggle_threads()));
 
-            // The hover card of the room over the name and the avatar. Over the
-            // preview line, the full latest message.
             obj.set_has_tooltip(true);
             obj.connect_query_tooltip(|row, x, y, keyboard, tooltip| {
                 let row: &super::RoomRow = row.downcast_ref().expect("RoomRow");
@@ -174,7 +171,6 @@ mod imp {
             });
         }
 
-        // Unbinds, leaving no handler on the room or typing stores. Unparents the context menu.
         // A row must not finalize with a child.
         fn dispose(&self) {
             self.obj().unbind();
@@ -205,8 +201,6 @@ impl Default for RoomRow {
 }
 
 impl RoomRow {
-    // Rings the avatar in the other user's color in a direct message, matching the tab and the
-    // timeline. A group room has none.
     fn apply_identity_ring(&self, room: &RoomObject) {
         let avatar = &*self.imp().avatar;
         for class in crate::domain::space_color::SENDER_RING_CLASSES {
@@ -234,11 +228,9 @@ impl RoomRow {
             );
     }
 
-    // Declared once, and `bind` supplies the room.
     fn declare_bindings(&self) {
         let imp = self.imp();
         let group = &imp.bindings;
-        // Without an image the avatar shows the initials.
         for (property, target, target_property) in [
             (
                 "display-name",
@@ -259,10 +251,12 @@ impl RoomRow {
                 .sync_create()
                 .build();
         }
-        // The clear chip keeps its width. Every name then starts at the same x.
         group
             .bind("parent-space-id", &*imp.space_chip, "css-classes")
-            .transform_to(|_, id: String| Some(space_chip_classes(&id).to_value()))
+            .transform_to(|_, id: String| {
+                let shown = crate::settings::ROSTER_SPACE_DOT.get();
+                Some(space_chip_classes(&id, shown).to_value())
+            })
             .sync_create()
             .build();
         group
@@ -271,10 +265,12 @@ impl RoomRow {
             .build();
         group
             .bind("parent-space-name", &*imp.space_label, "visible")
-            .transform_to(|_, name: String| Some((!name.trim().is_empty()).to_value()))
+            .transform_to(|_, name: String| {
+                let shown = crate::settings::ROSTER_SPACE_NAME.get();
+                Some((shown && !name.trim().is_empty()).to_value())
+            })
             .sync_create()
             .build();
-        // `has-unread` covers a count and `m.marked_unread`.
         group
             .bind("has-unread", &*imp.name_label, "css-classes")
             .transform_to(|_, unread: bool| {
@@ -286,8 +282,6 @@ impl RoomRow {
             })
             .sync_create()
             .build();
-        // Badge beside the name, or on the avatar corner at the avatars stage. Each notify reads
-        // the stage. A recycled row changes stage.
         group
             .bind("has-unread", &*imp.badge_label, "visible")
             .transform_to(|_, unread: bool| {
@@ -302,7 +296,6 @@ impl RoomRow {
             })
             .sync_create()
             .build();
-        // The avatars stage has no column for the muted icon.
         group
             .bind("is-muted", &*imp.muted_icon, "visible")
             .transform_to(|_, muted: bool| {
@@ -314,7 +307,6 @@ impl RoomRow {
             .bind("last-in-thread", &*imp.thread_mark, "visible")
             .sync_create()
             .build();
-        // The second line shows while it holds the preview, the badge or the mute icon.
         for mark in [
             imp.preview_label.upcast_ref::<gtk::Widget>(),
             imp.badge_label.upcast_ref(),
@@ -327,7 +319,7 @@ impl RoomRow {
 
     fn sync_second_line(&self) {
         let imp = self.imp();
-        // Uses the own flags. `is_visible` also reads the line that this code sets.
+        // Uses the widgets' own flags, as `is_visible` also reads the line that this code sets.
         let mute_below = imp.muted_icon.get_visible()
             && imp.muted_icon.parent().as_ref() == Some(imp.line_end.upcast_ref());
         imp.preview_line
@@ -338,7 +330,6 @@ impl RoomRow {
             ));
     }
 
-    // `first_line` puts the icon before the time, and otherwise before the badge on line two.
     fn place_mute(&self, first_line: bool) {
         let imp = self.imp();
         // Hold a strong reference, as the icon has no other owner between two parents.
@@ -374,7 +365,6 @@ impl RoomRow {
         self.watch_open_state(room);
     }
 
-    /// A collapse calls this for each row in place. Rebuilding every row is slow.
     pub(crate) fn restyle(&self) {
         let Some(room) = self.imp().bound_room.borrow().clone() else {
             return;
@@ -388,11 +378,10 @@ impl RoomRow {
         self.apply_liveliness(&room, false);
     }
 
-    // A mention makes the badge loud, except in a muted room. A room marked unread with no count
-    // shows a dot.
     fn refresh_badge_style(&self, room: &RoomObject) {
-        let dot = room.unread_count() == 0 && room.is_marked_unread();
+        let show_count = crate::settings::ROSTER_UNREAD_COUNT.get();
         let loud = room.has_mention() && !room.is_muted();
+        let dot = (room.unread_count() == 0 && room.is_marked_unread()) || (!show_count && !loud);
         let classes: &[&str] = if dot {
             &["unread-badge", "dot"]
         } else if loud {
@@ -400,7 +389,7 @@ impl RoomRow {
         } else {
             &["unread-badge", "numeric"]
         };
-        let label = badge_label(room.unread_count(), loud && !dot);
+        let label = badge_label(room.unread_count(), loud && !dot, show_count);
         for badge in [&*self.imp().badge_label, &*self.imp().avatar_badge] {
             badge.set_css_classes(classes);
             badge.set_label(&label);
@@ -412,7 +401,11 @@ impl RoomRow {
         let (name, preview, partner_call) = (
             room.display_name(),
             room.last_message(),
-            room.partner_call(),
+            if crate::settings::ROSTER_CALL_MARK.get() {
+                room.partner_call()
+            } else {
+                String::new()
+            },
         );
         let words =
             crate::domain::announce::room_announcement(&crate::domain::announce::RoomFacts {
@@ -422,9 +415,22 @@ impl RoomRow {
                 marked_unread: room.is_marked_unread(),
                 muted: room.is_muted(),
                 preview: &preview,
-                call_count: room.call_count(),
+                call_count: if crate::settings::ROSTER_CALL_MARK.get() {
+                    room.call_count()
+                } else {
+                    0
+                },
                 partner_call: &partner_call,
-                typists: crate::models::typing::store().typist_count(&room.room_id()),
+                typists: if crate::settings::ROSTER_TYPING_DOTS.get() {
+                    crate::models::typing::store().typist_count(&room.room_id())
+                } else {
+                    0
+                },
+                lock: if crate::settings::ROSTER_LOCK_MARK.get() {
+                    room.lock()
+                } else {
+                    crate::domain::trust_text::RoomLock::Unknown
+                },
             });
         let words = draft::announced(&words, crate::chat::has_draft(&room.room_id()));
         match self.imp().list_item.upgrade() {
@@ -433,14 +439,17 @@ impl RoomRow {
         }
     }
 
-    /// `item` takes focus and carries the accessible announcement. Call before [`Self::bind`].
+    /// Call before [`Self::bind`].
     pub(crate) fn set_list_item(&self, item: Option<&gtk::ListItem>) {
         self.imp().list_item.set(item);
     }
 
     fn apply_open_state(&self, room: &RoomObject) {
         self.set_class("room-open", room.is_open());
-        self.set_class("room-open-apart", room.is_open_apart());
+        self.set_class(
+            "room-open-apart",
+            room.is_open_apart() && crate::settings::ROSTER_OPEN_WINDOW_EDGE.get(),
+        );
         self.set_class("room-current", room.is_current());
     }
 
@@ -454,8 +463,6 @@ impl RoomRow {
         }
     }
 
-    // Sizes the row from [`super::liveliness::row_mode`]. A resting row is one dim line with
-    // the time or date of the last message. `wake` plays the wake animation on a live change.
     fn apply_liveliness(&self, room: &RoomObject, wake: bool) {
         use super::liveliness::{row_mode, Mode, RowStage};
 
@@ -474,8 +481,12 @@ impl RoomRow {
         // Set in both directions, as a row is recycled across stages.
         imp.avatar_frame.set_visible(!names_only);
         imp.space_chip.set_visible(!names_only && !icons_only);
-        imp.space_label
-            .set_visible(!names_only && !icons_only && !room.parent_space_name().trim().is_empty());
+        imp.space_label.set_visible(
+            !names_only
+                && !icons_only
+                && crate::settings::ROSTER_SPACE_NAME.get()
+                && !room.parent_space_name().trim().is_empty(),
+        );
         imp.name_label.set_visible(!icons_only);
         imp.thread_toggle.set_visible(is_thread_toggle_visible(
             imp.thread_row.upgrade().is_some(),
@@ -503,7 +514,6 @@ impl RoomRow {
                     .set_size(crate::appearance::metrics().avatar_roster);
                 imp.preview_label.set_visible(false);
             }
-            // Name and badge only, and the badge keeps its own binding.
             Mode::Names => {
                 imp.is_resting.set(false);
                 self.remove_css_class("waking");
@@ -536,9 +546,21 @@ impl RoomRow {
         self.sync_second_line();
         self.apply_typing(room);
         self.apply_partner(room);
+        self.apply_lock(room);
     }
 
-    // The names and avatars stages have no room for the partner's status line or call mark.
+    fn apply_lock(&self, room: &RoomObject) {
+        let mark = &*self.imp().lock_mark;
+        let lock = room.lock();
+        mark.set_icon_name(lock.icon());
+        mark.set_tooltip_text(lock.label().as_deref());
+        mark.set_visible(
+            lock.icon().is_some()
+                && crate::settings::ROSTER_LOCK_MARK.get()
+                && super::liveliness::stage() == RowStage::Rows,
+        );
+    }
+
     fn apply_partner(&self, room: &RoomObject) {
         use crate::domain::call_notice::{mark_description, CallMark};
 
@@ -547,7 +569,12 @@ impl RoomRow {
         imp.status_label
             .set_visible(beside_name && !room.partner_status().is_empty());
         let mark = CallMark::of(room.call_count(), !room.partner_call().is_empty());
+        let shown = crate::settings::ROSTER_CALL_MARK.get();
         let (icon, line) = match mark {
+            _ if !shown => {
+                imp.call_mark.set_visible(false);
+                return;
+            }
             CallMark::None => {
                 imp.call_mark.set_visible(false);
                 return;
@@ -559,7 +586,6 @@ impl RoomRow {
         mark_widget.set_icon_name(Some(icon));
         mark_widget.set_tooltip_text(Some(&line));
         mark_widget.update_property(&[gtk::accessible::Property::Label(&line)]);
-        // A call here is news and uses the full text color. A call elsewhere stays dim.
         let here = matches!(mark, CallMark::Here(_));
         if here {
             mark_widget.remove_css_class("dimmed");
@@ -571,7 +597,6 @@ impl RoomRow {
         mark_widget.set_visible(beside_name);
     }
 
-    // Tint and fresh mark follow the last message's age, and this arms a timer for the next change.
     fn apply_recency(&self, room: &RoomObject) {
         use crate::support::time::{
             activity_step, age_ms, is_arriving, is_fresh, recency_recheck, row_stamp_recheck,
@@ -581,20 +606,20 @@ impl RoomRow {
         self.stop_recency_timer();
         let now_ms = u64::try_from(glib::real_time() / 1000).unwrap_or(0);
         let age = age_ms(now_ms, room.last_ts());
-        // Painted only under `.recency-active` (`style/list.css`).
         clear_recency(self.upcast_ref());
-        if let Some(step) = activity_step(age) {
+        if let Some(step) =
+            activity_step(age).filter(|_| crate::settings::ROSTER_RECENCY_TINT.get())
+        {
             self.add_css_class("recency-tint");
             self.add_css_class(ACTIVITY_STEP_CLASSES[usize::from(step)]);
         }
-        if is_fresh(age) {
+        if is_fresh(age) && crate::settings::ROSTER_FRESH_EDGE.get() {
             self.add_css_class("recency-fresh");
         }
-        if is_arriving(age) {
+        if is_arriving(age) && crate::settings::ROSTER_FRESH_EDGE.get() {
             self.add_css_class("recency-arrive");
         }
         self.apply_stamp(room);
-        // One timer for the tint and for the stamp that turns to a date.
         let Some(wait) = [recency_recheck(age), row_stamp_recheck(age)]
             .into_iter()
             .flatten()
@@ -616,8 +641,6 @@ impl RoomRow {
         self.imp().recency_timer.replace(Some(timer));
     }
 
-    // Time within 12 hours, then a date, with the full time in the tooltip. Hidden at the names and
-    // avatars stages.
     fn apply_stamp(&self, room: &RoomObject) {
         use crate::support::time::{format_full, row_stamp_ms};
 
@@ -638,8 +661,8 @@ impl RoomRow {
         }
     }
 
-    // A resting row grows live on activity or unread but shrinks only at bind. The list
-    // never shrinks under the user. A new message sets the row's recency in every mode.
+    // A resting row grows live on activity or unread but shrinks only at bind, so the list never
+    // shrinks under the user.
     fn watch_liveliness(&self, room: &RoomObject) {
         let imp = self.imp();
         let mut handlers = imp.liveliness_handlers.borrow_mut();
@@ -655,7 +678,6 @@ impl RoomRow {
                 }),
             ));
         }
-        // The stage and the rest of the row set the preview, not the text alone.
         handlers.push(room.connect_notify_local(
             Some("last-message"),
             weak!(self as row, move |room, _| {
@@ -674,6 +696,10 @@ impl RoomRow {
                 weak!(self as row, move |room, _| row.apply_partner(room)),
             ));
         }
+        handlers.push(room.connect_lock_notify(weak!(self as row, move |room| {
+            row.apply_lock(room);
+            row.refresh_announcement(room);
+        })));
         for property in [
             "has-mention",
             "is-muted",
@@ -698,7 +724,6 @@ impl RoomRow {
                 move |room, _| {
                     let count = room.unread_count();
                     if badge_enters(previous.get(), count) {
-                        // Remove and re-add the class to restart the keyframe.
                         badge.remove_css_class("entering");
                         badge.add_css_class("entering");
                     }
@@ -752,9 +777,9 @@ impl RoomRow {
             .upgrade()
             .is_some_and(|row| row.is_expanded());
         let (icon, label) = if expanded {
-            ("pan-down-symbolic", gettextrs::gettext("Hide Threads"))
+            ("pan-down-symbolic", gettext("Hide Threads"))
         } else {
-            ("pan-end-symbolic", gettextrs::gettext("Show Threads"))
+            ("pan-end-symbolic", gettext("Show Threads"))
         };
         let toggle = &*imp.thread_toggle;
         toggle.set_icon_name(icon);
@@ -779,17 +804,15 @@ impl RoomRow {
                 room.disconnect(handler);
             }
         }
-        // Closes an open menu, as it would act on the next room that this row shows.
+        // An open menu would act on the next room that this row shows.
         if let Some(menu) = self.imp().context_menu.upgrade() {
             menu.popdown();
         }
         self.imp().bound_room.replace(None);
         self.offer_threads(None);
-        // The next room that this row shows needs its own card.
         self.imp().hover_card.replace(None);
     }
 
-    // A hidden preview line has no bounds. The pointer counts as on the room.
     fn hover_card_for(&self, room: &RoomObject, x: i32, y: i32, keyboard: bool) -> gtk::Widget {
         let preview = &*self.imp().preview_label;
         let bounds = preview
@@ -814,7 +837,6 @@ fn clear_recency(row: &gtk::Widget) {
     row.remove_css_class("recency-arrive");
 }
 
-// The avatars stage has no name line. The thread arrow would only widen the column.
 fn is_thread_toggle_visible(offered: bool, stage: RowStage) -> bool {
     offered && stage != RowStage::Icons
 }

@@ -1,10 +1,8 @@
-//! Tour-page examples: real widgets with sample content from [`crate::shell::samples`]. A part that
-//! needs a live window (a menu, Home) uses a stand-in with the same labels, icons and CSS classes.
-
 mod chat;
 mod list;
 mod other;
 mod panels;
+mod trust;
 
 use adw::prelude::*;
 
@@ -14,12 +12,11 @@ pub(crate) use list::overview;
 pub(crate) use list::{account, buddy_list, collapse, home, icon_strip, start, tour_overview};
 pub(crate) use other::{encryption, help, make_it_yours, notifications, people, words};
 pub(crate) use panels::{panels, room_settings};
+pub(crate) use trust::{recovery_key, trust_warning, trusted_devices, verified_contact};
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-// Runs `step` every `period_ms` until the user touches `widget` or it is destroyed. Steps run only
-// while `widget` is mapped and motion is allowed, and stop when reduced motion turns on.
 fn autoplay(widget: &impl IsA<gtk::Widget>, period_ms: u64, step: impl Fn(usize) + 'static) {
     autoplay_steps(widget, period_ms, usize::MAX, step);
 }
@@ -74,7 +71,6 @@ enum Tick {
     Step,
 }
 
-// What a demo does on a tick, given `alive`, `touched` and `play` (mapped, motion allowed).
 fn tick(alive: bool, touched: bool, play: bool) -> Tick {
     if !alive || touched {
         Tick::Stop
@@ -85,7 +81,6 @@ fn tick(alive: bool, touched: bool, play: bool) -> Tick {
     }
 }
 
-// Flag set by the first click or key press inside `widget`, after which the demonstration stops.
 fn touched_flag(widget: &gtk::Widget) -> Rc<Cell<bool>> {
     let touched = Rc::new(Cell::new(false));
     let click = gtk::GestureClick::new();
@@ -104,7 +99,6 @@ fn touched_flag(widget: &gtk::Widget) -> Rc<Cell<bool>> {
     touched
 }
 
-// Line under an example that says what to try. The manual's figures hide it through its CSS class.
 fn try_it(words: &str) -> gtk::Label {
     let label = text(words, &["caption", "dimmed", "example-hint"]);
     label.set_halign(gtk::Align::Center);
@@ -120,8 +114,7 @@ fn with_hint(widget: &impl IsA<gtk::Widget>, hint: &str) -> gtk::Widget {
     sized(&column)
 }
 
-// Maximum example width in pixels, as a wider one looks like a second window.
-const EXAMPLE_WIDTH: i32 = 440;
+pub(crate) const EXAMPLE_WIDTH: i32 = 440;
 
 fn sized(widget: &impl IsA<gtk::Widget>) -> gtk::Widget {
     adw::Clamp::builder()
@@ -150,7 +143,6 @@ fn text(words: &str, classes: &[&str]) -> gtk::Label {
     label
 }
 
-// Small heading over a part of a window, in header capitalization.
 fn heading(words: &str) -> gtk::Label {
     text(words, &["caption-heading", "dimmed"])
 }

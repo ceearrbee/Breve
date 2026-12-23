@@ -3,7 +3,6 @@ use gtk::subclass::prelude::*;
 use crate::matrix::RoomFile;
 
 impl super::TimelineItemObject {
-    /// `None` for a message with no file. A local echo has no event ID.
     pub(crate) fn room_file(&self) -> Option<RoomFile> {
         let item = self.imp().item.borrow();
         let event = item.as_ref()?.as_event()?;

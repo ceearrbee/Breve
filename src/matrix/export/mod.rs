@@ -1,6 +1,3 @@
-//! Room-history export to plain text, Markdown, HTML or JSON. [`collect`] reads back to the first
-//! message, and [`run`] adds a web page's images and files and writes the output.
-
 mod collect;
 mod failure;
 mod fetch;
@@ -20,7 +17,6 @@ pub(crate) use run::{discard, run, Plan, Summary};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExportFormat {
-    /// A readable transcript: `[date time] Sender: body`.
     Text,
     Markdown,
     Html,
@@ -38,26 +34,21 @@ impl ExportFormat {
     }
 }
 
-/// Text formats keep only the `mxc://` URI on a line under the body, which any Matrix client can
-/// fetch, while a web page can hold a copy.
+/// Text formats keep only the `mxc://` URI, while a web page can hold a copy.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct ExportedAttachment {
-    /// The gallery's file-kind id: `images`, `video`, `audio` or `docs`.
     pub(crate) kind: String,
     pub(crate) file_name: String,
     pub(crate) mime: Option<String>,
     pub(crate) size: Option<u64>,
     pub(crate) mxc_uri: String,
-    /// The source the SDK downloads and decrypts, or `None` in tests.
     #[serde(skip)]
     pub(crate) source: Option<Source>,
-    /// URL of the copy in the page (relative link or `data:` URI), or `None` where the file stays a
-    /// link.
+    /// Relative link or `data:` URI of the copy. `None` where the file stays a link.
     #[serde(skip)]
     pub(crate) local: Option<String>,
 }
 
-/// The SDK type has no equality, so it's compared by its JSON.
 #[derive(Debug, Clone)]
 pub(crate) struct Source(pub(crate) matrix_sdk::ruma::events::room::MediaSource);
 
@@ -69,7 +60,6 @@ impl PartialEq for Source {
 
 impl Eq for Source {}
 
-/// Times are Unix ms and local text, and rendering is pure.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct ExportedMessage {
     pub(crate) event_id: Option<String>,
@@ -79,8 +69,6 @@ pub(crate) struct ExportedMessage {
     pub(crate) date: String,
     pub(crate) time: String,
     pub(crate) body: String,
-    /// An `m.emote` (`/me`). Text, Markdown and the page read "* name body", while JSON keeps the
-    /// bare body plus this flag, with no key when unset.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) action: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -128,7 +116,6 @@ pub(crate) fn output_file_name(room_name: &str, options: ExportOptions) -> Strin
     format!("{stem}{}", options.extension())
 }
 
-/// The first name `exists` doesn't report as taken. The folder of files uses its stem.
 pub(crate) fn page_name_in_folder(
     room_name: &str,
     options: ExportOptions,
@@ -139,9 +126,8 @@ pub(crate) fn page_name_in_folder(
     naming::free_file(&naming::stem_of(&page), &extension, exists)
 }
 
-/// Suggested file name for `room_name`, without a directory. Neutralizes path separators so a room
-/// name can't redirect the save, and removes control or hidden format characters and a leading
-/// dot.
+/// Neutralizes path separators so a room name can't redirect the save, and removes control or
+/// hidden format characters and a leading dot.
 pub(crate) fn file_name(room_name: &str, format: ExportFormat) -> String {
     let stem: String = room_name
         .chars()
@@ -150,7 +136,6 @@ pub(crate) fn file_name(room_name: &str, format: ExportFormat) -> String {
         .collect();
     let stem = stem.trim().trim_start_matches('.').trim();
     let stem = if stem.is_empty() { "room" } else { stem };
-    // A long name can exceed the file name limit.
     let extension = format!(".{}", format.extension());
     let stem = crate::support::chars::byte_prefix(stem, 200 - extension.len()).trim_end();
     format!("{stem}{extension}")

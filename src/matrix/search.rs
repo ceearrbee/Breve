@@ -1,5 +1,4 @@
-//! Server-side full-text message search over `client.send(search_events)`. A failure becomes a
-//! [`SearchError`] and never carries the SDK error text, which can hold the request URL.
+//! A [`SearchError`] never carries the SDK error text, which can hold the request URL.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -26,11 +25,8 @@ pub(crate) struct SearchHit {
     pub timestamp_ms: u64,
     pub edited_ms: Option<u64>,
     pub sender_name: Option<String>,
-    /// Position in the homeserver's results, best first. Device hits sort after them.
     pub match_order: u32,
     pub action: bool,
-    /// Thread root of a thread reply, which the room timeline doesn't hold. The hit opens the
-    /// thread. An edit lacks it.
     pub thread_root: Option<String>,
     /// An edit whose message no search found. Timestamps can tie and can't show it.
     pub lone_edit: bool,
@@ -39,16 +35,25 @@ pub(crate) struct SearchHit {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HitTarget<'a> {
-    Message { room_id: &'a str, event_id: &'a str },
-    Thread { room_id: &'a str, root: &'a str },
+    Message {
+        room_id: &'a str,
+        event_id: &'a str,
+    },
+    Thread {
+        room_id: &'a str,
+        root: &'a str,
+        event_id: &'a str,
+    },
 }
 
 impl<'a> HitTarget<'a> {
-    /// Where a message opens. A reply in a thread opens the thread, and anything else opens the
-    /// room timeline.
     pub(crate) fn of(room_id: &'a str, event_id: &'a str, thread_root: Option<&'a str>) -> Self {
         match thread_root {
-            Some(root) => Self::Thread { room_id, root },
+            Some(root) => Self::Thread {
+                room_id,
+                root,
+                event_id,
+            },
             None => Self::Message { room_id, event_id },
         }
     }
@@ -59,12 +64,11 @@ impl SearchHit {
         HitTarget::of(&self.room_id, &self.event_id, self.thread_root.as_deref())
     }
 
-    /// An edit whose message is absent from the results has no thread yet.
     pub(crate) fn needs_thread_lookup(&self) -> bool {
         super::edit_thread::needs_lookup(self.lone_edit, self.thread_root.as_deref())
     }
 
-    /// Event ID and sender. An edit shares its message's event ID. Two senders can share one.
+    /// Event ID and sender. An edit shares its message's event ID, and two senders can share one.
     pub(crate) fn key(&self) -> (String, String) {
         (self.event_id.clone(), self.sender.clone())
     }
@@ -73,7 +77,6 @@ impl SearchHit {
         self.lone_edit
     }
 
-    // Words from the newest edit, time from the earlier hit (an edit comes later).
     fn absorb(&mut self, other: Self) {
         self.match_order = self.match_order.min(other.match_order);
         self.lone_edit = self.lone_edit && other.lone_edit;
@@ -92,7 +95,6 @@ impl SearchHit {
         }
     }
 
-    /// An action reads "* name action", and anything else gives its body.
     pub(crate) fn line(&self, name: &str) -> String {
         if self.action {
             crate::domain::action::action_text(name, &self.body)
@@ -111,12 +113,12 @@ pub(crate) enum SearchOrder {
 }
 
 impl SearchOrder {
-    /// Oldest requests newest first and reverses: a homeserver can't sort oldest first.
+    /// A homeserver can't sort oldest first, so Oldest requests newest first and reverses.
     pub(crate) fn ranked(self) -> bool {
         self == Self::BestMatch
     }
 
-    /// Sorts by time, or by rank and then newest first. `key` is `(match_order, timestamp_ms)`.
+    /// `key` is `(match_order, timestamp_ms)`.
     pub(crate) fn sort<T>(self, items: &mut [T], key: impl Fn(&T) -> (u32, u64)) {
         use std::cmp::Reverse;
         match self {
@@ -138,7 +140,6 @@ pub(crate) struct SearchPage {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SearchError {
-    /// True for no answer at all, when the request timed out or the network is down.
     pub no_answer: bool,
     pub code: Option<String>,
 }
@@ -168,7 +169,6 @@ pub(crate) async fn search_messages(
     } else {
         OrderBy::Recent
     });
-    // Sender names, with no events around each hit.
     let mut context = EventContext::new();
     context.before_limit = 0u32.into();
     context.after_limit = 0u32.into();
@@ -198,7 +198,6 @@ pub(crate) async fn search_messages(
         .enumerate()
         .filter_map(|(at, result)| {
             let event = result.result?.deserialize().ok()?;
-            // The hit's own sender name, not another event's in its context.
             let sender_name = result
                 .context
                 .profile_info
@@ -206,7 +205,7 @@ pub(crate) async fn search_messages(
                 .and_then(|profile| profile.displayname.clone());
             hit_of(event, sender_name.as_deref(), at)
         })
-        // Synapse adds each predecessor that a create event names, verified or not.
+        // Synapse adds unverified predecessors.
         .filter(|(hit, _)| rooms.is_empty() || rooms.iter().any(|room| *room == hit.room_id))
         .collect();
     Ok(SearchPage {
@@ -262,8 +261,7 @@ fn hit_of(
     Some((hit, edit_id))
 }
 
-// Keeps the message's time and sender, the newest edit's words and the best rank. Edits by other
-// senders drop: only the sender can edit. A lone edit stays.
+// Edits by other senders drop: only the sender can edit. A lone edit stays.
 fn collapse_edit_hits(found: Vec<(SearchHit, Option<String>)>) -> Vec<SearchHit> {
     let mut owners: HashMap<String, String> = HashMap::new();
     for (hit, edit_id) in &found {
@@ -277,7 +275,6 @@ fn collapse_edit_hits(found: Vec<(SearchHit, Option<String>)>) -> Vec<SearchHit>
     let mut originals: HashMap<(String, String), SearchHit> = HashMap::new();
     let mut edits: HashMap<(String, String), Vec<(SearchHit, String)>> = HashMap::new();
     for (hit, edit_id) in found {
-        // With no message in the answer, the edit's sender stands in for it.
         if owners
             .get(&hit.event_id)
             .is_some_and(|owner| *owner != hit.sender)
@@ -306,15 +303,13 @@ fn collapse_edit_hits(found: Vec<(SearchHit, Option<String>)>) -> Vec<SearchHit>
         .collect()
 }
 
-// `original` is the message's hit if the answer holds it; `edits` come with their event IDs.
 fn collapse_group(
     original: Option<SearchHit>,
     edits: Vec<(SearchHit, String)>,
 ) -> Option<SearchHit> {
-    let place = best_place(&edits);
+    let place = edits.iter().map(|(hit, _)| hit.match_order).min();
     let newest = edits.into_iter().max_by(by_age).map(|(hit, _)| hit);
     let mut row = match (original, newest) {
-        // The row keeps the message's thread, which an edit does not have.
         (Some(mut row), Some(edit)) => {
             row.body = edit.body;
             row.action = edit.action;
@@ -331,19 +326,12 @@ fn collapse_group(
     Some(row)
 }
 
-fn best_place(edits: &[(SearchHit, String)]) -> Option<u32> {
-    edits.iter().map(|(hit, _)| hit.match_order).min()
-}
-
-// Timestamp, then event ID to break ties within a millisecond.
 fn by_age(left: &(SearchHit, String), right: &(SearchHit, String)) -> std::cmp::Ordering {
     (left.0.timestamp_ms, &left.1).cmp(&(right.0.timestamp_ms, &right.1))
 }
 
-// Cap on device hits: a common word across many rooms could fill a list nobody reads.
 const DEVICE_HITS: usize = 2000;
 
-/// Old clients put the quoted message, as "> " lines, before a reply's words.
 pub(crate) fn body_without_fallback<C>(
     msgtype: &MessageType,
     relation: Option<&Relation<C>>,
@@ -362,7 +350,6 @@ pub(crate) fn body_without_fallback<C>(
     }
 }
 
-/// Reads this device's event cache. It finds encrypted messages without a request.
 pub(crate) async fn search_device(
     client: &Client,
     term: &str,
@@ -375,7 +362,6 @@ pub(crate) async fn search_device(
     };
     let mut hits = Vec::new();
     for room in rooms {
-        // The homeserver searches plain rooms. A room of unknown encryption is searched here too.
         if super::known_encryption(&room.encryption_state()) == Some(false) {
             continue;
         }
@@ -402,7 +388,6 @@ pub(crate) async fn search_device(
             });
         }
     }
-    // Keep the newest across all rooms, as the cache reads each room oldest first.
     if hits.len() > DEVICE_HITS {
         hits.sort_unstable_by_key(|hit| std::cmp::Reverse(hit.timestamp_ms));
         hits.truncate(DEVICE_HITS);
@@ -410,8 +395,8 @@ pub(crate) async fn search_device(
     hits
 }
 
-/// Merges both searches, one hit per message and sender, in `order`. Another sender's hit on the
-/// same ID stays apart, so a forged edit can't hide the real one (see [`drop_forged_edits`]).
+/// Another sender's hit on the same ID stays apart, so a forged edit can't hide the real one (see
+/// [`drop_forged_edits`]).
 pub(crate) fn merge_hits(
     mut first: Vec<SearchHit>,
     second: Vec<SearchHit>,
@@ -438,8 +423,8 @@ pub(crate) fn merge_hits(
     first
 }
 
-// A lone edit under a different sender than its message is forged: only the sender can edit.
-// The message can arrive after the edit, so this runs on every merge.
+// Only the sender can edit. The message can arrive after a forged edit, so this runs on every
+// merge.
 fn drop_forged_edits(hits: &mut Vec<SearchHit>) {
     let owners: HashMap<String, String> = hits
         .iter()
@@ -454,7 +439,7 @@ fn drop_forged_edits(hits: &mut Vec<SearchHit>) {
     });
 }
 
-/// The text is dropped: it can hold the request URL.
+/// The error text is dropped: it can hold the request URL.
 pub(super) fn classify(error: &matrix_sdk::HttpError) -> SearchError {
     let code = error
         .client_api_error_kind()

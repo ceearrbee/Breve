@@ -1,6 +1,4 @@
-//! Space filter of the catch-up page. Each space with unread messages gets a chip with its count.
-//! Order and badge rule match the icon strip's, from [`crate::domain::spaces_store`].
-
+use gettextrs::gettext;
 use std::collections::{HashMap, HashSet};
 
 use adw::prelude::*;
@@ -10,7 +8,6 @@ use crate::models::{RoomObject, Roster};
 
 const CHIP_CHARS: i32 = 16;
 
-// Max characters of a space name in a chip's accessible text.
 const NAME_CHARS: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,7 +22,7 @@ pub(crate) struct SpaceTile {
 fn tile_description(rooms: usize, unread: u32, mention: bool) -> String {
     let mut parts = vec![crate::domain::counts::rooms(rooms)];
     if mention {
-        parts.push(gettextrs::gettext("A message here mentions you."));
+        parts.push(gettext("A message here mentions you."));
     }
     if unread > 0 {
         parts.push(crate::support::i18n::ngettext(
@@ -37,7 +34,6 @@ fn tile_description(rooms: usize, unread: u32, mention: bool) -> String {
     crate::domain::announce::sentences(parts)
 }
 
-/// In the icon strip's order. `children` is the cache the icon strip badges read.
 pub(crate) fn tiles(
     roster: &Roster,
     children: &HashMap<String, HashSet<String>>,
@@ -47,7 +43,6 @@ pub(crate) fn tiles(
         crate::support::list_model::items::<RoomObject>(&roster.spaces)
             .map(|space| (space.room_id(), space.display_name()))
             .collect();
-    // A flat filter makes each space a root. Pinned and muted spaces keep the icon strip's order.
     let hierarchy: Vec<(String, usize)> =
         crate::support::list_model::items::<RoomObject>(&roster.spaces)
             .map(|space| (space.room_id(), 0))
@@ -80,14 +75,13 @@ pub(crate) fn tiles(
     .collect()
 }
 
-/// `None` is the chip for all spaces.
 pub(crate) fn chip(tile: Option<&SpaceTile>) -> gtk::ToggleButton {
     let button = gtk::ToggleButton::builder()
         .css_classes(["space-chip-filter"])
         .build();
     match tile {
         Some(tile) => style_chip(&button, tile),
-        None => button.set_child(Some(&gtk::Label::new(Some(&gettextrs::gettext("All"))))),
+        None => button.set_child(Some(&gtk::Label::new(Some(&gettext("All"))))),
     }
     button
 }
@@ -100,6 +94,7 @@ pub(crate) fn style_chip(button: &gtk::ToggleButton, tile: &SpaceTile) {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     row.append(
         &gtk::Box::builder()
+            .visible(crate::settings::ROSTER_SPACE_DOT.get())
             .valign(gtk::Align::Center)
             .css_classes([
                 "space-dot",
@@ -114,14 +109,22 @@ pub(crate) fn style_chip(button: &gtk::ToggleButton, tile: &SpaceTile) {
             .max_width_chars(CHIP_CHARS)
             .build(),
     );
-    let badge: &[&str] = if tile.mention {
-        &["unread-badge", "numeric", "mention"]
+    let (badge, label): (&[&str], String) = if !crate::settings::ROSTER_UNREAD_COUNT.get() {
+        crate::roster::row::countless_badge(tile.mention)
+    } else if tile.mention {
+        (
+            &["unread-badge", "numeric", "mention"],
+            crate::roster::row::badge_text(tile.unread),
+        )
     } else {
-        &["unread-badge", "numeric"]
+        (
+            &["unread-badge", "numeric"],
+            crate::roster::row::badge_text(tile.unread),
+        )
     };
     row.append(
         &gtk::Label::builder()
-            .label(crate::roster::row::badge_text(tile.unread))
+            .label(label)
             .css_classes(badge.to_vec())
             .build(),
     );
@@ -149,6 +152,28 @@ mod tests {
             unread,
             mention,
         }
+    }
+
+    #[test]
+    fn chip_follows_dot_and_count_switches() {
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        skip_without_gtk!();
+        crate::settings::ROSTER_SPACE_DOT.set(false);
+        crate::settings::ROSTER_UNREAD_COUNT.set(false);
+        let button = gtk::ToggleButton::new();
+        style_chip(&button, &tile("!a:example.org", 3, false));
+        let row = button.child().and_downcast::<gtk::Box>().unwrap();
+        assert!(!row.first_child().unwrap().is_visible());
+        let badge = row.last_child().and_downcast::<gtk::Label>().unwrap();
+        assert!(badge.has_css_class("dot"));
+        assert_eq!(badge.label(), crate::roster::row::badge_text(0));
+
+        style_chip(&button, &tile("!a:example.org", 3, true));
+        let row = button.child().and_downcast::<gtk::Box>().unwrap();
+        let badge = row.last_child().and_downcast::<gtk::Label>().unwrap();
+        assert_eq!(badge.label(), "@");
     }
 
     #[test]

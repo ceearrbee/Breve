@@ -1,7 +1,5 @@
-//! Reply state of the composer, with the target's banner and its tint in the timeline.
-//! Text and every other kind of send carry the reply.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 use matrix_sdk::ruma::OwnedEventId;
 
@@ -10,7 +8,6 @@ use crate::domain::space_color::{sender_color_index, SENDER_COLOR_CLASSES};
 use crate::matrix::{ReplyBody, TimelineCommand};
 use crate::models::TimelineItemObject;
 
-/// With a `reply` it sends a reply, and `mention` notifies the sender of the message it answers.
 pub(super) fn message_command(
     body: ReplyBody,
     reply: Option<OwnedEventId>,
@@ -27,16 +24,14 @@ pub(super) fn message_command(
     }
 }
 
-/// Words before the name in the banner. Without a loaded sender it names the message.
 pub(super) fn reply_banner(sender_known: bool) -> String {
     if sender_known {
-        gettextrs::gettext("Replying to")
+        gettext("Replying to")
     } else {
-        gettextrs::gettext("Replying to message")
+        gettext("Replying to message")
     }
 }
 
-/// First line with text of the replied-to body, without Markdown marks.
 pub(super) fn reply_preview(body: &str) -> String {
     body.lines()
         .map(crate::matrix::markdown_to_plain)
@@ -45,7 +40,6 @@ pub(super) fn reply_preview(body: &str) -> String {
 }
 
 impl ChatView {
-    /// The typed text stays and an edit in progress ends, after asking if the edit has changes.
     pub(crate) fn enter_reply(&self, id: OwnedEventId) {
         self.after_leaving_edit(move |view| view.start_reply(id.clone()));
     }
@@ -69,13 +63,11 @@ impl ChatView {
         Some(id)
     }
 
-    /// Ends the reply with no send: Cancel, Escape or an edit.
     pub(super) fn drop_reply(&self) {
         self.imp().composer.replying.replace(None);
         self.mark_reply_target(None);
     }
 
-    /// Re-finds the target after a reset creates new items or an older page brings it in.
     pub(super) fn follow_reply_target(&self) {
         let Some(id) = self.imp().composer.replying.borrow().clone() else {
             return;
@@ -111,7 +103,6 @@ impl ChatView {
         }
     }
 
-    /// Fills the banner from `item`. With no loaded item it names the message only.
     pub(super) fn show_reply_banner(&self, item: Option<&TimelineItemObject>) {
         let imp = self.imp();
         let sender = item
@@ -131,8 +122,6 @@ impl ChatView {
                 SENDER_COLOR_CLASSES[sender_color_index(&identity_key(item))]
             });
         }
-        // An action names its sender in its own line ("* Ana waves"), so no name stands
-        // before it. A pin does the same.
         let action = item.is_some_and(TimelineItemObject::is_emote);
         name.set_visible(sender.is_some() && !action);
         let preview = item
@@ -151,7 +140,7 @@ impl ChatView {
     pub(super) fn show_edit_banner(&self) {
         let imp = self.imp();
         imp.compose_banner_label
-            .set_label(&gettextrs::gettext("Editing message"));
+            .set_label(&gettext("Editing message"));
         imp.reply_banner_name.set_visible(false);
         imp.reply_banner_preview.set_visible(false);
         imp.reply_banner_thumb.set_visible(false);
@@ -159,7 +148,6 @@ impl ChatView {
     }
 }
 
-// Color key of a sender: the linked identity if any, else the user ID.
 fn identity_key(item: &TimelineItemObject) -> String {
     let key = item.identity_key();
     if key.is_empty() {

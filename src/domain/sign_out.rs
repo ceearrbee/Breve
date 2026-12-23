@@ -1,5 +1,4 @@
-//! Cost of signing out. Encrypted history survives only if the key backup holds every key and
-//! the user can open it. This device's keys are deleted with its store.
+//! Encrypted history survives only if the key backup holds every key and the user can open it.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Recovery {
@@ -10,26 +9,22 @@ pub(crate) enum Recovery {
     Unknown,
 }
 
-/// None of these queries the homeserver, except `keys_uploaded`, which waits briefly for
-/// the upload.
+/// Only `keys_uploaded` queries the homeserver. It waits briefly for the upload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Facts {
     pub recovery: Recovery,
     pub backup_on: bool,
     pub keys_uploaded: bool,
-    /// The account's identity signed this device.
     pub device_verified: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Risk {
-    /// There is no recovery, and the keys are on this device only.
     NoRecovery,
     /// Recovery exists, but this device cannot use it and its keys are not in the backup.
     Incomplete,
     Unknown,
     Uploading,
-    /// The backup holds every key, and the user can open it.
     Safe,
 }
 
@@ -53,8 +48,7 @@ pub(crate) enum Remedy {
     ExportKeys,
 }
 
-/// Lists remedies best first. Verification helps only when recovery exists and this device is
-/// not verified.
+/// Best first.
 pub(crate) fn remedies(risk: Risk, device_verified: bool) -> Vec<Remedy> {
     match risk {
         Risk::Safe => Vec::new(),

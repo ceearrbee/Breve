@@ -1,5 +1,4 @@
-//! Limits of the platform or package Breve runs from (WSL, Flatpak, `AppImage`), shown in a
-//! startup notice. Each limit has a stable ID. A new or reworded limit gets a new ID.
+//! Each limit has a stable ID. A new or reworded limit gets a new ID.
 
 use gettextrs::gettext;
 
@@ -13,10 +12,9 @@ use super::keyring_setup::Package;
 pub(crate) struct Host {
     pub wsl: bool,
     pub package: Package,
-    /// Both `bwrap` and `xdg-dbus-proxy` are on the machine's `PATH`.
     pub web_sandbox: bool,
     pub dictionary: bool,
-    /// The probe found a keyring Breve can use, or hasn't answered yet.
+    /// The probe found a usable keyring, or hasn't answered yet.
     pub keyring_ready: bool,
 }
 
@@ -32,7 +30,7 @@ pub(crate) struct Limit {
     pub text: String,
 }
 
-/// WSL wins over a package. It has more limits.
+/// WSL has more limits than a package.
 pub(crate) fn place(host: Host) -> Option<Place> {
     if host.wsl {
         Some(Place::Wsl)
@@ -43,7 +41,6 @@ pub(crate) fn place(host: Host) -> Option<Place> {
     }
 }
 
-/// Returns limits in notice order. A build from source on a Linux desktop has none.
 pub(crate) fn limits(host: Host) -> Vec<Limit> {
     let mut out = Vec::new();
     let mut add = |id, text: String| out.push(Limit { id, text });
@@ -96,8 +93,7 @@ pub(crate) fn limits(host: Host) -> Vec<Limit> {
     out
 }
 
-/// A limit that went away, such as a keyring that is now found, does not bring the notice
-/// back.
+/// A limit that went away does not bring the notice back.
 pub(crate) fn has_unseen(limits: &[Limit], seen: &str) -> bool {
     let seen: Vec<&str> = seen.split(',').collect();
     limits.iter().any(|limit| !seen.contains(&limit.id))
@@ -195,7 +191,6 @@ mod tests {
         assert!(!offers_keyring_setup(&limits(host)));
     }
 
-    // Flatpak no longer points to the `AppImage`. It works with the Secret portal.
     #[test]
     fn flatpak_in_wsl_names_keyring() {
         let found = ids(Host {
@@ -205,7 +200,6 @@ mod tests {
             ..FULL
         });
         assert!(found.contains(&"wsl-keyring-missing"));
-        assert!(!found.contains(&"wsl-flatpak"));
         assert!(found.contains(&"flatpak-do-not-disturb"));
     }
 

@@ -1,3 +1,5 @@
+use gettextrs::gettext;
+
 use crate::matrix::MutualRooms;
 
 pub(crate) fn mutual_label(result: &MutualRooms) -> String {
@@ -11,7 +13,6 @@ pub(crate) fn mutual_label(result: &MutualRooms) -> String {
     }
 }
 
-/// Why the list is empty, or `None` when it has rooms.
 pub(crate) fn mutual_note(result: &MutualRooms) -> Option<String> {
     match result {
         MutualRooms::Unsupported => Some(unsupported_note()),
@@ -22,15 +23,15 @@ pub(crate) fn mutual_note(result: &MutualRooms) -> Option<String> {
 }
 
 fn unsupported_note() -> String {
-    gettextrs::gettext("Your homeserver doesn't support this")
+    gettext("Your homeserver doesn't support this")
 }
 
 fn unknown_note() -> String {
-    gettextrs::gettext("Couldn't load shared rooms right now. Try again later.")
+    gettext("Couldn't load shared rooms right now. Try again later.")
 }
 
 fn empty_note() -> String {
-    gettextrs::gettext("No rooms in common")
+    gettext("No rooms in common")
 }
 
 #[cfg(test)]

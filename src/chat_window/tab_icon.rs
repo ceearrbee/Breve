@@ -1,6 +1,3 @@
-//! A room's avatar or initials on its tab, in the avatar's shape. The `tab-room-pictures` setting
-//! and high contrast turn it off, in the timeline and the header too.
-
 use adw::prelude::*;
 use gtk::{gdk, graphene, gsk, pango};
 
@@ -8,8 +5,8 @@ use crate::models::RoomObject;
 
 const TAB_ICON: i32 = 16;
 
-// Initials colors of `Adw.Avatar`: text, gradient top, gradient bottom. A copy of libadwaita's
-// `$avatarcolorlist`, which makes a tab match the buddy list.
+// A copy of libadwaita's `$avatarcolorlist` (text, gradient top, gradient bottom), so a tab matches
+// the buddy list.
 #[expect(
     clippy::unreadable_literal,
     reason = "hex colors, as in the stylesheet"
@@ -65,7 +62,6 @@ impl Drop for Realized {
 thread_local! {
     static RENDERER: std::cell::RefCell<Option<Realized>> =
         const { std::cell::RefCell::new(None) };
-    // Set at quit after the renderer is released, so no avatar creates another one then.
     static RELEASED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -91,12 +87,10 @@ pub(crate) fn release_renderer() {
     RENDERER.take();
 }
 
-/// `None` without a renderer, as after the quit.
 pub(crate) fn tab_avatar(room: &RoomObject, scale: i32) -> Option<gdk::Texture> {
     #[expect(clippy::cast_precision_loss)]
     let size = (TAB_ICON * scale.max(1)) as f32;
     let bounds = graphene::Rect::new(0.0, 0.0, size, size);
-    // The buddy list rounds a room by 6 px of 32.
     let radius = if room.is_direct() {
         size / 2.0
     } else {
@@ -166,7 +160,6 @@ fn is_showing_room_avatar(setting: bool, high_contrast: bool) -> bool {
     setting && !high_contrast
 }
 
-/// Stores the handlers on `room` in `hold`, and the tab drops them on close.
 pub(crate) fn bind_tab_icon(
     page: &adw::TabPage,
     room: &RoomObject,

@@ -1,11 +1,11 @@
 unwrap_expect	66
 panic_family	1
-strong_capture	155
+strong_capture	154
 rc_refcell	47
 arc_mutex	12
 let_underscore	163
-dot_ok	607
-clone	3009
+dot_ok	620
+clone	3125
 std_fs_in_widgets	26
 unsafe_undocumented	0
 test_names_8_words	0
@@ -13,7 +13,7 @@ test_names_article	0
 test_names_audit_id	0
 fn_names_5_words	3
 fn_names_odd_vocab	14
-doc_comment_lines	7724
+doc_comment_lines	7837
 comment_because	0
 comment_semicolon	0
 module_doc_2_lines	714

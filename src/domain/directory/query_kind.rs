@@ -4,12 +4,10 @@ use super::super::matrix_uri::{self, Target};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum QueryKind {
-    /// A room ID or alias, and the servers the link says to join through.
     Room {
         target: OwnedRoomOrAliasId,
         via: Vec<OwnedServerName>,
     },
-    /// A link to a user, which Join a Room can't open.
     NotARoom,
     Search,
 }
@@ -27,8 +25,6 @@ pub(crate) fn read(text: &str) -> QueryKind {
     QueryKind::Search
 }
 
-/// The trimmed clipboard text, if it names one room. Other text, such as a long or
-/// multi-line copy, isn't used to fill the field.
 pub(crate) fn from_clipboard(text: &str) -> Option<String> {
     const LONGEST: usize = 512;
     let text = text.trim();

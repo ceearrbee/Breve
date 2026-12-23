@@ -1,7 +1,5 @@
-//! Declared size of a PNG, JPEG, GIF or WebP, read from its header with no decoder.
 //! The loaders of gdk-pixbuf decode in full before a size callback can stop them.
 
-/// `None` for another format or a header that ends early.
 pub(super) fn declared_size(bytes: &[u8]) -> Option<(u32, u32)> {
     png_size(bytes)
         .or_else(|| jpeg_size(bytes))
@@ -13,8 +11,6 @@ fn gif_size(bytes: &[u8]) -> Option<(u32, u32)> {
     super::gif::scan(bytes).map(|gif| (gif.width, gif.height))
 }
 
-// The canvas of a WebP: the VP8X extended header, or the frame header of a
-// simple lossless (VP8L) or lossy (VP8) file.
 fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
     if !bytes.starts_with(b"RIFF") || bytes.get(8..12)? != b"WEBP" {
         return None;
@@ -60,17 +56,13 @@ fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
         }
         let marker = *bytes.get(at + 1)?;
         match marker {
-            // Fill bytes before a marker.
             0xFF => at += 1,
-            // Markers with no length.
             0x01 | 0xD0..=0xD7 => at += 2,
-            // SOF0 to SOF15, without DHT, JPG and DAC.
             0xC0..=0xCF if !matches!(marker, 0xC4 | 0xC8 | 0xCC) => {
                 let height = be_u16(bytes, at + 5)?;
                 let width = be_u16(bytes, at + 7)?;
                 return Some((u32::from(width), u32::from(height)));
             }
-            // Start of scan or end of image before a frame.
             0xDA | 0xD9 => return None,
             _ => at += 2 + usize::from(be_u16(bytes, at + 2)?),
         }

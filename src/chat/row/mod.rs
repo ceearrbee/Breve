@@ -1,4 +1,4 @@
-//! [`ChatRow`], the timeline row widget: renders one timeline item and raises per-message actions.
+use gettextrs::gettext;
 
 use super::*;
 use crate::settings::{LineWidth, MessageStyle};
@@ -58,8 +58,7 @@ impl Default for ChatRow {
     }
 }
 
-// `space_color` owns every identity palette, so the buddy-list ring and the row's name color match
-// for one user.
+// `space_color` owns all identity palettes, so the buddy-list ring and the row name color match.
 use crate::domain::space_color::{sender_color_index, SENDER_COLOR_CLASSES, SENDER_RING_CLASSES};
 
 fn is_message_kind(kind: ItemKind) -> bool {
@@ -85,11 +84,6 @@ impl ChatRow {
         self.imp().on_action.replace(Some(Box::new(handler)));
     }
 
-    /// A row in a thread has no room marker for Mark Unread.
-    pub(crate) fn set_in_thread(&self, in_thread: bool) {
-        self.imp().in_thread.set(in_thread);
-    }
-
     /// Call at factory setup only, as a realized row that measures again makes the timeline bounce.
     pub(crate) fn set_direct_room(&self, direct: bool, zoom: f64) {
         self.imp().avatar_zoom.set(zoom);
@@ -97,15 +91,12 @@ impl ChatRow {
     }
 }
 
-/// IRC gutter width in pixels at zoom 1, for the time and nick. `width-request` is a minimum;
-/// the nick label is capped and ellipsizes at the start.
+/// Width in px at zoom 1. `width-request` is a minimum, so the nick label is capped and ellipsizes
+/// at the start.
 pub(crate) const IRC_GUTTER: i32 = 132;
 
-// Measure of the wide setting in characters. It is above the comfortable 45 to 75 and short of the
-// edge.
 const WIDE_MEASURE: i32 = 90;
 
-/// Shared by the timeline and the settings sample. Compact rows need no class.
 pub(crate) const fn list_class(style: MessageStyle) -> Option<&'static str> {
     match style {
         MessageStyle::Rows => None,
@@ -115,8 +106,7 @@ pub(crate) const fn list_class(style: MessageStyle) -> Option<&'static str> {
     }
 }
 
-/// Reading measure in characters (`-1` is no cap) and alignment of a message line. The bubble
-/// style keeps its own tighter cap under every choice. `own_right` puts own messages on the right.
+/// `-1` is no cap. The bubble style keeps its own tighter cap under every choice.
 pub(crate) fn body_measure(
     metrics: &crate::appearance::ThemeMetrics,
     style: MessageStyle,
@@ -146,7 +136,6 @@ pub(crate) const CARD_TITLE_MEASURE: i32 = 40;
 
 pub(crate) const THREAD_PREVIEW_MEASURE: i32 = 36;
 
-/// Scales `base` by how much wider than `comfortable` the body measure is, and no cap stays no cap.
 pub(crate) fn card_measure(base: i32, body: i32, comfortable: i32) -> i32 {
     if body < 0 {
         return -1;
@@ -157,8 +146,6 @@ pub(crate) fn card_measure(base: i32, body: i32, comfortable: i32) -> i32 {
     base * body / comfortable
 }
 
-/// Keys of `current` absent from `previous` animate in. `None` means a fresh bind or a recycled
-/// row, which plays no entrance on scroll.
 pub(super) fn entering_keys<T>(
     previous: Option<&std::collections::HashSet<String>>,
     current: &[(String, T)],
@@ -173,8 +160,6 @@ pub(super) fn entering_keys<T>(
         .collect()
 }
 
-/// Identity color of a row and where it applies (IRC name, ring, own message). The row keeps the
-/// applied paint, so a refresh changes only the differing classes. Each change costs a style pass.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct SenderPaint {
     color: Option<usize>,
@@ -221,17 +206,15 @@ impl SenderPaint {
 
 pub(super) use crate::domain::matrix_uri::localpart as local_part;
 
-/// Tooltip such as "alice, bob and 2 others reacted". Names are the local parts of the user IDs;
-/// beyond three, the tail collapses into an "others" count.
 #[expect(clippy::expect_used, reason = "build invariant")]
 pub(in crate::chat) fn reaction_tooltip(senders: &[String]) -> String {
     let names: Vec<&str> = senders.iter().map(|s| local_part(s)).collect();
     match names.as_slice() {
         [] => String::new(),
-        [one] => gettextrs::gettext("{name} reacted").replace("{name}", one),
+        [one] => gettext("{name} reacted").replace("{name}", one),
         _ if names.len() <= 3 => {
             let (last, head) = names.split_last().expect("len >= 2");
-            gettextrs::gettext("{names} and {last} reacted")
+            gettext("{names} and {last} reacted")
                 .replace("{names}", &head.join(", "))
                 .replace("{last}", last)
         }
@@ -255,15 +238,11 @@ pub(super) fn reply_label(count: u32) -> String {
     format!("💬 {replies}")
 }
 
-/// Returns `(aux-row, has-gap)`. A row with no message gets no message padding, and a leader with a
-/// break above it gets a small gap.
+/// Returns `(aux-row, has-gap)`.
 pub(crate) fn row_spacing_classes(is_message: bool, gap_visible: bool) -> (bool, bool) {
     (!is_message, is_message && gap_visible)
 }
 
-/// Label and tooltip of a room-events run's arrow. Collapsed: a summary by kind (or its count),
-/// tooltip "Show room events". Expanded: what the arrow does (collapse, or close an open room),
-/// tooltip the summary. No glyph is used, as one reads as a sent message.
 pub(super) fn technical_summary_label(
     summary: &str,
     count: u32,
@@ -272,9 +251,9 @@ pub(super) fn technical_summary_label(
 ) -> (String, Option<String>) {
     if expanded {
         let action = if open {
-            gettextrs::gettext("Hide room events")
+            gettext("Hide room events")
         } else {
-            gettextrs::gettext("Collapse room events")
+            gettext("Collapse room events")
         };
         return (action, (!summary.is_empty()).then(|| summary.to_owned()));
     }
@@ -283,10 +262,9 @@ pub(super) fn technical_summary_label(
     } else {
         summary.to_owned()
     };
-    (label, Some(gettextrs::gettext("Show room events")))
+    (label, Some(gettext("Show room events")))
 }
 
-/// Runs `row.<name>` on the newest message under `root` that takes it, for the string editor.
 #[cfg(feature = "string-pick")]
 pub(crate) fn run_newest_message_action(root: &gtk::Widget, name: &str) -> Result<(), String> {
     fn rows(widget: &gtk::Widget, found: &mut Vec<ChatRow>) {

@@ -11,7 +11,6 @@ use crate::support::session_scope::{LocalScoped, LocalScopedKey};
 use crate::support::ttl::{Lookup, SharedCache};
 
 const FRESH_FOR: Duration = Duration::from_mins(10);
-// Kept short: a ban list bot adds rules during a spam wave.
 const SCAN_FRESH_FOR: Duration = Duration::from_mins(1);
 const MISS_FOR: Duration = Duration::from_mins(1);
 
@@ -24,12 +23,10 @@ thread_local! {
     static SNAPSHOT: LocalScoped<SharedCache<(), Option<Arc<Snapshot>>>> = const { LocalScoped::new(|| SharedCache::new(SCAN_FRESH_FOR).with_miss_for(MISS_FOR)) };
     static ASKED: Cache<Asked> = const { LocalScoped::new(|| SharedCache::new(FRESH_FOR).with_miss_for(MISS_FOR)) };
     static SUSPECTS: LocalScoped<HashSet<String>> = const { LocalScoped::new(HashSet::new) };
-    // A change to `SUSPECTS` reruns these filters.
     static FILTERS: std::cell::RefCell<Vec<glib::WeakRef<gtk::CustomFilter>>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Rooms shared with the inviter; `None` if the homeserver can't say.
 pub(crate) fn shared_rooms(invite: &Room) -> Lookup<Option<usize>> {
     let invite = invite.clone();
     SharedCache::start(
@@ -52,10 +49,8 @@ pub(crate) fn shared_rooms(invite: &Room) -> Lookup<Option<usize>> {
     )
 }
 
-/// Ban list rooms from the moderation settings, as IDs or aliases. Only a cache miss calls it.
 pub(crate) type ListsOf = fn(&Room) -> Vec<String>;
 
-// Store scan of the joined rooms, independent of the inviter.
 fn snapshot(invite: &Room, lists: ListsOf) -> Lookup<Option<Arc<Snapshot>>> {
     let invite = invite.clone();
     SharedCache::start(&SNAPSHOT, (), Option::is_some, move || {
@@ -71,7 +66,6 @@ fn snapshot(invite: &Room, lists: ListsOf) -> Lookup<Option<Arc<Snapshot>>> {
     })
 }
 
-/// Computed locally with no request. A ban or a rule moves the invite to Possible Spam.
 pub(crate) fn stored(invite: &Room, lists: ListsOf) -> Lookup<Option<Stored>> {
     let invite = invite.clone();
     let id = invite.room_id().to_string();
@@ -89,8 +83,8 @@ pub(crate) fn stored(invite: &Room, lists: ListsOf) -> Lookup<Option<Stored>> {
             })
             .await
             .unwrap_or_default();
-            // Only a match marks the invite. A later read that misses a ban found by an
-            // earlier read doesn't unmark it.
+            // Only a match marks the invite. A later read that misses an earlier ban doesn't unmark
+            // it.
             if stored.as_ref().is_some_and(|stored| stored.risk.folds()) {
                 mark_in(session, &id, true);
             }
@@ -100,9 +94,7 @@ pub(crate) fn stored(invite: &Room, lists: ListsOf) -> Lookup<Option<Stored>> {
     })
 }
 
-/// Asks the homeserver, following [`stored`], and adds the shared room count. It makes requests, so
-/// only opening the invite calls it. An incomplete answer is cached only for the miss
-/// time, and a later open asks again.
+/// It makes requests, so only opening the invite calls it.
 pub(crate) fn asked(invite: &Room, lists: ListsOf) -> Lookup<Option<Asked>> {
     let invite = invite.clone();
     let id = invite.room_id().to_string();
@@ -133,7 +125,6 @@ pub(crate) fn asked(invite: &Room, lists: ListsOf) -> Lookup<Option<Asked>> {
     })
 }
 
-// True when every room and list answered.
 #[expect(
     clippy::ref_option,
     reason = "the keep test of `SharedCache` takes `&V`"
@@ -156,7 +147,6 @@ pub(crate) fn mark(room_id: &str, suspect: bool) {
 }
 
 // A lookup that finishes after its session (`generation`) ended marks nothing in the next one.
-// A change reruns each split filter.
 fn mark_in(generation: u64, room_id: &str, suspect: bool) {
     let changed = SUSPECTS.with_borrow_mut_in(generation, |suspects| {
         if suspect {

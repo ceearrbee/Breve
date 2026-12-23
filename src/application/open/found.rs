@@ -1,12 +1,8 @@
-//! Opens what an async lookup found. Only the latest open acts, so a slow lookup that a later
-//! click replaced opens nothing.
-
 use glib::prelude::*;
 
 use crate::matrix::HitTarget;
 
-/// Opens the thread `thread`, or else the message `event_id`, for the open `stamp`. Does
-/// nothing once a later open has replaced the stamp. Returns true if it opened.
+/// Returns true if it opened. Nothing opens once a later open has replaced `stamp`.
 pub(crate) fn open_found<T>(
     this: &T,
     stamp: u64,
@@ -22,7 +18,6 @@ pub(crate) fn open_found<T>(
     true
 }
 
-/// Awaits `lookup`, then calls [`open_found`] if `this` is still alive.
 pub(crate) fn open_after_lookup<T: ObjectType>(
     this: &T,
     stamp: u64,

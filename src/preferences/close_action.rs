@@ -1,6 +1,3 @@
-//! Rows for the buddy list's close action and for opening Breve at login.
-//! The close dialog can stop asking, but the close action row makes it ask again.
-
 use adw::prelude::*;
 
 use crate::settings::CloseAction;

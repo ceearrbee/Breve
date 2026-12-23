@@ -1,12 +1,10 @@
-//! Rebindable keys. An action's keys are the table default or the user's choice, and an
-//! empty choice turns the keys off. The functions are pure, and the setting and GTK live elsewhere.
+//! An empty choice turns an action's keys off.
 
 use std::collections::BTreeMap;
 
 use crate::support::i18n::N_;
 
-/// Keys that a focused row or text field handles itself, with what each does. Application
-/// keys act first. Binding an action to one would take it from the field.
+/// Application keys act first, so binding an action to one of these takes it from the field.
 /// `chat::tests::owned_keys` checks this table against the row and composer handlers.
 pub(crate) const OWNED_KEYS: &[(&str, &str)] = &[
     ("<Control>r", N_("Reply")),
@@ -44,7 +42,6 @@ pub(crate) const OWNED_KEYS: &[(&str, &str)] = &[
     ("<Control><Shift>KP_Enter", N_("Text field")),
 ];
 
-/// The user's choice if there is one, else `defaults`. An empty choice means no key.
 pub(crate) fn keys_of(
     action: &str,
     defaults: &[&str],
@@ -57,9 +54,7 @@ pub(crate) fn keys_of(
     }
 }
 
-/// The action other than `action` that holds `key`, if any. `current` lists each action's
-/// keys. Modifier order changes a key's text. The caller passes each key in the form
-/// GTK writes.
+/// Modifier order changes a key's text, so the caller passes each key in the form GTK writes.
 pub(crate) fn holder<'a>(
     action: &str,
     key: &str,
@@ -72,7 +67,7 @@ pub(crate) fn holder<'a>(
         .map(|(other, _)| *other)
 }
 
-/// Needs a modifier or a function key. A bare letter would be taken from every text field.
+/// A bare letter would be taken from every text field.
 pub(crate) fn can_bind(key: &str, has_modifier: bool) -> bool {
     has_modifier || is_function_key(key)
 }

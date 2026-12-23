@@ -1,48 +1,50 @@
-//! Buttons of a message notification and what a press asks for. The desktop returns the action
-//! key, or the typed text when it has the KDE `inline-reply` capability.
-
-use matrix_sdk::ruma::OwnedRoomId;
+use gettextrs::gettext;
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
 
 const OPEN: &str = "default";
 const MARK_READ: &str = "mark-read";
 const REPLY: &str = "reply";
 const DECLINE: &str = "decline";
-/// Key that a desktop with the KDE extension shows as a reply field.
 pub(crate) const INLINE_REPLY: &str = "inline-reply";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum NotifAction {
     Open,
     MarkRead,
-    /// Opens the room with the cursor in the composer.
     Reply,
-    /// Text to send to the room. It is never logged.
+    /// Text to send to the room. Never log it.
     ReplyText(String),
     Decline,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NotifThread {
+    pub root: OwnedEventId,
+    pub latest: OwnedEventId,
 }
 
 /// `token` is the activation token that lets the window take focus on Wayland.
 #[derive(Debug, Clone)]
 pub(crate) struct NotifEvent {
     pub room_id: OwnedRoomId,
+    pub thread: Option<NotifThread>,
     pub action: NotifAction,
     pub token: Option<String>,
 }
 
-/// `(key, label)` pairs in the order of the spec's flat list. An invite only opens, as there is
-/// nothing to read or answer.
+/// `(key, label)` pairs in the order of the spec's flat list.
 pub(crate) fn buttons(
     is_invite: bool,
     inline_reply: bool,
     ring: bool,
 ) -> Vec<(&'static str, String)> {
-    let mut buttons = vec![(OPEN, gettextrs::gettext("Open"))];
+    let mut buttons = vec![(OPEN, gettext("Open"))];
     if ring {
-        buttons.push((DECLINE, gettextrs::gettext("Decline")));
+        buttons.push((DECLINE, gettext("Decline")));
     } else if !is_invite {
-        buttons.push((MARK_READ, gettextrs::gettext("Mark as Read")));
+        buttons.push((MARK_READ, gettext("Mark as Read")));
         let reply = if inline_reply { INLINE_REPLY } else { REPLY };
-        buttons.push((reply, gettextrs::gettext("Reply")));
+        buttons.push((reply, gettext("Reply")));
     }
     buttons
 }

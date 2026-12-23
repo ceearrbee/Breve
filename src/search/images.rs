@@ -1,5 +1,3 @@
-//! Openverse image search (keyless): openly licensed images with a thumbnail and a source URL.
-
 use serde::Deserialize;
 
 use super::ImageResult;
@@ -16,7 +14,6 @@ struct Item {
     title: String,
     #[serde(default)]
     url: String,
-    // A thumbnail from Openverse, for the grid. An item with none is not shown.
     #[serde(default)]
     thumbnail: String,
 }
@@ -28,7 +25,6 @@ fn build_query_url(query: &str) -> String {
     )
 }
 
-// Drops entries with no URL or no thumbnail.
 fn parse(json: &str) -> Result<Vec<ImageResult>, String> {
     let response: Response = serde_json::from_str(json).map_err(|error| error.to_string())?;
     Ok(response

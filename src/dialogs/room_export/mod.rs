@@ -1,11 +1,9 @@
-//! Export dialog, a form that also shows progress and the result. Closing it doesn't stop the
-//! export, and a notification reports when it ends. Open it with [`present`].
-
 mod form;
 pub(crate) mod live;
 mod pages;
 mod text;
 
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
@@ -28,12 +26,19 @@ const PROGRESS: &str = "progress";
 const RESULT: &str = "result";
 
 pub(crate) fn present(parent: &impl IsA<gtk::Widget>, room: &matrix_sdk::Room, room_name: &str) {
-    let ui = Ui::new(parent.as_ref(), room.clone(), room_name);
-    ui.present();
+    let show = {
+        let (parent, room, name) = (parent.as_ref().clone(), room.clone(), room_name.to_owned());
+        move || Ui::new(&parent, room, &name).present()
+    };
+    if crate::matrix::media_preview::parent_hides(room) {
+        let limit = crate::domain::parental::Limit::PrivateMedia;
+        crate::support::parent_prompt::when_allowed(parent.as_ref(), limit, show);
+    } else {
+        show();
+    }
 }
 
-// Handlers hold it weakly, the dialog holds it while shown, and a running export holds it until
-// it ends.
+// Handlers hold `Ui` weakly. A running export holds it strongly until it ends.
 #[derive(Debug)]
 struct Ui {
     dialog: adw::Dialog,
@@ -53,11 +58,11 @@ struct Ui {
 
 impl Ui {
     fn new(parent: &gtk::Widget, room: matrix_sdk::Room, room_name: &str) -> Rc<Self> {
-        let title = adw::WindowTitle::new(&gettextrs::gettext("Export Conversation"), room_name);
+        let title = adw::WindowTitle::new(&gettext("Export Conversation"), room_name);
         let header = adw::HeaderBar::builder().title_widget(&title).build();
-        let cancel = gtk::Button::with_label(&gettextrs::gettext("Cancel"));
+        let cancel = gtk::Button::with_label(&gettext("Cancel"));
         let export = gtk::Button::builder()
-            .label(gettextrs::gettext("Export…"))
+            .label(gettext("Export…"))
             .css_classes(["suggested-action"])
             .build();
         header.pack_start(&cancel);
@@ -76,7 +81,7 @@ impl Ui {
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&stack));
         let dialog = adw::Dialog::builder()
-            .title(gettextrs::gettext("Export Conversation"))
+            .title(gettext("Export Conversation"))
             .content_width(crate::support::dialog::FORM_WIDTH)
             .child(&toolbar)
             .build();
@@ -124,8 +129,6 @@ impl Ui {
                 }
             })
         ));
-        // Enter activates Export through the default widget, unless the focused widget handles the
-        // key itself (a button or a choice).
         self.dialog.set_default_widget(Some(&self.export));
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -145,7 +148,6 @@ impl Ui {
     }
 
     fn present(self: &Rc<Self>) {
-        // If the parent is gone or hidden, use a visible window, or activate the app to show one.
         let parent = crate::support::toast::toast_target(self.parent.upgrade())
             .or_else(|| crate::support::toast::shown_window().map(Cast::upcast));
         let Some(parent) = parent else {
@@ -195,11 +197,9 @@ impl Ui {
             }
         });
         self.dialog.present(Some(parent));
-        // Focus Export first. Enter then starts the export instead of pressing Cancel.
         self.dialog.set_focus(Some(&self.export));
     }
 
-    // Only the form page shows Cancel and Export.
     fn show_page(&self, name: &str) {
         let on_form = name == FORM;
         self.cancel.set_visible(on_form);
@@ -210,8 +210,6 @@ impl Ui {
         self.stack.set_visible_child_name(name);
     }
 
-    // Allows one file chooser at a time. Export stays disabled until the user cancels it or the
-    // form shows again. A second press does nothing.
     fn begin_ask(&self) -> bool {
         let on_form = self
             .stack
@@ -224,9 +222,8 @@ impl Ui {
         true
     }
 
-    // Suggested name and file filter match the options. An export with a media folder asks for a
-    // folder: a sandbox grants access only to what the user picks. The folder beside a chosen
-    // file isn't writable.
+    // An export with a media folder asks for a folder: a sandbox grants only what the user picks,
+    // so the folder beside a chosen file isn't writable.
     fn ask_where(self: &Rc<Self>) {
         if !self.begin_ask() {
             return;
@@ -234,7 +231,7 @@ impl Ui {
         let options = self.form.options().for_target(true);
         let window = self.dialog.root().and_downcast::<gtk::Window>();
         let weak = Rc::downgrade(self);
-        let title = gettextrs::gettext("Export Conversation");
+        let title = gettext("Export Conversation");
         if options.asks_for_folder() {
             crate::support::files::ask_folder(window.as_ref(), &title, move |folder| {
                 with(&weak, |ui| match folder {
@@ -245,11 +242,12 @@ impl Ui {
             return;
         }
         let name = crate::matrix::export_file_name(&self.room_name, options);
+        let (label, mime) = save_type(options);
         crate::support::files::ask_save_or_cancel(
             window.as_ref(),
             &title,
             &name,
-            &kinds_of(options),
+            &Kinds::new(&label, &[mime]),
             move |chosen| {
                 with(&weak, |ui| match chosen {
                     Some(chosen) => ui.start(options, chosen),
@@ -259,7 +257,6 @@ impl Ui {
         );
     }
 
-    // Exports into `folder` under an unused name, with its media folder beside it.
     fn start_in_folder(self: &Rc<Self>, options: ExportOptions, folder: gtk::gio::File) {
         let ui = Rc::clone(self);
         let room_name = self.room_name.clone();
@@ -337,7 +334,6 @@ impl Ui {
         });
     }
 
-    // Also posts a notification if the dialog is closed.
     fn finish(
         self: &Rc<Self>,
         outcome: &Result<ExportSummary, ExportFailure>,
@@ -355,15 +351,12 @@ impl Ui {
                 let body =
                     text::result_body(summary, page_name, folder.as_deref(), options.media.cap);
                 self.show_success(&body, page);
-                (gettextrs::gettext("Conversation Exported"), body)
+                (gettext("Conversation Exported"), body)
             }
             Err(failure) => {
                 tracing::warn!(?failure, "room export did not finish");
                 self.show_failure(*failure);
-                (
-                    gettextrs::gettext("Export Failed"),
-                    text::failure_reason(*failure),
-                )
+                (gettext("Export Failed"), text::failure_reason(*failure))
             }
         };
         if self.closed.get() && *outcome != Err(ExportFailure::Stopped) {
@@ -376,23 +369,21 @@ impl Ui {
         if let Some(page) = page {
             {
                 let shown = page.clone();
-                buttons.push(
-                    self.button(&gettextrs::gettext("Show in Folder"), move |ui| {
-                        show_in_folder(&ui.dialog, &shown);
-                    }),
-                );
+                buttons.push(self.button(&gettext("Show in Folder"), move |ui| {
+                    show_in_folder(&ui.dialog, &shown);
+                }));
             }
-            buttons.push(self.button(&gettextrs::gettext("Open"), move |ui| {
+            buttons.push(self.button(&gettext("Open"), move |ui| {
                 crate::chat::open_own_file(&ui.dialog, &page);
             }));
         } else {
-            buttons.push(self.button(&gettextrs::gettext("Close"), |ui| {
+            buttons.push(self.button(&gettext("Close"), |ui| {
                 ui.dialog.close();
             }));
         }
         self.result.show(
             "object-select-symbolic",
-            &gettextrs::gettext("Conversation Exported"),
+            &gettext("Conversation Exported"),
             body,
             &buttons,
         );
@@ -400,15 +391,15 @@ impl Ui {
     }
 
     fn show_failure(self: &Rc<Self>, failure: ExportFailure) {
-        let close = self.button(&gettextrs::gettext("Close"), |ui| {
+        let close = self.button(&gettext("Close"), |ui| {
             ui.dialog.close();
         });
-        let again = self.button(&gettextrs::gettext("Try Again"), |ui| {
+        let again = self.button(&gettext("Try Again"), |ui| {
             ui.show_page(FORM);
         });
         self.result.show(
             "dialog-warning-symbolic",
-            &gettextrs::gettext("Export Failed"),
+            &gettext("Export Failed"),
             &text::failure_reason(failure),
             &[close, again],
         );
@@ -423,7 +414,7 @@ impl Ui {
     }
 
     fn notify(self: &Rc<Self>, title: String, body: String) {
-        let button = gettextrs::gettext("Show");
+        let button = gettext("Show");
         let (pressed, mut press) = tokio::sync::mpsc::unbounded_channel();
         crate::support::runtime::spawn_detached(async move {
             if let Err(error) =
@@ -448,7 +439,6 @@ fn with(weak: &Weak<Ui>, action: impl FnOnce(&Rc<Ui>)) {
     }
 }
 
-// On failure, removes what the export wrote.
 async fn settle(
     chosen: &Chosen,
     staging: PathBuf,
@@ -457,7 +447,7 @@ async fn settle(
     if chosen.settle(&staging).await.is_ok() {
         return Ok(summary);
     }
-    // The error includes the path and isn't logged.
+    // The error includes the path, so don't log it.
     tracing::warn!("failed to move export into place");
     let folder = summary.folder.clone();
     crate::support::runtime::spawn_blocking_tokio(move || {
@@ -468,14 +458,9 @@ async fn settle(
     Err(ExportFailure::Other)
 }
 
-fn kinds_of(options: ExportOptions) -> Kinds {
-    let (label, mime) = save_type(options);
-    Kinds::new(&label, &[mime])
-}
-
 fn save_type(options: ExportOptions) -> (String, &'static str) {
     if options.packaging() == ExportPackaging::Zip {
-        return (gettextrs::gettext("ZIP file"), "application/zip");
+        return (gettext("ZIP file"), "application/zip");
     }
     let mime = match options.format {
         ExportFormat::Html => "text/html",
@@ -492,6 +477,15 @@ fn save_type(options: ExportOptions) -> (String, &'static str) {
 }
 
 fn show_in_folder(dialog: &adw::Dialog, page: &Path) {
+    // Gated by Parental Controls, as the file manager opens any file in any app.
+    let (again, held) = (dialog.clone(), page.to_owned());
+    if crate::support::parent_prompt::refuses(
+        Some(dialog.upcast_ref()),
+        crate::domain::parental::Limit::Links,
+        move || show_in_folder(&again, &held),
+    ) {
+        return;
+    }
     let launcher = gtk::FileLauncher::new(Some(&gtk::gio::File::for_path(page)));
     let window = dialog.root().and_downcast::<gtk::Window>();
     let anchor = dialog.clone();
@@ -502,7 +496,7 @@ fn show_in_folder(dialog: &adw::Dialog, page: &Path) {
             if result.is_err() {
                 crate::support::widgets::toast_near(
                     &anchor,
-                    &gettextrs::gettext("No app can open this folder"),
+                    &gettext("No app can open this folder"),
                 );
             }
         },
@@ -529,11 +523,9 @@ mod tests {
     fn mock_room() -> (impl Sized, matrix_sdk::Room) {
         let runtime = crate::test_support::current_runtime();
         runtime.block_on(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(
-                &server,
-                matrix_sdk::ruma::room_id!("!export:localhost"),
-            )
+            let (server, room) = crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!(
+                "!export:localhost"
+            ))
             .await;
             (server, room)
         })

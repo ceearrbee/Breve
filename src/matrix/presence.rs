@@ -1,10 +1,10 @@
-//! Classic Matrix presence. The `m.status` line lives in [`crate::matrix::extended_profile`].
 //! [`publish`] runs at session start so the first sync carries `set_presence`.
 
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::Client;
 
 fn state_for(choice: &str) -> PresenceState {
+    let choice = crate::settings::shown_presence(choice);
     match choice {
         "away" => PresenceState::Unavailable,
         crate::settings::HIDDEN_PRESENCE => PresenceState::Offline,

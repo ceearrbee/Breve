@@ -1,5 +1,4 @@
-//! Text of a capability request: one line per thing the widget can do, built from the
-//! capability strings (MSC2762) that the SDK serializes.
+use gettextrs::gettext;
 
 const SEND_EVENT: &str = "org.matrix.msc2762.send.event";
 const READ_EVENT: &str = "org.matrix.msc2762.receive.event";
@@ -12,26 +11,22 @@ const UPDATE_DELAYED: &str = "org.matrix.msc4157.update_delayed_event";
 const DOWNLOAD_FILE: &str = "org.matrix.msc4039.download_file";
 const RTC_TRANSPORTS: &str = "org.matrix.msc4515.rtc_transports";
 
-/// Granted without a question: it tells the client something and gives the widget nothing.
 pub(crate) const SILENT: &[&str] = &["io.element.requires_client"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Line {
     pub(crate) text: String,
     pub(crate) capabilities: Vec<String>,
-    /// Whether the check starts on. The overflow line starts off and names no capability.
     pub(crate) checked: bool,
 }
 
 pub(crate) fn personal_line() -> String {
-    gettextrs::gettext("See your user ID, name, and picture")
+    gettext("See your user ID, name, and picture")
 }
 
-/// Maximum lines the question shows. The rest collapse into one last line, which starts unchecked.
 pub(crate) const MAX_LINES: usize = 40;
 
-/// Lines for `asked`, ordered by each line's first capability. Capabilities with the same text
-/// share a line. Past [`MAX_LINES`], one line holds the rest so a flood can't freeze the dialog.
+/// Past [`MAX_LINES`], one line holds the rest so a flood can't freeze the dialog.
 pub(crate) fn lines(asked: &[String]) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -55,7 +50,7 @@ pub(crate) fn lines(asked: &[String]) -> Vec<Line> {
         let rest = out.split_off(MAX_LINES);
         let count = rest.len();
         out.push(Line {
-            text: gettextrs::gettext("{} more permissions").replace("{}", &count.to_string()),
+            text: gettext("{} more permissions").replace("{}", &count.to_string()),
             capabilities: rest
                 .into_iter()
                 .flat_map(|line| line.capabilities)
@@ -76,52 +71,52 @@ fn describe(capability: &str) -> String {
         SEND_EVENT => send_event(event_type),
         READ_STATE => read_state(event_type),
         SEND_STATE => send_state(event_type),
-        READ_TODEVICE | SEND_TODEVICE => gettextrs::gettext("Read and send device messages"),
-        SEND_DELAYED | UPDATE_DELAYED => gettextrs::gettext("Send messages later"),
-        DOWNLOAD_FILE => gettextrs::gettext("Download files"),
-        RTC_TRANSPORTS => gettextrs::gettext("Find your homeserver's call servers"),
+        READ_TODEVICE | SEND_TODEVICE => gettext("Read and send device messages"),
+        SEND_DELAYED | UPDATE_DELAYED => gettext("Send messages later"),
+        DOWNLOAD_FILE => gettext("Download files"),
+        RTC_TRANSPORTS => gettext("Find your homeserver's call servers"),
         _ => capability.to_owned(),
     }
 }
 
 fn read_event(event_type: &str) -> String {
     match event_type {
-        "m.room.message" => gettextrs::gettext("Read messages in this room"),
-        "m.reaction" => gettextrs::gettext("Read reactions in this room"),
-        "m.sticker" => gettextrs::gettext("Read stickers in this room"),
-        other => gettextrs::gettext("Read events of type {}").replace("{}", other),
+        "m.room.message" => gettext("Read messages in this room"),
+        "m.reaction" => gettext("Read reactions in this room"),
+        "m.sticker" => gettext("Read stickers in this room"),
+        other => gettext("Read events of type {}").replace("{}", other),
     }
 }
 
 fn send_event(event_type: &str) -> String {
     match event_type {
-        "m.room.message" => gettextrs::gettext("Send messages as you"),
-        "m.reaction" => gettextrs::gettext("Send reactions as you"),
-        "m.sticker" => gettextrs::gettext("Send stickers as you"),
-        "m.room.redaction" => gettextrs::gettext("Delete messages as you"),
-        other => gettextrs::gettext("Send events of type {} as you").replace("{}", other),
+        "m.room.message" => gettext("Send messages as you"),
+        "m.reaction" => gettext("Send reactions as you"),
+        "m.sticker" => gettext("Send stickers as you"),
+        "m.room.redaction" => gettext("Delete messages as you"),
+        other => gettext("Send events of type {} as you").replace("{}", other),
     }
 }
 
 fn read_state(event_type: &str) -> String {
     match event_type {
-        "m.room.name" => gettextrs::gettext("Read room name"),
-        "m.room.topic" => gettextrs::gettext("Read room topic"),
-        "m.room.member" => gettextrs::gettext("Read room members"),
-        "m.room.avatar" => gettextrs::gettext("Read room picture"),
-        other => gettextrs::gettext("Read room setting {}").replace("{}", other),
+        "m.room.name" => gettext("Read room name"),
+        "m.room.topic" => gettext("Read room topic"),
+        "m.room.member" => gettext("Read room members"),
+        "m.room.avatar" => gettext("Read room picture"),
+        other => gettext("Read room setting {}").replace("{}", other),
     }
 }
 
 fn send_state(event_type: &str) -> String {
     match event_type {
-        "m.room.name" => gettextrs::gettext("Change room name"),
-        "m.room.topic" => gettextrs::gettext("Change room topic"),
-        "m.room.avatar" => gettextrs::gettext("Change room picture"),
-        "m.room.member" => gettextrs::gettext("Invite, remove, and ban people in this room as you"),
-        "m.room.power_levels" => gettextrs::gettext("Change permissions in this room"),
-        "m.room.join_rules" => gettextrs::gettext("Change who can join this room"),
-        other => gettextrs::gettext("Change room setting {}").replace("{}", other),
+        "m.room.name" => gettext("Change room name"),
+        "m.room.topic" => gettext("Change room topic"),
+        "m.room.avatar" => gettext("Change room picture"),
+        "m.room.member" => gettext("Invite, remove, and ban people in this room as you"),
+        "m.room.power_levels" => gettext("Change permissions in this room"),
+        "m.room.join_rules" => gettext("Change who can join this room"),
+        other => gettext("Change room setting {}").replace("{}", other),
     }
 }
 

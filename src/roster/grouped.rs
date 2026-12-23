@@ -1,6 +1,7 @@
 //! The grouped layout is one list with a heading row, then its rooms, for each group. Only a direct
 //! child of a scrolled window binds every row, while inside a box a `GtkListView` binds about 200.
 
+use gettextrs::gettext;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -33,13 +34,13 @@ impl Group {
 
     fn title(self) -> String {
         match self {
-            Self::Invites => gettextrs::gettext("Invites"),
-            Self::ServerNotices => gettextrs::gettext("Server Notices"),
-            Self::PossibleSpam => gettextrs::gettext("Possible Spam"),
-            Self::Direct => gettextrs::gettext("Direct Messages"),
-            Self::Favourites => gettextrs::gettext("Favorites"),
-            Self::Rooms => gettextrs::gettext("Rooms"),
-            Self::LowPriority => gettextrs::gettext("Low Priority"),
+            Self::Invites => gettext("Invites"),
+            Self::ServerNotices => gettext("Server Notices"),
+            Self::PossibleSpam => gettext("Possible Spam"),
+            Self::Direct => gettext("Direct Messages"),
+            Self::Favourites => gettext("Favorites"),
+            Self::Rooms => gettext("Rooms"),
+            Self::LowPriority => gettext("Low Priority"),
         }
     }
 
@@ -47,12 +48,10 @@ impl Group {
         matches!(self, Self::Invites | Self::ServerNotices | Self::Favourites)
     }
 
-    // An invite waits for an answer. Its group doesn't collapse and has no count.
     fn collapses(self) -> bool {
         self != Self::Invites
     }
 
-    // Possible Spam starts closed. The user opens it on purpose.
     fn starts_open(self) -> bool {
         !matches!(self, Self::LowPriority | Self::PossibleSpam)
     }
@@ -85,10 +84,8 @@ mod heading_imp {
         pub accent: Cell<bool>,
         #[property(get, set)]
         pub collapses: Cell<bool>,
-        /// Rooms of the group after the search and filters.
         #[property(get, set)]
         pub count: Cell<u32>,
-        /// Unread messages in the group's rooms, also while collapsed.
         #[property(get, set)]
         pub unread: Cell<u32>,
         #[property(get, set)]
@@ -120,8 +117,6 @@ impl GroupHeading {
     }
 }
 
-/// One model with a heading, then the group's rooms while it is open. A room expands to show
-/// its threads. A group with no rooms shows no heading.
 pub(super) fn grouped_model(roster: &Roster) -> gtk::TreeListModel {
     let groups = gio::ListStore::new::<gio::ListModel>();
     for group in Group::ALL {
@@ -160,7 +155,6 @@ fn group_part(group: Group, rooms: &gtk::FilterListModel) -> gtk::FlattenListMod
         }
     );
     total();
-    // A catch-up sync changes rooms one at a time, and the total reads every room.
     let total = crate::support::debounce::coalesce(0, total);
     let show = glib::clone!(
         #[strong]
@@ -191,17 +185,13 @@ fn group_part(group: Group, rooms: &gtk::FilterListModel) -> gtk::FlattenListMod
         body,
         #[weak]
         rooms,
-        move |heading| body_follows(heading, &body, &rooms)
+        move |heading| body.set_model(heading.expanded().then_some(&rooms))
     ));
 
     let parts = gio::ListStore::new::<gio::ListModel>();
     parts.append(&slot);
     parts.append(&body);
     gtk::FlattenListModel::new(Some(parts))
-}
-
-fn body_follows(heading: &GroupHeading, body: &gtk::FilterListModel, rooms: &gtk::FilterListModel) {
-    body.set_model(heading.expanded().then_some(rooms));
 }
 
 pub(super) fn toggle(item: &glib::Object) -> bool {
@@ -249,8 +239,6 @@ mod row_imp {
 }
 
 glib::wrapper! {
-    /// A heading, an invite or a room with its threads. Each kind of child is built the
-    /// first time the row shows one.
     pub struct GroupRow(ObjectSubclass<row_imp::GroupRow>)
         @extends adw::Bin, gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
@@ -271,7 +259,6 @@ pub enum RowKind {
     Invite,
 }
 
-// Defined in `src/style/list.css`.
 const ROW_CLASSES: [&str; 3] = ["group-heading", "plain", "group-invite"];
 
 impl RowKind {
@@ -307,7 +294,6 @@ impl GroupRow {
             .and_downcast_ref::<RoomObject>()
             .filter(|r| r.is_invite())
         {
-            // An invite is answered through its own buttons, and a click opens nothing.
             item.set_activatable(false);
             self.set_kind(RowKind::Invite);
             let invite = self.imp().invite.get_or_init(InviteRow::default);
@@ -324,8 +310,6 @@ impl GroupRow {
         room.bind(item, list_row);
     }
 
-    // Sets the accessible text of the focusable list item of `heading` and keeps it
-    // current. The badge and the count are numbers only.
     fn bind_heading_label(&self, item: &gtk::ListItem, heading: &GroupHeading) {
         let item = item.downgrade();
         let update = move |heading: &GroupHeading| {
@@ -350,9 +334,8 @@ impl GroupRow {
         self.style_list_row();
     }
 
-    // Adds the class of the row kind for `src/style/list.css`. Only on a realized row:
-    // during its first bind the list row is not in the list yet and holds a floating
-    // reference, which a Rust handle sinks and then frees.
+    // Add the row kind class only on a realized row: during the first bind the list row holds a
+    // floating reference, which a Rust handle sinks and then frees.
     fn style_list_row(&self) {
         if !self.is_realized() {
             return;
@@ -385,7 +368,6 @@ impl GroupRow {
         }
         let (expander, words, title, count, unread) = self.imp().heading.get_or_init(build_heading);
         self.set_child(Some(expander));
-        // The avatars-only stage removes the text (see `collapse::restyle`).
         words.set_visible(!avatars);
         title.set_label(&heading.title());
         title.set_class("breve-ink", heading.accent());
@@ -401,7 +383,7 @@ impl GroupRow {
                 .build(),
             heading
                 .bind_property("unread", unread, "label")
-                .transform_to(|_, count: u32| crate::domain::unread::badge(count))
+                .transform_to(|_, count: u32| super::tree_row::count_text(count))
                 .sync_create()
                 .build(),
             heading
@@ -418,8 +400,6 @@ impl GroupRow {
         self.imp().bindings.replace(bindings);
     }
 
-    /// At the avatars stage a heading shows no text. Its name becomes a tooltip, and an
-    /// invite shows only its avatar.
     pub(super) fn restyle(&self, avatars: bool) {
         let imp = self.imp();
         let heading = imp
@@ -452,8 +432,6 @@ impl GroupRow {
     }
 }
 
-// Expander with no child, showing the arrow, the title and the count. The row takes the click
-// and the expander takes none.
 fn build_heading() -> (gtk::Expander, gtk::Box, gtk::Label, gtk::Label, gtk::Label) {
     let title = gtk::Label::builder().xalign(0.0).hexpand(true).build();
     title.add_css_class("roster-section");
@@ -485,7 +463,6 @@ fn unread_tooltip(count: u32) -> String {
     )
 }
 
-// Accessible text of a heading row. `count` is `None` for a group that does not collapse.
 fn heading_announcement(title: &str, count: Option<u32>, unread: u32, expanded: bool) -> String {
     let Some(count) = count else {
         return crate::domain::announce::sentences([title.to_owned()]);
@@ -495,14 +472,13 @@ fn heading_announcement(title: &str, count: Option<u32>, unread: u32, expanded: 
         crate::support::i18n::ngettext("{n} conversation", "{n} conversations", count),
         super::tree_row::unread_words(unread),
         if expanded {
-            gettextrs::gettext("Open")
+            gettext("Open")
         } else {
-            gettextrs::gettext("Closed")
+            gettext("Closed")
         },
     ])
 }
 
-/// `avatars` is set while the buddy list shows avatars only, the stage with no text.
 pub(super) fn grouped_factory(avatars: &Rc<Cell<bool>>) -> gtk::SignalListItemFactory {
     let avatars = avatars.clone();
     let factory = gtk::SignalListItemFactory::new();
@@ -529,8 +505,9 @@ pub(super) fn grouped_factory(avatars: &Rc<Cell<bool>>) -> gtk::SignalListItemFa
 #[cfg(test)]
 mod tests {
     use gtk::prelude::*;
+    use gtk::subclass::prelude::ObjectSubclassIsExt;
 
-    use super::{grouped_model, toggle, GroupHeading};
+    use super::{grouped_model, toggle, Group, GroupHeading, GroupRow};
     use crate::models::{RoomObject, Roster};
 
     fn room(id: &str, direct: bool, invite: bool) -> RoomObject {
@@ -550,6 +527,25 @@ mod tests {
                 Err(item) => item.downcast::<RoomObject>().expect("a room").room_id(),
             })
             .collect()
+    }
+
+    #[test]
+    fn heading_badge_follows_count_switch() {
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        skip_without_gtk!();
+        let heading = GroupHeading::new(Group::Rooms);
+        heading.set_unread(7);
+        let label = || {
+            let row: GroupRow = glib::Object::new();
+            row.show_heading(&heading, false);
+            let (.., unread) = row.imp().heading.get().expect("a heading");
+            unread.label()
+        };
+        assert_eq!(label(), "7");
+        crate::settings::ROSTER_UNREAD_COUNT.set(false);
+        assert_eq!(label(), crate::roster::row::badge_text(0));
     }
 
     #[test]

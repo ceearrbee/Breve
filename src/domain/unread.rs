@@ -13,7 +13,6 @@ pub(crate) fn total(rooms: impl IntoIterator<Item = (u32, u32, bool)>) -> u32 {
     })
 }
 
-/// `None` at 0, and "99+" above 99.
 pub(crate) fn badge(count: u32) -> Option<String> {
     match count {
         0 => None,

@@ -1,3 +1,5 @@
+use gettextrs::gettext;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Direction {
     Next,
@@ -13,15 +15,12 @@ pub(crate) struct FollowPrompt {
 
 const NAME_CAP: usize = 80;
 
-/// `name` and `members` come from the room summary, when there is one. `server` is the
-/// server part of the room ID.
 pub(crate) fn follow_words(
     direction: Direction,
     name: Option<&str>,
     server: Option<&str>,
     members: Option<u64>,
 ) -> FollowPrompt {
-    use gettextrs::gettext;
     let (heading, lead) = match direction {
         Direction::Next => (gettext("Join the New Room?"), gettext("The new room")),
         Direction::Earlier => (

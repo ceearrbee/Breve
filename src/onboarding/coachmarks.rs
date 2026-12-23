@@ -1,7 +1,7 @@
-//! Coach marks: a card with a ring beside each widget the user needs to find, in order.
-//! Every exit calls [`Sequence::teardown`]: a popover outliving its parent makes GTK log
+//! Every exit must call [`Sequence::teardown`], as a popover outliving its parent makes GTK log
 //! critical warnings.
 
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -13,11 +13,8 @@ use crate::onboarding::eligibility::{self, ChatPlacement, CoachStep, Depth, UiSt
 use crate::onboarding::spotlight;
 use crate::window::MatrixClientWindow;
 
-// Wait before any coach mark, as the buddy list needs a first batch of rooms and widgets a layout.
 const ARM_DELAY: std::time::Duration = std::time::Duration::from_millis(700);
 
-/// Where a card sits relative to its target. The composer is at the window bottom and its cards
-/// go above. The buddy list is as tall as the window and its card goes beside it. Others go below.
 pub(crate) const fn preferred_position(step: CoachStep) -> gtk::PositionType {
     match step {
         CoachStep::ExpressionButton | CoachStep::Composer => gtk::PositionType::Top,
@@ -43,17 +40,14 @@ struct State {
     steps: Vec<CoachStep>,
     index: usize,
     popover: Option<gtk::Popover>,
-    /// Current target and its `unmap` handler. [`Sequence::teardown`] removes it, which keeps the
-    /// unmap of an earlier target, such as a collapsed buddy list, from ending the sequence.
+    /// [`Sequence::teardown`] removes this handler, so the unmap of an earlier target can't end the
+    /// sequence.
     unmap: Option<(gtk::Widget, glib::SignalHandlerId)>,
-    /// Whether a card was ever shown. [`Sequence::finish`] records nothing until one was.
     shown: bool,
-    /// Steps shown so far, which the end of a full tour uses to find the chapters left.
     shown_steps: Vec<CoachStep>,
 }
 
 thread_local! {
-    // A second start ends the sequence on screen first, so two cards never show at once.
     static CURRENT: RefCell<std::rc::Weak<Sequence>> = const { RefCell::new(std::rc::Weak::new()) };
 }
 
@@ -72,7 +66,6 @@ pub(crate) struct Sequence {
     depth: Depth,
 }
 
-/// Starts the coach marks of `depth` after [`ARM_DELAY`], once layout and window focus settle.
 pub(crate) fn arm(window: &MatrixClientWindow, depth: Depth) {
     arm_then(window, depth, start_now);
 }
@@ -82,7 +75,7 @@ fn arm_then(
     depth: Depth,
     start: impl FnOnce(&MatrixClientWindow, Depth) + 'static,
 ) {
-    // The walk holds the surface during the wait. No tip shows then.
+    // The walk holds the surface during the wait, so no tip shows then.
     crate::onboarding::set_running(Some(crate::onboarding::state::Surface::CoachMarks));
     let weak = window.downgrade();
     glib::timeout_add_local_once(ARM_DELAY, move || {
@@ -93,13 +86,11 @@ fn arm_then(
     });
 }
 
-/// Starts the coach marks of `depth` now, for the welcome card. A layout with none gets tour pages.
 pub(crate) fn start_now(window: &MatrixClientWindow, depth: Depth) {
     let layout = read_layout(window);
     let steps = eligibility::eligible_steps(&layout, depth, false);
     if steps.is_empty() {
-        // The pages stand in for the coach marks and teach the same parts. They don't open again
-        // at the next start, even with a collapsed list.
+        // Set seen, so the pages don't open again at the next start.
         crate::settings::ONBOARDING_COACHMARKS_SEEN.set(true);
         crate::onboarding::present_tour_pages(window, &eligibility::pages_left(depth, &[]));
         return;
@@ -107,7 +98,6 @@ pub(crate) fn start_now(window: &MatrixClientWindow, depth: Depth) {
     Sequence::start(window, steps, depth);
 }
 
-// Window state for [`eligibility::eligible_steps`]. Docked tabs count only for its own pane.
 fn read_layout(window: &MatrixClientWindow) -> UiState {
     UiState {
         narrow: window.narrow(),
@@ -167,7 +157,6 @@ impl Sequence {
         }
     }
 
-    // Recomputed at every step: the user can change the layout between two coach marks.
     fn mapped_flags(&self) -> Vec<bool> {
         let steps = self.state.borrow().steps.clone();
         steps
@@ -180,10 +169,9 @@ impl Sequence {
         self.teardown();
         let flags = self.mapped_flags();
         let steps = self.state.borrow().steps.clone();
-        let Some(index) = eligibility::advance(&steps, &flags, from) else {
-            // Open the tour first. It takes over the surface, which keeps the First steps card from
-            // flashing when the coach marks end. A sequence that showed nothing records nothing and
-            // the next launch tries again. A full tour that the user asked for opens its pages.
+        let Some(index) = eligibility::advance(&flags, from) else {
+            // Open the tour first, so it takes the surface and the First steps card doesn't flash.
+            // A sequence that showed nothing records nothing.
             if self.state.borrow().shown || self.depth == Depth::Full {
                 self.open_then_pages();
             }
@@ -199,14 +187,11 @@ impl Sequence {
         card::attach(&card, &target, preferred_position(step));
         if let Some(window) = self.window.upgrade() {
             dim_while_shown(&card.popover, &window, &target);
-            // The card names the menu, so the first-run dot has done its job.
             if step == CoachStep::MainMenu {
                 crate::window::main_menu_toured();
             }
         }
         card.popover.popup();
-        // A target that leaves the screen ends the sequence. The handler is kept so `teardown`
-        // removes it at the next step.
         let unmap = target.connect_unmap(weak!(self as sequence, move |_| {
             sequence.finish();
         }));
@@ -224,20 +209,19 @@ impl Sequence {
         let copy = catalog::coach_copy();
         let entry = copy.iter().find(|entry| entry.step == step);
         let (position, total) = eligibility::progress(flags, index);
-        let is_last = eligibility::advance(&self.state.borrow().steps, flags, index + 1).is_none();
+        let is_last = eligibility::advance(flags, index + 1).is_none();
         let card = card::build(&CardSpec {
             title: entry.map(|entry| entry.title.clone()).unwrap_or_default(),
             body: card_body(
                 entry.map(|entry| entry.body.as_str()).unwrap_or_default(),
                 is_last && self.depth == Depth::Quick,
             ),
-            // A single coach mark has no sequence, so no count.
             progress: (total > 1).then(|| card::progress_label(position, total)),
-            dismiss: Some(gettextrs::gettext("Skip")),
+            dismiss: Some(gettext("Skip")),
             back: eligibility::retreat(flags, index).is_some(),
-            forward: next_label(is_last),
+            forward: card::next_label(is_last),
             action: (is_last && self.depth == Depth::Quick).then(|| card::CardAction {
-                label: gettextrs::gettext("Start the Guided Tour"),
+                label: gettext("Start the Guided Tour"),
                 action_name: None,
             }),
         });
@@ -275,8 +259,6 @@ impl Sequence {
         }
     }
 
-    // Unparents the card and removes the target's ring and `unmap` handler. Does nothing with no
-    // card.
     fn teardown(&self) {
         let (popover, unmap) = {
             let mut state = self.state.borrow_mut();
@@ -293,7 +275,7 @@ impl Sequence {
         }
     }
 
-    // Records the walkthrough as seen only if a card showed. A slow first sync then retries later.
+    // Record as seen only if a card showed, so a slow first sync retries later.
     fn finish(&self) {
         CURRENT.with(|current| {
             let is_self = std::ptr::eq(current.borrow().as_ptr(), self);
@@ -309,13 +291,10 @@ impl Sequence {
         }
     }
 
-    // Opens the tour on the pages no mark covered. Only the end calls it, and Skip means "no more".
     fn open_then_pages(&self) {
-        // Without a window, the pages wait for the next launch.
         let Some(window) = self.window.upgrade() else {
             return;
         };
-        // The pages stand in for the marks that didn't show and the walkthrough counts as seen.
         crate::settings::ONBOARDING_COACHMARKS_SEEN.set(true);
         let pages = eligibility::pages_left(self.depth, &self.state.borrow().shown_steps);
         crate::onboarding::present_tour_pages(&window, &pages);
@@ -337,26 +316,17 @@ fn dim_while_shown(popover: &gtk::Popover, window: &MatrixClientWindow, target: 
     popover.connect_unmap(weak!(window, move |_| spotlight::hide(&window)));
 }
 
-// The last card of a quick start also says the full tour covers the rest.
 fn card_body(body: &str, ends_quick_start: bool) -> String {
     if ends_quick_start {
         format!(
             "{body}\n\n{}",
-            gettextrs::gettext(
+            gettext(
                 "The Guided Tour also covers Home, tabs, reactions, threads, search, privacy, and \
                  appearance."
             )
         )
     } else {
         body.to_owned()
-    }
-}
-
-fn next_label(is_last: bool) -> String {
-    if is_last {
-        gettextrs::gettext("Done")
-    } else {
-        gettextrs::gettext("Next")
     }
 }
 
@@ -384,11 +354,6 @@ mod tests {
         let last = card_body("Text.", true);
         assert!(last.starts_with("Text.\n\n"));
         assert!(last.len() > "Text.".len() + 20);
-    }
-
-    #[test]
-    fn two_forward_labels_differ() {
-        assert_ne!(next_label(true), next_label(false));
     }
 
     #[test]

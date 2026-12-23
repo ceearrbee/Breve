@@ -1,7 +1,5 @@
-//! A file dropped on a buddy list row opens the room and goes through its confirm dialog.
-//! The row has `room-drop-target` while a drag is over it.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 use gtk::{gdk, gio};
 
@@ -15,7 +13,6 @@ impl super::RoomRow {
             #[upgrade_or]
             gdk::DragAction::empty(),
             move |_, _, _| {
-                // Only a conversation takes a file, not an invite or a space.
                 let takes = row
                     .imp()
                     .bound_room
@@ -55,7 +52,7 @@ impl super::RoomRow {
                     return false;
                 };
                 crate::application::open_room_now_from(&row, &room_id);
-                // Opening creates the tab, possibly after a lookup, and the files wait for it.
+                // Opening creates the tab, possibly after a lookup, so the files wait for it.
                 attach_when_open(row.downgrade(), room_id, chosen);
                 true
             }
@@ -64,12 +61,9 @@ impl super::RoomRow {
     }
 }
 
-// Poll interval and attempt limit for a drop that waits on its room's tab.
 const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 const LOOKS: u8 = 50;
 
-// Gives `chosen` to the conversation of `room_id` once its tab shows. If the tab never
-// appears, says so near `row`.
 fn attach_when_open(
     row: glib::WeakRef<super::RoomRow>,
     room_id: String,
@@ -91,7 +85,7 @@ fn attach_when_open(
             if let Some(row) = row.upgrade() {
                 crate::support::widgets::toast_near(
                     &row,
-                    &gettextrs::gettext("The conversation didn't open, so nothing was sent"),
+                    &gettext("The conversation didn't open, so nothing was sent"),
                 );
             }
             return glib::ControlFlow::Break;

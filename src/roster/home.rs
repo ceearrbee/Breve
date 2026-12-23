@@ -1,6 +1,3 @@
-//! The icon strip button that shows the Home page (`crate::window::home_page`). Home fills the
-//! docked pane with no conversation docked, and the button and Alt+Home open it over one.
-
 use super::*;
 use crate::support::widgets::SetClass;
 
@@ -8,8 +5,6 @@ impl RosterView {
     pub(super) fn connect_home_launcher(&self) {
         let imp = self.imp();
 
-        // A plain button with a `.selected` class, not a radio toggle. A second
-        // click goes back to Home over a docked room.
         imp.home_button
             .connect_clicked(weak!(self as this, move |_| {
                 if let Some(window) = this.window() {
@@ -24,8 +19,7 @@ impl RosterView {
             "roster-layout",
             crate::settings::LAYOUT_KEYS,
             weak!(self as this, move |keys| {
-                // Only the keys it listens for. A preset writes twelve keys at once, and three
-                // of them reach this listener.
+                // A preset writes twelve keys at once, and three of them reach this listener.
                 let updates = crate::settings::roster_updates(keys);
                 if updates.home_visibility {
                     this.apply_home_visibility(crate::settings::layout_toggles());
@@ -40,15 +34,13 @@ impl RosterView {
         );
     }
 
-    /// Gives Home the roster and a way to open a conversation. Called when the window builds
-    /// Home.
     pub(crate) fn setup_home_view(&self, home: &crate::home::HomeView) {
         let imp = self.imp();
         if let Some(roster) = imp.roster.get() {
             home.set_roster(roster);
         }
-        // The child sets resolve asynchronously. Home reads the cache on each pass.
-        // A snapshot would go stale.
+        // The child sets resolve asynchronously, so Home reads the cache on each pass. A snapshot
+        // goes stale.
         home.set_space_children_source(glib::clone!(
             #[weak(rename_to = this)]
             self,
@@ -66,7 +58,6 @@ impl RosterView {
             move || this.imp().client.borrow().clone()
         ));
 
-        // The full unread list is the Unread filter of the buddy list.
         home.connect_show_all_unread(weak!(self as this, move || this
             .imp()
             .unread_button
@@ -78,30 +69,25 @@ impl RosterView {
         }));
     }
 
-    /// Called when an icon strip tile asks for the room list. The strip switches for the
-    /// whole window.
     pub(super) fn leave_home(&self) {
         if let Some(window) = self.window() {
             window.leave_home();
         }
     }
 
-    /// Only for a window that has a Home. The window owns Home, and a retired Home is no
-    /// longer fed.
     pub(super) fn refresh_home(&self) {
         if let Some(home) = self.built_home() {
             home.refresh();
         }
     }
 
-    /// `None` for a window that did not build one. The Home can be out of sight.
     pub(crate) fn built_home(&self) -> Option<crate::home::HomeView> {
         self.window().and_then(|window| window.built_home())
     }
 
     fn apply_layout_if_changed(&self) {
         let imp = self.imp();
-        let layout = crate::settings::roster_layout();
+        let layout = crate::settings::ROSTER_LAYOUT.get();
         if imp.applied_layout.get() == layout {
             return;
         }
@@ -111,7 +97,6 @@ impl RosterView {
         }
     }
 
-    // Follows `home-surface`. With no conversation docked, Home fills the pane immediately.
     fn apply_home_visibility(&self, toggles: crate::domain::layout::Toggles) {
         self.imp().home_button.set_visible(toggles.home_surface);
         let Some(window) = self.window() else {
@@ -126,7 +111,6 @@ impl RosterView {
         }
     }
 
-    /// While Home is on screen, a spaces rebuild leaves the icon strip unchanged.
     pub(super) fn showing_home(&self) -> bool {
         self.window().is_some_and(|window| window.showing_home())
     }
@@ -137,7 +121,6 @@ impl RosterView {
             .and_downcast::<crate::window::MatrixClientWindow>()
     }
 
-    /// Driven by the window's tab selection.
     pub(crate) fn set_home_selected(&self, selected: bool) {
         let button = self.imp().home_button.get();
         button.set_class("selected", selected);

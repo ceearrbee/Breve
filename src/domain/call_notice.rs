@@ -1,12 +1,11 @@
-//! Notices for calls that other users start. Breve can't join a call. It reads the room's call
-//! membership (MSC3401 state), not the ringing event, which MSC4075 still changes.
+//! Reads the call membership state (MSC3401). MSC4075 still changes the ringing event.
 
+use gettextrs::gettext;
 use std::collections::HashMap;
 
 use crate::support::i18n::ngettext;
 
-/// Minimum ms between two notices for the same room. A client that drops and rejoins doesn't
-/// trigger a second notice.
+/// A client that drops and rejoins within this time gets no second notice.
 pub(crate) const QUIET_MS: u64 = 120_000;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -23,11 +22,7 @@ pub(crate) struct CallNotices {
 }
 
 impl CallNotices {
-    /// Records the call state of `room`. Returns true if the call needs a notice.
-    ///
-    /// Only a call that starts in a direct message, without this account, gets a notice. The
-    /// first observation of a room is the baseline. A call that's already on gets none.
-    /// Before the room list loads, every observation is a baseline.
+    /// The first observation of a room is the baseline, and so is any before the room list loads.
     pub(crate) fn observe(
         &mut self,
         room: &str,
@@ -52,15 +47,14 @@ impl CallNotices {
     }
 }
 
-/// `name` is the user who started the call, if known.
 pub(crate) fn notice_body(name: Option<&str>) -> String {
     let started = match name {
-        Some(name) => gettextrs::gettext("{name} started a call.").replace("{name}", name),
-        None => gettextrs::gettext("A call started."),
+        Some(name) => gettext("{name} started a call.").replace("{name}", name),
+        None => gettext("A call started."),
     };
     format!(
         "{started} {}",
-        gettextrs::gettext("Joining calls isn't supported yet.")
+        gettext("Joining calls isn't supported yet.")
     )
 }
 
@@ -68,12 +62,10 @@ pub(crate) fn notice_body(name: Option<&str>) -> String {
 pub(crate) enum CallMark {
     None,
     Here(u32),
-    /// The other user in a DM is in a call, possibly in another room.
     Elsewhere,
 }
 
 impl CallMark {
-    /// A call in this room takes priority over a call elsewhere.
     pub(crate) fn of(people_here: u32, partner_in_call: bool) -> Self {
         match (people_here, partner_in_call) {
             (0, false) => Self::None,
@@ -83,19 +75,18 @@ impl CallMark {
     }
 }
 
-/// A call in this room takes priority. Empty if there is no call.
 pub(crate) fn member_line(in_a_call: bool, in_room_call: bool) -> String {
     if in_room_call {
-        gettextrs::gettext("In the call")
+        gettext("In the call")
     } else if in_a_call {
-        gettextrs::gettext("In a call")
+        gettext("In a call")
     } else {
         String::new()
     }
 }
 
 pub(crate) fn mark_label(people: u32) -> String {
-    gettextrs::gettext("In a call · {n}").replace("{n}", &people.to_string())
+    gettext("In a call · {n}").replace("{n}", &people.to_string())
 }
 
 pub(crate) fn mark_description(people: u32) -> String {

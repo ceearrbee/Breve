@@ -1,5 +1,5 @@
-//! One change applied to many rooms or events, one request at a time. The client doesn't retry
-//! (`retry_limit(1)`). A failed step waits and retries here instead of failing later requests.
+//! The client doesn't retry (`retry_limit(1)`). A failed step waits and retries here instead of
+//! failing later requests.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,9 +8,7 @@ use std::time::Duration;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Pacing {
     pub(crate) tries: u32,
-    /// First wait when there's no `Retry-After`. It doubles each attempt.
     pub(crate) base: Duration,
-    /// Longest wait, including a server `Retry-After`.
     pub(crate) most: Duration,
 }
 
@@ -22,14 +20,12 @@ pub(crate) const PACING: Pacing = Pacing {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Retry {
-    /// Retry; `Some` is the wait the server asked for.
+    /// `Some` is the wait the server asked for.
     After(Option<Duration>),
     Never,
 }
 
 impl Retry {
-    /// Waits as the server asks on a rate limit, retries on a transport failure or bad gateway,
-    /// and treats any other server answer as final.
     pub(crate) fn of(error: &matrix_sdk::Error) -> Self {
         if let Some(limit) = super::media_limiter::rate_limit(error) {
             Self::After(limit.retry_after)
@@ -44,7 +40,7 @@ impl Retry {
 }
 
 impl Pacing {
-    // Wait after attempt `attempt` (counted from 1) failed.
+    // `attempt` counts from 1.
     pub(super) fn wait(self, attempt: u32, asked: Option<Duration>) -> Duration {
         asked
             .unwrap_or_else(|| {
@@ -55,7 +51,6 @@ impl Pacing {
     }
 }
 
-/// Returns how many items still failed after every attempt.
 pub(crate) async fn each_paced<T, F, Fut>(items: Vec<T>, pacing: Pacing, step: F) -> usize
 where
     T: Clone,
@@ -66,7 +61,6 @@ where
     worked.into_iter().filter(|worked| !worked).count()
 }
 
-/// Reports per item whether `step` worked within its attempts. A retry reruns only that item.
 pub(crate) async fn paced_outcomes<T, F, Fut>(
     items: Vec<T>,
     pacing: Pacing,
@@ -85,9 +79,8 @@ where
     outcomes
 }
 
-/// Retries `step` on `item` within `pacing`'s attempts and reports whether it worked. Setting
-/// `cancel` ends a wait between attempts and yields `None`. A step already running always finishes.
-/// A step that fails before a wait also yields `None`, counting as neither done nor failed.
+/// `None` means `cancel` was set when a failed step was due a retry, and counts as neither done nor
+/// failed. A step already running always finishes.
 pub(crate) async fn paced_one<T, F, Fut>(
     item: T,
     pacing: Pacing,
@@ -137,7 +130,6 @@ pub(super) fn retry_of(error: &super::room_settings::RoomSettingsError) -> Retry
     }
 }
 
-// The joined rooms among `ids`. Unknown IDs are dropped.
 fn rooms_of(client: &matrix_sdk::Client, ids: &[String]) -> Vec<matrix_sdk::Room> {
     ids.iter()
         .filter_map(|id| crate::matrix::room_by_id(client, id))

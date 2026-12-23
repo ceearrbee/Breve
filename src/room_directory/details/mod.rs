@@ -1,6 +1,3 @@
-//! Details pane of Join a Room. Each section has a slot that an answer rebuilds. A new selection
-//! starts over with history covered and contact closed. Sections build from domain values only.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use matrix_sdk::ruma::{OwnedRoomOrAliasId, OwnedServerName};
@@ -37,12 +34,10 @@ pub(crate) struct ContactUser {
     pub local_time: Option<String>,
 }
 
-/// Contact sends no request before it opens.
 #[derive(Debug, Clone, Default)]
 pub(crate) enum ContactState {
     #[default]
     Closed,
-    /// Open, waiting for the room state, which names the users.
     Waiting,
     Loading,
     Open {
@@ -61,21 +56,17 @@ pub(crate) struct Data {
     pub context: Context,
     pub target: OwnedRoomOrAliasId,
     pub via: Vec<OwnedServerName>,
-    /// The server whose directory listed the room. Empty for a typed alias or ID.
     pub listed_by: String,
     /// `None` while it loads, `Some(None)` if the homeserver gave none.
     #[expect(clippy::option_option, reason = "loading and no answer differ")]
     pub summary: Option<Option<RoomSummary>>,
     pub state: Option<Preview<PreviewState>>,
     pub peek: PeekState,
-    /// `None` while it loads, and for a room that isn't a space.
     pub space: Option<Result<HierarchyPage, ()>>,
     pub space_all: bool,
     pub contact: ContactState,
     pub hits: Vec<ListHit>,
-    /// Networks of the room's bridges, once the search has answered.
     pub bridges: Option<Vec<String>>,
-    /// The user asked to join in this dialog.
     pub knocked: bool,
     pub about_open: bool,
     pub contact_shown: bool,
@@ -115,7 +106,7 @@ impl Data {
     }
 }
 
-/// One box per [`Section`], in `Section::ALL` order.
+/// Boxes in `Section::ALL` order.
 #[derive(Debug, Clone)]
 pub(crate) struct Slots([gtk::Box; 8]);
 
@@ -193,7 +184,6 @@ pub(crate) struct Selected {
 
 pub(crate) use crate::support::widgets::empty_box as clear;
 
-/// A heading above `content`, with a hairline above it.
 pub(crate) fn section(slot: &gtk::Box, title: &str) -> gtk::Box {
     clear(slot);
     slot.add_css_class("directory-section");
@@ -236,12 +226,11 @@ pub(crate) fn note(text: &str) -> gtk::Label {
         .label(text)
         .xalign(0.0)
         .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
         .css_classes(["dimmed"])
         .build()
 }
 
-// How long a selection must stay before the pane asks the homeserver. Keys that pass over rows
-// send nothing.
 const SETTLE_MS: u64 = 300;
 
 impl RoomDirectoryDialog {
@@ -295,19 +284,16 @@ impl RoomDirectoryDialog {
         );
     }
 
-    // Builds the data with the join target and the ban list hits.
     fn new_data(&self, room: PublicRoom, context: Context, address: bool) -> Data {
         let state = self.imp().state.borrow();
         let (target, via, listed_by) = if let (Some(row), true) = (&state.typed_room, address) {
             (row.target.clone(), row.via.clone(), String::new())
         } else {
-            // A search service lists the room but isn't in it, and gives no route.
             let browsed = state
                 .server
                 .as_deref()
                 .filter(|server| crate::domain::directory_servers::routes_joins(server.as_str()));
-            // A room from a section goes through the routes of its space or entry first. A cut of
-            // the list keeps them.
+            // Routes of the room's space or entry go first, so a cut of the list keeps them.
             let mut via: Vec<matrix_sdk::ruma::OwnedServerName> = state
                 .routes
                 .get(room.room_id.as_str())
@@ -348,7 +334,7 @@ impl RoomDirectoryDialog {
         }
     }
 
-    /// A copy. No borrow is held while GTK runs.
+    /// Returns a copy, so no borrow is held while GTK runs.
     pub(crate) fn data(&self) -> Option<Data> {
         self.imp()
             .selected
@@ -365,7 +351,6 @@ impl RoomDirectoryDialog {
             .map(|s| s.slots.clone())
     }
 
-    /// Applies only if `generation` is still the newest.
     pub(crate) fn update(&self, generation: u64, change: impl FnOnce(&mut Data)) -> bool {
         if !self.imp().details_generation.is_current(generation) {
             return false;
@@ -386,8 +371,8 @@ impl RoomDirectoryDialog {
         self.rerender(&Section::ALL);
     }
 
-    /// A section that held the focus gives it to its first control. An answer then doesn't drop
-    /// keyboard focus.
+    /// A section that held focus gives it to its first control, so a rebuild doesn't drop keyboard
+    /// focus.
     pub(crate) fn rerender(&self, sections: &[Section]) {
         let (Some(data), Some(slots)) = (self.data(), self.slots()) else {
             return;
@@ -426,7 +411,6 @@ impl RoomDirectoryDialog {
         Some((data, plan))
     }
 
-    /// Takes the new context after the ban lists or the joined rooms changed.
     pub(crate) fn refresh_selected_context(&self) {
         let Some(data) = self.data() else {
             return;
@@ -442,7 +426,6 @@ impl RoomDirectoryDialog {
                 known.hits(&data.room, &other_aliases),
             )
         };
-        // A list that names only another alias flags the row too.
         let flag_row = !hits.is_empty() && !context.flagged;
         let generation = self.current_details();
         if self.update(generation, |data| {
@@ -518,7 +501,6 @@ impl RoomDirectoryDialog {
         }
     }
 
-    /// A replacement marks that room, even if the selection moved on.
     pub(crate) fn state_arrived(&self, generation: u64, asked: &str, state: Preview<PreviewState>) {
         let replaced = matches!(&state, Preview::Read(read) if read.replacement.is_some());
         if replaced

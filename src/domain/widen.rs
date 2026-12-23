@@ -1,6 +1,3 @@
-//! Changes that open a room to more users, and the confirmation asked before each. Slash
-//! commands and the Access page of Room Settings share the text.
-
 use gettextrs::gettext;
 use matrix_sdk::ruma::api::client::room::Visibility;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
@@ -25,8 +22,6 @@ impl Widening {
         }
     }
 
-    /// [`Self::of_join`] for a change from `current`. A rule no more open than `current`
-    /// asks nothing.
     pub(crate) fn of_join_change(
         current: crate::domain::join_rule::JoinKind,
         rule: &JoinRule,
@@ -37,6 +32,15 @@ impl Widening {
             Self::JoinSpaces if current == JoinKind::Public || current.uses_spaces() => None,
             widening => Some(widening),
         }
+    }
+
+    pub(crate) fn opens_requests(
+        current: crate::domain::join_rule::JoinKind,
+        rule: &JoinRule,
+    ) -> bool {
+        use crate::domain::join_rule::JoinKind;
+        matches!(rule, JoinRule::Knock | JoinRule::KnockRestricted(_))
+            && matches!(current, JoinKind::Invite | JoinKind::Space)
     }
 
     pub(crate) fn of_history(visibility: &HistoryVisibility) -> Option<Self> {
@@ -159,6 +163,25 @@ mod tests {
             Widening::of_join_change(JoinKind::Public, &JoinRule::Public),
             None
         );
+    }
+
+    #[test]
+    fn requests_open_from_closed_rules() {
+        use crate::domain::join_rule::JoinKind;
+        for (current, opens) in [
+            (JoinKind::Invite, true),
+            (JoinKind::Space, true),
+            (JoinKind::Knock, false),
+            (JoinKind::KnockOrSpace, false),
+            (JoinKind::Public, false),
+        ] {
+            assert_eq!(
+                Widening::opens_requests(current, &JoinRule::Knock),
+                opens,
+                "{current:?}"
+            );
+            assert!(!Widening::opens_requests(current, &JoinRule::Invite));
+        }
     }
 
     #[test]

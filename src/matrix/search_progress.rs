@@ -1,6 +1,3 @@
-//! Progress of a read of homeserver history, which holds the oldest time reached and the number of
-//! events read. The SDK runtime writes it, and Search and History poll it on a timer.
-
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,7 +9,6 @@ pub(crate) struct Reach {
 
 #[derive(Debug)]
 pub(crate) struct ScanProgress {
-    // `u64::MAX` before the first event with a time.
     oldest_ms: AtomicU64,
     events: AtomicUsize,
     at_start: AtomicBool,
@@ -29,7 +25,7 @@ impl Default for ScanProgress {
 }
 
 impl ScanProgress {
-    /// Records one page, given each event's timestamp (0 if it has none).
+    /// A timestamp of 0 means the event has none.
     pub(crate) fn note(&self, times_ms: &[u64]) {
         self.events.fetch_add(times_ms.len(), Ordering::Relaxed);
         if let Some(oldest) = times_ms.iter().copied().filter(|ms| *ms > 0).min() {
@@ -41,7 +37,6 @@ impl ScanProgress {
         self.at_start.store(true, Ordering::Relaxed);
     }
 
-    /// `None` before the first event.
     pub(crate) fn snapshot(&self) -> Option<Reach> {
         let events = self.events.load(Ordering::Relaxed);
         let at_start = self.at_start.load(Ordering::Relaxed);

@@ -1,6 +1,7 @@
-//! `DuckDuckGo` image search (keyless) over an unofficial JSON endpoint.
-//! The endpoint needs a per-search token from the results page, plus that page as `Referer`.
+//! `DuckDuckGo`'s unofficial endpoint needs a per-search token from the results page, plus that
+//! page as `Referer`.
 
+use gettextrs::gettext;
 use serde::Deserialize;
 
 use super::ImageResult;
@@ -17,12 +18,10 @@ struct Item {
     title: String,
     #[serde(default)]
     image: String,
-    // A small preview for the grid. An item with none is not shown.
     #[serde(default)]
     thumbnail: String,
 }
 
-// The page that gives the search token, also the `Referer` the JSON endpoint needs.
 fn token_page_url(query: &str) -> String {
     super::with_query(
         crate::config::DDG_RESULTS_BASE,
@@ -44,7 +43,7 @@ fn build_query_url(query: &str, token: &str) -> String {
     )
 }
 
-// The token appears as `vqd="4-123…"`, `vqd='…'` or bare `vqd=…&`. All three forms are accepted.
+// The token appears as `vqd="4-123…"`, `vqd='…'` or bare `vqd=…&`.
 fn extract_token(html: &str) -> Option<String> {
     let after = html.split("vqd=").skip(1);
     for candidate in after {
@@ -64,7 +63,6 @@ fn extract_token(html: &str) -> Option<String> {
     None
 }
 
-// Drops entries with no image URL or no thumbnail.
 fn parse(json: &str) -> Result<Vec<ImageResult>, String> {
     let response: Response = serde_json::from_str(json).map_err(|error| error.to_string())?;
     Ok(response
@@ -77,8 +75,8 @@ fn parse(json: &str) -> Result<Vec<ImageResult>, String> {
 pub(super) async fn search(query: &str) -> Result<Vec<ImageResult>, String> {
     let page_url = token_page_url(query);
     let page = super::fetch_text(&page_url, None).await?;
-    let token = extract_token(&page)
-        .ok_or_else(|| gettextrs::gettext("DuckDuckGo didn't return a search token"))?;
+    let token =
+        extract_token(&page).ok_or_else(|| gettext("DuckDuckGo didn't return a search token"))?;
     let body = super::fetch_text(&build_query_url(query, &token), Some(&page_url)).await?;
     parse(&body)
 }

@@ -45,8 +45,7 @@ fn mock_rooms(ids: &[&'static str]) -> (impl Sized, Vec<crate::models::RoomObjec
     let context = glib::MainContext::new();
     let ids = ids.to_vec();
     let (server, rooms) = context.block_on(crate::test_support::on_runtime(async move {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let mut rooms = Vec::new();
         for id in ids {
             let id = matrix_sdk::ruma::RoomId::parse(id).expect("room id");
@@ -91,10 +90,7 @@ pub(super) fn count_draft_changes() -> (
     gtk::Label,
     std::rc::Rc<std::cell::Cell<u32>>,
 ) {
-    let app = crate::application::MatrixClientApplication::new(
-        "io.github.ceearrbee.Breve.Test",
-        gtk::gio::ApplicationFlags::NON_UNIQUE,
-    );
+    let app = crate::test_support::breve_app();
     gtk::gio::prelude::ApplicationExt::set_default(&app);
     let owner = gtk::Label::new(None);
     let heard = std::rc::Rc::new(std::cell::Cell::new(0));

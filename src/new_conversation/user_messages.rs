@@ -1,6 +1,4 @@
-//! One user's messages in one room, newest first. "Get Older Messages" asks the homeserver for more
-//! ([`crate::matrix::load_user_messages`]) beyond what this device holds.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -13,7 +11,6 @@ use crate::matrix::{SearchError, SearchHit, UserEvents};
 use super::search::more_row;
 use super::{form_window, set_page};
 
-/// A selected row calls `on_open(hit)` and closes the dialog. A reply's hit names its thread.
 pub(crate) fn present_user_messages(
     parent: &impl IsA<gtk::Widget>,
     room: Room,
@@ -28,17 +25,16 @@ pub(crate) fn present_user_messages(
 
 pub(crate) type OnOpen = Rc<dyn Fn(&SearchHit)>;
 
-// Widget handlers hold the loader weakly. The loader holds the rows.
 fn build(room: Room, user: OwnedUserId, name: &str, on_open: OnOpen) -> (adw::Dialog, Rc<Loader>) {
     let window = form_window(&title(name));
     let page = adw::PreferencesPage::new();
     let filter_group = adw::PreferencesGroup::new();
     let entry = gtk::SearchEntry::builder()
-        .placeholder_text(gettextrs::gettext("Filter loaded messages"))
+        .placeholder_text(gettext("Filter loaded messages"))
         .build();
     filter_group.add(&entry);
     let results = adw::PreferencesGroup::builder()
-        .description(gettextrs::gettext(
+        .description(gettext(
             "This person's messages in this room, newest first.",
         ))
         .build();
@@ -108,7 +104,6 @@ impl Loader {
                 crate::matrix::load_user_messages(&room, &user, from, read).await
             })
             .await;
-            // Closing the dialog frees the loader, so the reply has nowhere to go.
             let Some(loader) = loader.upgrade() else {
                 return;
             };
@@ -138,8 +133,8 @@ impl Loader {
         }
         self.hits.replace(page.hits);
         self.read.replace(page.read);
-        // `None` means the end of the history, but it is also the state before the first load.
-        // `started` tells them apart.
+        // `None` means the end of the history, but also the state before the first load. `started`
+        // tells them apart.
         self.next.replace(page.next);
         self.started.set(true);
     }
@@ -206,7 +201,6 @@ impl Loader {
     }
 }
 
-// Counts the rows at the start of `old` that are still correct in `new`. Every later row is stale.
 fn unchanged_prefix(old: &[SearchHit], new: &[SearchHit]) -> usize {
     old.iter().zip(new).take_while(|(a, b)| a == b).count()
 }
@@ -261,45 +255,44 @@ fn more_offer(view: &View, error: Option<&SearchError>) -> Option<(String, Strin
         return None;
     }
     if let Some(error) = error {
-        return Some((gettextrs::gettext("Try again"), failure_words(error)));
+        return Some((gettext("Try again"), failure_words(error)));
     }
     view.more.then(|| {
         (
-            gettextrs::gettext("Get Older Messages"),
-            gettextrs::gettext("Get more history from the homeserver"),
+            gettext("Get Older Messages"),
+            gettext("Get more history from the homeserver"),
         )
     })
 }
 
 fn note_words(note: &Note, name: &str, error: Option<&SearchError>) -> String {
     match note {
-        Note::Loading => gettextrs::gettext("Getting messages…"),
+        Note::Loading => gettext("Getting messages…"),
         Note::Failed => error.map_or_else(String::new, failure_words),
-        Note::NoMessages => {
-            gettextrs::gettext("The homeserver has no messages from {name} in this room.")
-                .replace("{name}", name)
-        }
-        Note::NoMatch => gettextrs::gettext("No loaded messages match the filter."),
-        Note::EndOfHistory => gettextrs::gettext("This is all the history the homeserver has."),
+        Note::NoMessages => gettext("The homeserver has no messages from {name} in this room.")
+            .replace("{name}", name),
+        Note::NoMatch => gettext("No loaded messages match the filter."),
+        Note::EndOfHistory => gettext("This is all the history the homeserver has."),
     }
 }
 
 fn failure_words(error: &SearchError) -> String {
     if error.no_answer {
-        return gettextrs::gettext("The homeserver didn't answer. Try again.");
+        return gettext("The homeserver didn't answer. Try again.");
     }
     match error.code.as_deref() {
-        Some(code) => gettextrs::gettext("The homeserver refused the request ({code}).")
-            .replace("{code}", code),
-        None => gettextrs::gettext("The request failed."),
+        Some(code) => {
+            gettext("The homeserver refused the request ({code}).").replace("{code}", code)
+        }
+        None => gettext("The request failed."),
     }
 }
 
 fn title(name: &str) -> String {
-    gettextrs::gettext("Messages from {name}").replace("{name}", name)
+    gettext("Messages from {name}").replace("{name}", name)
 }
 
-// A thread reply opens its thread. The room's timeline doesn't hold the reply.
+// A thread reply opens its thread, as the room's timeline doesn't hold the reply.
 fn message_row(
     window: &adw::Dialog,
     on_open: &OnOpen,
@@ -463,11 +456,9 @@ mod tests {
         skip_without_gtk!();
         let context = glib::MainContext::new();
         let (_server, room) = context.block_on(crate::test_support::on_runtime(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(
-                &server,
-                matrix_sdk::ruma::room_id!("!room:localhost"),
-            )
+            let (server, room) = crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!(
+                "!room:localhost"
+            ))
             .await;
             (server, room)
         }));

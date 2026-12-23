@@ -1,6 +1,3 @@
-//! A composer mention shows as one pill with the name. The buffer keeps the Markdown link, and an
-//! invisible tag hides the brackets and URL. Backspace and Delete remove the whole mention.
-
 use gtk::prelude::*;
 
 use super::helpers::next_stops;
@@ -8,23 +5,20 @@ use super::helpers::next_stops;
 const HIDDEN_TAG: &str = "mention-hidden";
 const PILL_TAG: &str = "mention-pill";
 const AVATAR_TAG: &str = "mention-avatar";
-// Width reserved for an avatar before the font size is known (px). For a user the `[` has no ink
-// and holds the avatar (`composer::avatars`) inside the pill's tint.
+// Width in px reserved for an avatar before the font size is known.
 const AVATAR_SPACE: i32 = 20;
 use crate::domain::matrix_uri::MATRIX_TO as MENTION_PREFIX;
 
-/// One mention in the composer text, in character offsets.
+/// Offsets are in characters.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Mention {
     pub start: i32,
     pub name_start: i32,
     pub name_end: i32,
-    /// Just past the closing `)`.
     pub end: i32,
     pub person: bool,
 }
 
-/// Replaces each mention with its name, for messages Markdown doesn't process.
 pub(super) fn names_only(text: &str) -> String {
     let found = mentions(text);
     if found.is_empty() {
@@ -43,15 +37,13 @@ pub(super) fn names_only(text: &str) -> String {
     out
 }
 
-/// Finds Markdown links to the `matrix.to` URL of a user or room.
 pub(super) fn mentions(text: &str) -> Vec<Mention> {
     if !text.contains('[') {
         return Vec::new();
     }
     let chars: Vec<char> = text.chars().collect();
     let prefix: Vec<char> = MENTION_PREFIX.chars().collect();
-    // The next `]` and `)` for each index, each cut at a newline. Scanning from every `[` of
-    // a long line would cost one pass over the line per `[`.
+    // Precompute the next `]` and `)`: scanning from every `[` would be quadratic on a long line.
     let scan = Stops {
         close: next_stops(&chars, &[']', '\n']),
         paren: next_stops(&chars, &[')', '\n']),
@@ -100,8 +92,7 @@ fn mention_at(chars: &[char], index: usize, prefix: &[char], scan: &Stops) -> Op
     })
 }
 
-/// Range of the mention that one key press removes: Backspace just after it, Delete just before it.
-/// Backspace after a user's avatar (in the `[`) removes it too. `None` leaves the key alone.
+/// Backspace after a user's avatar (in the `[`) removes the mention too.
 pub(super) fn unit_to_delete(text: &str, cursor: i32, backwards: bool) -> Option<(i32, i32)> {
     mentions(text)
         .into_iter()
@@ -115,7 +106,6 @@ pub(super) fn unit_to_delete(text: &str, cursor: i32, backwards: bool) -> Option
         .map(|m| (m.start, m.end))
 }
 
-/// Installs the mention tags on `buffer` (idempotent) and paints it once.
 pub(super) fn install(buffer: &gtk::TextBuffer) {
     let table = buffer.tag_table();
     if table.lookup(HIDDEN_TAG).is_none() {
@@ -160,7 +150,6 @@ pub(super) fn repaint(buffer: &gtk::TextBuffer) {
     repaint_text(buffer, &buffer.text(&start, &end, true));
 }
 
-/// [`repaint`] with the buffer's `text`, hidden characters included, already read.
 pub(super) fn repaint_text(buffer: &gtk::TextBuffer, text: &str) {
     let (mut hidden, mut pill, mut avatar) = (Vec::new(), Vec::new(), Vec::new());
     for mention in mentions(text) {
@@ -179,7 +168,7 @@ pub(super) fn repaint_text(buffer: &gtk::TextBuffer, text: &str) {
     super::wysiwyg::set_tag_ranges(buffer, AVATAR_TAG, &avatar);
 }
 
-/// Returns true when a mention was removed, and the caller then stops the key.
+/// Returns true when a mention was removed. The caller must then stop the key.
 pub(super) fn delete_unit(buffer: &gtk::TextBuffer, backwards: bool) -> bool {
     let (start, end) = buffer.bounds();
     let text = buffer.text(&start, &end, true);

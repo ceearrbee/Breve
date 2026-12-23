@@ -1,4 +1,4 @@
-//! One Search and History result in one shape: homeserver or device message, or room event.
+use gettextrs::gettext;
 
 use crate::domain::message_kind::Kind;
 use crate::matrix::{ArchiveEntry, BodyState, RoomEventEntry, SearchHit, SearchOrder};
@@ -7,25 +7,19 @@ use crate::matrix::{ArchiveEntry, BodyState, RoomEventEntry, SearchHit, SearchOr
 pub(crate) struct Found {
     pub event_id: String,
     pub sender: String,
-    /// The sender name the homeserver gave with a hit.
     pub sender_name: Option<String>,
     pub body: String,
     pub timestamp_ms: u64,
     pub kind: Kind,
     pub thread_root: Option<String>,
-    /// An edit whose message isn't in the list.
     pub lone_edit: bool,
     pub action: bool,
     pub body_state: BodyState,
-    /// Count of deleted events the row stands for.
     pub group_size: usize,
-    /// Position in the homeserver's results, best first.
     pub match_order: u32,
-    /// The event cache supplied the row. A lookup reads the cache.
     pub from_device: bool,
-    /// The member a room event is about, as a removal names it. Empty for a message.
+    /// The member a room event is about. Empty for a message.
     pub subject: String,
-    /// The room of a row from before an upgrade. `None` for the dialog's own room.
     pub earlier_room: Option<String>,
 }
 
@@ -94,17 +88,16 @@ impl Found {
         }
     }
 
-    /// The text, or what happened to it. An action reads "* name action".
     pub(crate) fn line(&self, name: &str) -> String {
         match self.body_state {
-            BodyState::DeletedEncrypted => gettextrs::gettext("Deleted encrypted message"),
+            BodyState::DeletedEncrypted => gettext("Deleted encrypted message"),
             BodyState::Deleted if self.group_size > 1 => crate::support::i18n::ngettext(
                 "Deleted: {n} message",
                 "Deleted: {n} messages",
                 self.group_size,
             ),
-            BodyState::Deleted => gettextrs::gettext("This message was deleted"),
-            BodyState::Unreadable => gettextrs::gettext("This device can't read this message"),
+            BodyState::Deleted => gettext("This message was deleted"),
+            BodyState::Unreadable => gettext("This device can't read this message"),
             BodyState::Readable if self.action => {
                 crate::domain::action::action_text(name, &self.body)
             }
@@ -112,13 +105,11 @@ impl Found {
         }
     }
 
-    /// What a reply, quote or copy can use.
     pub(crate) fn has_words(&self) -> bool {
         self.body_state == BodyState::Readable && self.kind != Kind::RoomEvent
     }
 
-    /// `needle` is folded by [`crate::support::casefold::key`]. A row with no text matches by its
-    /// sender only.
+    /// `needle` is folded by [`crate::support::casefold::key`].
     pub(crate) fn matches(&self, needle: &str) -> bool {
         let words = if self.body_state == BodyState::Readable {
             self.body.as_str()
@@ -128,7 +119,6 @@ impl Found {
         crate::support::casefold::any_contains([words, self.sender.as_str()], needle)
     }
 
-    /// The homeserver's name, the name this device knows, else the local part of the user ID.
     pub(crate) fn name(&self) -> String {
         self.sender_name
             .clone()
@@ -136,31 +126,28 @@ impl Found {
             .unwrap_or_else(|| crate::domain::matrix_uri::localpart(&self.sender).to_owned())
     }
 
-    /// "in the earlier room", "in a thread", "pinned", or none.
     pub(crate) fn note(&self, pinned: bool) -> Option<String> {
         if self.earlier_room.is_some() {
-            Some(gettextrs::gettext("in the earlier room"))
+            Some(gettext("in the earlier room"))
         } else if self.thread_root.is_some() {
-            Some(gettextrs::gettext("in a thread"))
+            Some(gettext("in a thread"))
         } else if pinned {
-            Some(gettextrs::gettext("pinned"))
+            Some(gettext("pinned"))
         } else {
             None
         }
     }
 
-    /// An edit has its message's ID. Two senders can have one ID, hence the pair.
+    /// Two senders can have one event ID, hence the pair.
     pub(crate) fn key(&self) -> (&str, &str) {
         (&self.event_id, &self.sender)
     }
 }
 
-/// Best match keeps the homeserver's rank, and newest first where two rank the same.
 pub(crate) fn sort(found: &mut [Found], order: SearchOrder) {
     order.sort(found, |row| (row.match_order, row.timestamp_ms));
 }
 
-/// The hour under its day heading, or the whole date in best match, which has no day headings.
 pub(crate) fn row_time(timestamp_ms: u64, order: SearchOrder) -> String {
     if order == SearchOrder::BestMatch {
         crate::support::time::format_full(timestamp_ms)

@@ -1,5 +1,4 @@
-//! Shared media rate limiter with one cooldown, one pacing window and the error classification.
-//! The server limits per account, so the sync service shares it.
+//! The server limits media per account, so the sync service shares this limiter.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -9,29 +8,24 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 use matrix_sdk::ruma::api::error::{ErrorKind, RetryAfter};
 use matrix_sdk::ruma::exports::http::StatusCode;
 
-// Minimum gap between request starts while pacing. Simultaneous starts after a cooldown trip a
-// per-second limit again.
+// Simultaneous starts after a cooldown trip a per-second limit again.
 const MEDIA_START_INTERVAL: Duration = Duration::from_millis(150);
 static NEXT_MEDIA_START: Mutex<Option<Instant>> = Mutex::new(None);
 
-// How long starts stay paced after a trip. A server that never limits gets no pacing.
 const PACING_WINDOW: Duration = Duration::from_secs(300);
 static PACE_MEDIA_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
 const DEFAULT_RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(30);
-// Ceiling for a server `Retry-After`. A bad value can't stop media for hours.
+// Ceiling for a server `Retry-After`, so a bad value can't stop media for hours.
 const MAX_RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(120);
 
-// Deadline of the media pause after a rate limit. A retry into an active limit extends it. One
-// cooldown therefore gates every fetch.
+// Deadline of the media pause after a rate limit. A retry into an active limit extends it.
 static RATE_LIMITED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
-// Consecutive rate-limit trips with no `Retry-After` since the last media success. Each one
-// lengthens the cooldown of `cooldown_for`.
+// Consecutive rate-limit trips with no `Retry-After` since the last media success.
 static HINTLESS_TRIPS: Mutex<u32> = Mutex::new(0);
 
-/// In-flight cap for all media requests. Bursts cause HTTP/2 stream resets and refusals. One pool
-/// covers the account's single budget.
+/// In-flight cap for all media requests. Bursts cause HTTP/2 stream resets and refusals.
 pub(crate) const MEDIA_CONCURRENCY: usize = 8;
 static MEDIA_SEMAPHORE: Semaphore = Semaphore::const_new(MEDIA_CONCURRENCY);
 
@@ -48,15 +42,13 @@ pub(crate) fn free_media_permits() -> usize {
     MEDIA_SEMAPHORE.available_permits()
 }
 
-/// Pacing rounds a request waits before it releases the permit and the gate, which lets the
-/// user retry.
 pub(crate) const MEDIA_PACED_ROUNDS: u8 = 8;
 
 fn paced_out(rounds: u8) -> bool {
     rounds > MEDIA_PACED_ROUNDS
 }
 
-/// The error of a request that stopped before the network. A retry treats it as final.
+/// A retry treats this error as final.
 pub(crate) fn gave_up(reason: &'static str) -> matrix_sdk::Error {
     matrix_sdk::Error::UnknownError(Box::new(std::io::Error::other(reason)))
 }
@@ -65,11 +57,9 @@ tokio::task_local! {
     static LIMITED: ();
 }
 
-/// Marks `work` as under the limiter. The SDK calls our [`MediaFetcher`] in the same task, and a
+/// The SDK calls our [`MediaFetcher`](matrix_sdk::media::MediaFetcher) in the same task, and a
 /// second permit there would deadlock on its caller's permit. The marker is task-local, so a
 /// `tokio::spawn` child isn't marked.
-///
-/// [`MediaFetcher`]: matrix_sdk::media::MediaFetcher
 pub(crate) async fn with_limiter_marked<F: std::future::Future>(work: F) -> F::Output {
     LIMITED.scope((), work).await
 }
@@ -78,21 +68,18 @@ pub(crate) fn already_limited() -> bool {
     LIMITED.try_with(|()| ()).is_ok()
 }
 
-// Longest cooldown a `WaitLimit::Brief` request waits for. It holds one of the
-// `MEDIA_CONCURRENCY` permits while sleeping.
+// Longest cooldown a `WaitLimit::Brief` request waits for, as it holds a `MEDIA_CONCURRENCY` permit
+// while sleeping.
 const MAX_COOLDOWN_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WaitLimit {
     Patient,
-    /// Refuses at once if the cooldown exceeds [`MAX_COOLDOWN_WAIT`]. Used for SDK-started
-    /// fetches, which hold a permit and can be asked again.
     Brief,
 }
 
 /// Waits for the cooldown, then a paced start after a recent refusal. Every round counts, cooldown
-/// sleeps too: each trip moves the deadline. After [`MEDIA_PACED_ROUNDS`] rounds the request gives
-/// back the permit.
+/// sleeps too. After [`MEDIA_PACED_ROUNDS`] rounds the request gives back the permit.
 pub(crate) async fn wait_for_window(limit: WaitLimit) -> Result<(), matrix_sdk::Error> {
     let mut rounds = 0u8;
     loop {
@@ -123,9 +110,7 @@ pub(crate) async fn wait_for_window(limit: WaitLimit) -> Result<(), matrix_sdk::
     }
 }
 
-/// Runs one request under the cooldown, paced start and permit. A rate limit in the answer trips
-/// the cooldown. Retrying fetches use the parts directly so each attempt waits. Past
-/// [`MEDIA_PACED_ROUNDS`] the permit goes back with [`gave_up`].
+/// Retrying fetches use the parts directly so each attempt waits.
 pub(crate) async fn under_media_limiter<T, Fut>(
     work: impl FnOnce() -> Fut,
 ) -> Result<T, matrix_sdk::Error>
@@ -165,24 +150,17 @@ pub(crate) fn cooldown_remaining() -> Option<Duration> {
     until.and_then(|deadline| deadline.checked_duration_since(Instant::now()))
 }
 
-/// Lets callers skip an avatar attempt that would fail.
 pub(crate) fn media_in_cooldown() -> bool {
     cooldown_remaining().is_some()
 }
 
 fn extend_cooldown(now: Instant, deadline: Instant) {
     let mut slot = crate::support::locks::lock(&RATE_LIMITED_UNTIL);
-    if !slot.is_some_and(|existing| existing >= deadline) {
-        *slot = Some(deadline);
-    }
+    *slot = slot.max(Some(deadline));
     drop(slot);
-    let pace_until = now + PACING_WINDOW;
     let mut pace = crate::support::locks::lock(&PACE_MEDIA_UNTIL);
-    if !pace.is_some_and(|existing| existing >= pace_until) {
-        *pace = Some(pace_until);
-    }
+    *pace = pace.max(Some(now + PACING_WINDOW));
 }
-
 pub(crate) fn note_rate_limited(retry_after: Option<Duration>) {
     let trips = {
         let mut trips = crate::support::locks::lock(&HINTLESS_TRIPS);
@@ -195,8 +173,7 @@ pub(crate) fn note_rate_limited(retry_after: Option<Duration>) {
     extend_cooldown(now, now + cooldown_for(retry_after, trips.max(1)));
 }
 
-/// Pauses all media for `pause`. The pause is uncapped here, and the sync service bounds it after
-/// an account rate limit.
+/// The pause is uncapped here, and the sync service bounds it after an account rate limit.
 pub(crate) fn pause_all(pause: Duration) {
     let now = Instant::now();
     extend_cooldown(now, now + pause);
@@ -206,8 +183,6 @@ pub(crate) fn note_media_ok() {
     *crate::support::locks::lock(&HINTLESS_TRIPS) = 0;
 }
 
-// A server `Retry-After` is capped. With none, the default doubles per consecutive trip, up to
-// the same cap.
 fn cooldown_for(retry_after: Option<Duration>, consecutive_trips: u32) -> Duration {
     match retry_after {
         Some(hint) => hint.min(MAX_RATE_LIMIT_COOLDOWN),
@@ -221,17 +196,14 @@ pub(crate) struct RateLimited {
     pub(crate) retry_after: Option<Duration>,
 }
 
-/// `M_LIMIT_EXCEEDED` or any bare 429 (an account block can answer 429 with a non-standard
-/// errcode). `M_LIMIT_EXCEEDED` in a 5xx is a remote refusal of one federated file. See
+/// Matches `M_LIMIT_EXCEEDED` or any bare 429 (an account block can answer 429 with a non-standard
+/// errcode). `M_LIMIT_EXCEEDED` in a 5xx is a remote refusal of one federated file, see
 /// [`remote_rate_limit`].
 pub(crate) fn rate_limit(error: &matrix_sdk::Error) -> Option<RateLimited> {
-    let server_fault = error
-        .as_client_api_error()
-        .is_some_and(|api| api.status_code.is_server_error());
+    if remote_rate_limit(error) {
+        return None;
+    }
     if let Some(ErrorKind::LimitExceeded(data)) = error.client_api_error_kind() {
-        if server_fault {
-            return None;
-        }
         return Some(RateLimited {
             retry_after: match data.retry_after {
                 Some(RetryAfter::Delay(delay)) => Some(delay),
@@ -247,7 +219,7 @@ pub(crate) fn rate_limit(error: &matrix_sdk::Error) -> Option<RateLimited> {
 }
 
 /// An API error for this URI (404, 500) is definitive, so only transport failures retry. Rate
-/// limits are never definitive.
+/// limits never are.
 pub(crate) fn definitive_server_error(error: &matrix_sdk::Error) -> bool {
     if is_local_media_miss(error) || malformed_media_uri(error) {
         return true;
@@ -255,19 +227,18 @@ pub(crate) fn definitive_server_error(error: &matrix_sdk::Error) -> bool {
     if remote_rate_limit(error) {
         return false;
     }
-    // A failed gateway or a server that isn't up says nothing about the file.
+    // A gateway or down server says nothing about the file.
     error.as_client_api_error().is_some() && rate_limit(error).is_none() && !gateway_failure(error)
 }
 
-/// A 502, 503 or 504 answer, which means the same request can work later.
 pub(crate) fn gateway_failure(error: &matrix_sdk::Error) -> bool {
     error
         .as_client_api_error()
         .is_some_and(|api| matches!(api.status_code.as_u16(), 502..=504))
 }
 
-/// A remote server's limit on one federated file (`M_LIMIT_EXCEEDED` in a 5xx). It pauses no media
-/// and isn't definitive.
+/// A remote server's limit on one federated file (`M_LIMIT_EXCEEDED` in a 5xx) pauses no media and
+/// isn't definitive.
 pub(crate) fn remote_rate_limit(error: &matrix_sdk::Error) -> bool {
     let server_fault = error
         .as_client_api_error()
@@ -279,14 +250,13 @@ pub(crate) fn remote_rate_limit(error: &matrix_sdk::Error) -> bool {
         )
 }
 
-/// Whether the source isn't an `mxc://` URI, such as an `https://` avatar URL. The SDK refuses
-/// it before sending, so neither a retry nor the fallback helps.
+/// The SDK refuses a non-`mxc://` source (such as an `https://` avatar URL) before sending, so
+/// neither a retry nor the fallback helps.
 pub(crate) fn malformed_media_uri(error: &matrix_sdk::Error) -> bool {
     matches!(error, matrix_sdk::Error::Identifier(_))
 }
 
-// The local store answers "local-only media content was not found", and a retry reads the same
-// empty store.
+// A retry reads the same empty local store.
 fn is_local_media_miss(error: &matrix_sdk::Error) -> bool {
     matches!(
         error,

@@ -1,4 +1,4 @@
-//! Spaces icon strip, per-space child and unread caches, and the buddy list's space filter.
+use gettextrs::gettext;
 
 use super::*;
 
@@ -17,10 +17,8 @@ impl RosterView {
                 if !view.imp().space.icon_strip_load.is_current(stamp) {
                     return;
                 }
-                // The icon strip already holds these spaces. A rebuild only fetches again.
                 let key = view.icon_strip_key(&arrange(&hierarchy));
                 if !key.is_empty() && *view.imp().space.icon_strip_shown.borrow() == key {
-                    // The same tiles, but a space can have gained or lost a room.
                     for (id, _, space, _) in &key {
                         view.resolve_space_children(id, space);
                     }
@@ -31,8 +29,6 @@ impl RosterView {
         );
     }
 
-    /// Rebuilds the icon strip when the set of joined spaces changes. Calls are coalesced. The
-    /// first sync adds the spaces one diff at a time.
     pub(super) fn follow_spaces(&self, roster: &crate::models::Roster) {
         let rebuild = crate::support::debounce::coalesce(
             200,
@@ -44,7 +40,6 @@ impl RosterView {
             .connect_items_changed(move |_, _, _, _| rebuild());
     }
 
-    /// Indents sub-spaces by depth. Calling it again after a drop is safe.
     pub(super) fn populate_spaces(&self, hierarchy: &[(String, usize)]) {
         let imp = self.imp();
         let Some(roster) = imp.roster.get() else {
@@ -58,7 +53,8 @@ impl RosterView {
             .replace(self.icon_strip_key(hierarchy));
         let buttons = &imp.space_buttons;
         crate::support::widgets::empty_box(buttons);
-        imp.space.clear_tiles();
+        imp.space.badges.borrow_mut().clear();
+        imp.space.tile_labels.borrow_mut().clear();
 
         let spaces = roster.spaces.clone();
         let mut by_id: std::collections::HashMap<String, RoomObject> =
@@ -68,12 +64,11 @@ impl RosterView {
                 by_id.insert(space.room_id(), space);
             }
         }
-        // A space joined a moment ago opens after its tile arrives. A hierarchy read before
-        // the join has no tile for it. The request waits.
+        // A space joined a moment ago has no tile until a later hierarchy read, so the request
+        // waits.
         let pending = imp
             .space
             .take_pending_if(|id| pending_ready(id, by_id.contains_key(id), hierarchy));
-        // New buttons lose the radio selection, so remember the open space.
         let previously_open = pending.or_else(|| imp.space.selected_id());
         let mut reopen_button: Option<gtk::ToggleButton> = None;
 
@@ -88,7 +83,6 @@ impl RosterView {
             }
         }
 
-        // Selects the open space again, otherwise "All", but not on Home.
         let on_home = self.showing_home();
         let select = icon_strip_select(previously_open.is_some(), reopen_button.is_some(), on_home);
         match (select, reopen_button) {
@@ -104,8 +98,6 @@ impl RosterView {
         self.rebuild_tree();
     }
 
-    /// Spaces of `hierarchy` that the roster holds, as `(id, depth, object, name)`. The icon strip
-    /// keeps its tiles while this stays the same.
     pub(super) fn icon_strip_key(&self, hierarchy: &[(String, usize)]) -> Vec<IconStripTile> {
         let Some(roster) = self.imp().roster.get() else {
             return Vec::new();
@@ -131,14 +123,12 @@ impl RosterView {
         let name = space.display_name();
         let size = if depth == 0 { 30 } else { 24 };
         let avatar = adw::Avatar::new(size, Some(&name), true);
-        // The avatar can arrive after the tile is built. The binding follows it.
         space
             .bind_property("avatar", &avatar, "custom-image")
             .sync_create()
             .build();
-        // Under sliding sync the avatar data often arrives late. Retry.
+        // Under sliding sync the avatar data often arrives late.
         space.ensure_avatar();
-        // The unread room count sits in the tile corner.
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&avatar));
         let badge = gtk::Label::new(None);
@@ -151,14 +141,12 @@ impl RosterView {
 
         let button = gtk::ToggleButton::new();
         button.set_child(Some(&overlay));
-        // Same tint class as the `.space-chip` of a row.
         button.add_css_class(crate::domain::space_color::space_color_class(id));
         button.set_tooltip_text(Some(&name));
         update_space_tile_label(&imp.space.tile_labels, &button, id, &name, 0);
         button.set_group(Some(&*imp.all_button));
         self.resolve_space_children(id, space);
         button.set_margin_start(i32::try_from(depth).unwrap_or(0) * 10);
-        // Only a root tile drags. A sub-space moves with its parent.
         if crate::settings::layout_toggles().spaces_reorder {
             if crate::domain::spaces_store::is_pinned(id) {
                 button.add_css_class("space-pinned");
@@ -197,8 +185,6 @@ impl RosterView {
         ));
         button.add_controller(secondary);
         self.attach_space_keys(&button, space);
-        // The keyboard opens it with Menu or Shift+F10, which also reaches
-        // Move Up and Move Down, the way to reorder without dragging.
         crate::support::keys::on_menu_key(
             &button,
             glib::clone!(
@@ -214,7 +200,6 @@ impl RosterView {
                 }
             ),
         );
-        // A touch opens the same menu with a long press.
         crate::support::platform::on_long_press(
             &button,
             glib::clone!(
@@ -230,7 +215,6 @@ impl RosterView {
         button
     }
 
-    // Dropping A on B moves A to B's position and saves the root order.
     fn attach_space_dnd(&self, button: &gtk::ToggleButton, id: &str) {
         let source = gtk::DragSource::new();
         source.set_actions(gdk::DragAction::MOVE);
@@ -258,9 +242,8 @@ impl RosterView {
         button.add_controller(target);
     }
 
-    /// Sets `mode` on every room of `space` on the homeserver. The icon strip shows the new state
-    /// at once and keeps a muted space last. While another space's change runs, or before the
-    /// arrangement loads, a toast says so and nothing changes.
+    /// While another space's change runs, or before the arrangement loads, a toast says so and
+    /// nothing changes.
     pub(super) fn set_space_mode(&self, space: &RoomObject, mode: crate::matrix::NotifMode) {
         let muted = mode == crate::matrix::NotifMode::Mute;
         let Some(sdk_room) = space.room() else {
@@ -270,7 +253,7 @@ impl RosterView {
         if crate::domain::spaces_store::mute_running() {
             crate::support::widgets::toast_near(
                 self,
-                &gettextrs::gettext("Wait until the current change to a space finishes."),
+                &gettext("Wait until the current change to a space finishes."),
             );
             return;
         }
@@ -309,8 +292,6 @@ impl RosterView {
         });
     }
 
-    // Caches the child rooms for the unread badge. Refilters the roster if `space` is
-    // open and its children changed.
     fn resolve_space_children(&self, id: &str, space: &RoomObject) {
         let Some(sdk_room) = space.room() else {
             return;
@@ -337,19 +318,17 @@ impl RosterView {
         );
     }
 
-    /// Rebuilds the icon strip if `saved`, and otherwise toasts that spaces haven't loaded yet.
     pub(super) fn arranged(&self, saved: bool) {
         if saved {
             self.refresh_arrangement();
         } else {
             crate::support::widgets::toast_near(
                 self,
-                &gettextrs::gettext("Spaces haven't finished loading yet. Try again in a moment."),
+                &gettext("Spaces haven't finished loading yet. Try again in a moment."),
             );
         }
     }
 
-    /// Reapplies after a pin, a mute or a new copy from sync.
     pub(super) fn refresh_arrangement(&self) {
         let hierarchy = self.imp().tree.hierarchy.borrow().clone();
         self.populate_spaces(&hierarchy);
@@ -364,8 +343,8 @@ impl RosterView {
             .any(|(id, depth)| id == space_id && *depth == 0)
     }
 
-    /// Root IDs in on-screen order. A reorder must start from these. The server hierarchy
-    /// would drop earlier reorders.
+    /// A reorder must start from these on-screen roots. The server hierarchy would drop earlier
+    /// reorders.
     pub(super) fn displayed_roots(&self) -> Vec<String> {
         let hierarchy = self.imp().tree.hierarchy.borrow().clone();
         crate::domain::spaces_store::ordered_spaces(
@@ -382,7 +361,6 @@ impl RosterView {
 
     fn reorder_space(&self, dragged: &str, target: &str) {
         let roots = self.displayed_roots();
-        // Drops from another source and a tile dropped on itself move and write nothing.
         if !is_a_move(&roots, dragged, target) {
             return;
         }
@@ -445,7 +423,6 @@ impl RosterView {
         self.rebuild_tree();
     }
 
-    // Maps each room ID to its primary parent space from cached child sets and fetches nothing.
     fn rebuild_parent_index(&self) {
         use std::collections::{HashMap, HashSet};
         let imp = self.imp();
@@ -470,13 +447,11 @@ impl RosterView {
                 index.insert(room_id.clone(), (space_id, name));
             }
         }
-        // The child sets resolve after Home is built. Home regroups here.
         if roster.set_parent_index(&index) && crate::settings::layout_toggles().home_surface {
             self.refresh_home();
         }
     }
 
-    // Filters the roster to the children of `space`, and a cache miss resolves them first.
     fn filter_roster_to_space(&self, space: &RoomObject) {
         let imp = self.imp();
         let space_id = space.room_id();
@@ -508,15 +483,14 @@ impl RosterView {
         );
     }
 
-    // Filters the roster to `children`. Also opens the space's page if
-    // [`super::space_home::tile_opens_home`] allows it.
     fn show_space(&self, space: &RoomObject, children: std::collections::HashSet<String>) {
-        let joined = self
-            .imp()
-            .roster
-            .get()
-            .map_or(0, |roster| roster.joined_rooms_among(&children));
-        self.show_space_counts(space, children.len());
+        let (joined, listed) = self.imp().roster.get().map_or((0, 0), |roster| {
+            (
+                roster.joined_rooms_among(&children),
+                roster.rooms_listed(&children),
+            )
+        });
+        self.show_space_counts(space, listed);
         self.apply_space_filter(children);
         self.imp().content_stack.set_visible_child_name("rooms");
         if super::space_home::tile_opens_home(joined, crate::settings::single_window_enabled()) {
@@ -524,14 +498,12 @@ impl RosterView {
         }
     }
 
-    // Sets only the filter. The page on screen stays.
     fn apply_space_filter(&self, children: std::collections::HashSet<String>) {
         if let Some(roster) = self.imp().roster.get() {
             roster.set_space(Some(children));
         }
     }
 
-    /// Visible over a selected space's rooms, hidden over a search.
     pub(super) fn sync_space_heading(&self) {
         let imp = self.imp();
         let on_list = imp.content_stack.visible_child_name().as_deref() == Some("rooms");
@@ -543,7 +515,6 @@ impl RosterView {
         let imp = self.imp();
         let name = space.display_name();
         imp.space_heading_name.set_label(&name);
-        // The button shows the space name and opens the space's page.
         imp.space_details_button
             .update_property(&[gtk::accessible::Property::Label(
                 crate::support::chars::prefix(&name, TILE_NAME_CHARS),
@@ -582,7 +553,6 @@ impl RosterView {
         crate::support::list_model::items::<RoomObject>(&spaces).find(|space| space.room_id() == id)
     }
 
-    /// The open space was removed. This drops its filter and page, and a search page stays.
     pub(super) fn drop_space_filter(&self) {
         let imp = self.imp();
         let gone = imp.space.take_selected();
@@ -601,14 +571,11 @@ impl RosterView {
         self.imp().content_stack.set_visible_child_name("rooms");
         self.clear_space_filter(mode);
     }
-    /// Clears the filter and sets `mode`, leaving the content stack and icon strip alone.
-    /// Shared by the icon strip filters and Home.
     pub(super) fn clear_space_filter(&self, mode: ViewMode) {
         self.expand_list_if_collapsed();
         let imp = self.imp();
         let left = imp.space.take_selected();
         self.mark_parent_tiles(None);
-        // Give the pane back from a docked space page, and a Space window stays open.
         if let (Some(left), Some(window)) = (left, self.window()) {
             window.leave_space_page(&left);
         }
@@ -617,7 +584,6 @@ impl RosterView {
             roster.set_space(None);
             roster.set_view(mode);
         }
-        // The tree reads `unified_model()`, which the view filter feeds.
         self.rebuild_tree();
     }
     pub(super) fn select_space(&self, space: &RoomObject) {
@@ -627,16 +593,14 @@ impl RosterView {
         if imp.space.is_selected(&space.room_id()) {
             return;
         }
-        // After the guard, which keeps an icon strip rebuild from moving the user off Home.
+        // Must stay after the guard, or an icon strip rebuild moves the user off Home.
         self.leave_home();
-        // The tree hides the icon strip, and with it the way to leave a filter. Show the
-        // space's branch instead.
-        if crate::settings::roster_layout() == crate::settings::RosterLayout::Tree {
+        // The tree hides the icon strip, and with it the way to leave a filter.
+        if crate::settings::ROSTER_LAYOUT.get() == crate::settings::RosterLayout::Tree {
             self.reveal_space_in_tree(&space.room_id());
             return;
         }
         imp.space.select(space.room_id());
-        // Clear the quick filter so the space shows all its rooms.
         if let Some(roster) = imp.roster.get() {
             roster.set_view(ViewMode::All);
         }
@@ -670,15 +634,12 @@ impl RosterView {
         }
     }
 
-    /// Selects a joined space, for a header breadcrumb or a join. If the icon strip has no
-    /// tile yet, the space opens once its tile arrives.
     pub(crate) fn open_space_by_id(&self, space_id: &str) {
         let Some(space) = self.space_object(space_id) else {
             self.imp().space.wait_for(space_id);
             return;
         };
         self.imp().space.forget_pending();
-        // Prefer the tile's toggle, which selects the space, and fall back to selecting directly.
         let tile = self
             .imp()
             .space
@@ -700,7 +661,6 @@ impl RosterView {
     }
 }
 
-// Applies the stored icon strip order, only with `spaces-reorder` on.
 fn arrange(hierarchy: &[(String, usize)]) -> Vec<(String, usize)> {
     if !crate::settings::layout_toggles().spaces_reorder {
         return hierarchy.to_vec();
@@ -713,10 +673,9 @@ fn arrange(hierarchy: &[(String, usize)]) -> Vec<(String, usize)> {
     )
 }
 
-// Toast after a space mode change; `ran` is false if the task panicked.
 fn mode_change_notice(ran: bool, failed: usize) -> Option<String> {
     if !ran {
-        return Some(gettextrs::gettext(
+        return Some(gettext(
             "Breve couldn't change the rooms of this space. Try again later.",
         ));
     }
@@ -733,25 +692,23 @@ pub(super) fn rooms_not_changed(count: usize) -> String {
 
 const TILE_NAME_CHARS: usize = 128;
 
-// Accessible text of a tile: the name, then the badge, pin and mute states.
 fn space_tile_label(name: &str, unread: u32, pinned: bool, muted: bool) -> String {
     crate::domain::announce::sentences([
         crate::support::chars::prefix(name, TILE_NAME_CHARS).to_owned(),
         super::tree_row::unread_words(unread),
         if pinned {
-            gettextrs::gettext("Pinned")
+            gettext("Pinned")
         } else {
             String::new()
         },
         if muted {
-            gettextrs::gettext("Muted")
+            gettext("Muted")
         } else {
             String::new()
         },
     ])
 }
 
-// Sets a tile's accessible text only if it changed. `last_labels` holds the last text per tile ID.
 fn update_space_tile_label(
     last_labels: &std::cell::RefCell<std::collections::HashMap<String, String>>,
     tile: &gtk::ToggleButton,
@@ -776,8 +733,7 @@ fn is_a_move(roots: &[String], dragged: &str, target: &str) -> bool {
     dragged != target && roots.iter().any(|root| root == dragged)
 }
 
-// True once the roster holds the just-joined space (`joined`) and the icon strip has its
-// tile. A hierarchy read before the join has no tile for it, which makes the request wait.
+// A hierarchy read before the join has no tile for it, so the request waits for join and tile.
 fn pending_ready(id: &str, joined: bool, hierarchy: &[(String, usize)]) -> bool {
     joined && hierarchy.iter().any(|(tile, _)| tile == id)
 }
@@ -786,14 +742,10 @@ fn pending_ready(id: &str, joined: bool, hierarchy: &[(String, usize)]) -> bool 
 enum IconStripSelect {
     Reopen,
     All,
-    // Select nothing and clear the removed space's filter; Home stays.
     DropFilter,
-    // Select nothing; Home shows with no space open.
     Keep,
 }
 
-// After a rebuild, reselects the open space, else All. On Home it only clears the filter of a
-// removed space.
 fn icon_strip_select(was_open: bool, reopened: bool, on_home: bool) -> IconStripSelect {
     if reopened {
         IconStripSelect::Reopen

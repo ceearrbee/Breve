@@ -10,7 +10,7 @@ template $SecurityPage: Adw.PreferencesPage {
   title: _("Security");
   icon-name: "channel-secure-symbolic";
 
-  Adw.PreferencesGroup {
+  Adw.PreferencesGroup device_group {
     title: _("This device");
 
     Adw.ActionRow session_row {
@@ -46,6 +46,7 @@ template $SecurityPage: Adw.PreferencesPage {
     Gtk.Label restore_status {
       visible: false;
       wrap: true;
+      wrap-mode: word_char;
       justify: center;
       margin-top: 4;
       styles ["dimmed", "caption"]
@@ -78,14 +79,14 @@ template $SecurityPage: Adw.PreferencesPage {
   Adw.PreferencesGroup setup_group {
     visible: false;
     title: _("Turn on recovery");
-    description: _("A key backup holds your encrypted history. Your recovery key unlocks it.");
+    description: _("If you lose all your signed-in devices, only a recovery key can unlock your old encrypted messages.");
 
     Gtk.Button setup_button {
       halign: center;
       margin-top: 8;
       styles ["pill", "suggested-action", "text-button"]
 
-      // It wraps; at twice the text size a label that doesn't would widen the page.
+      // It wraps. At twice the text size a label that doesn't would widen the page.
       child: Gtk.Label setup_button_label {
         label: _("Turn On Recovery…");
         wrap: true;
@@ -96,6 +97,7 @@ template $SecurityPage: Adw.PreferencesPage {
     Gtk.Label setup_status {
       visible: false;
       wrap: true;
+      wrap-mode: word_char;
       justify: center;
       margin-top: 4;
       styles ["dimmed", "caption"]

@@ -1,84 +1,82 @@
+use gettextrs::gettext;
+
 use crate::onboarding::state::TipId;
 
 pub(crate) fn tip_title(id: TipId) -> String {
     match id {
-        TipId::RoomOpened => gettextrs::gettext("Write a message"),
-        TipId::ThreadOpened => gettextrs::gettext("Threads"),
-        TipId::EncryptedRoom => gettextrs::gettext("Encrypted room"),
-        TipId::WidgetsPanel => gettextrs::gettext("Widgets"),
-        TipId::InviteArrived => gettextrs::gettext("New invite"),
-        TipId::KnockArrived => gettextrs::gettext("Request to join"),
-        TipId::SendFailed => gettextrs::gettext("Message failed to send"),
-        TipId::LongRoom => gettextrs::gettext("Jump to a date"),
-        TipId::ModeratorPowers => gettextrs::gettext("Moderation tools"),
-        TipId::DraftKept => gettextrs::gettext("Draft saved"),
+        TipId::RoomOpened => gettext("Write a message"),
+        TipId::ThreadOpened => gettext("Threads"),
+        TipId::EncryptedRoom => gettext("Encrypted room"),
+        TipId::WidgetsPanel => gettext("Widgets"),
+        TipId::InviteArrived => gettext("New invite"),
+        TipId::KnockArrived => gettext("Request to join"),
+        TipId::SendFailed => gettext("Message failed to send"),
+        TipId::LongRoom => gettext("Jump to a date"),
+        TipId::ModeratorPowers => gettext("Moderation tools"),
+        TipId::DraftKept => gettext("Draft saved"),
     }
 }
 
-/// A tip with no button label has no action.
 pub(crate) fn tip_copy(id: TipId) -> (String, Option<String>) {
     match id {
-        TipId::RoomOpened => (
-            gettextrs::gettext("Type a message and press Enter to send."),
-            None,
-        ),
+        TipId::RoomOpened => (gettext("Type a message and press Enter to send."), None),
         TipId::ThreadOpened => (
-            gettextrs::gettext(
+            gettext(
                 "Threads keep replies separate from the main chat. Select this button to view all \
                  threads in this room.",
             ),
             None,
         ),
         TipId::EncryptedRoom => (
-            gettextrs::gettext(
+            gettext(
                 "Messages in this room are encrypted. Verify this device with your recovery key \
                  or another device to read older history.",
             ),
-            Some(gettextrs::gettext("Verify This Device")),
+            Some(gettext("Verify This Device")),
         ),
         TipId::WidgetsPanel => (
-            gettextrs::gettext(
+            gettext(
                 "Widgets are web apps embedded in a room. Use Open Here to load a widget inside \
                  Breve.",
             ),
             None,
         ),
         TipId::InviteArrived => (
-            gettextrs::gettext(
+            gettext(
                 "Join or decline this invite here, or review all invites and requests to join \
                  in Requests.",
             ),
-            Some(gettextrs::gettext("Open Requests")),
+            Some(gettext("Open Requests")),
         ),
         TipId::KnockArrived => (
-            gettextrs::gettext(
+            gettext(
                 "Review people asking to join this room. Select Invite to accept or Decline to \
                  reject, with any message shown below their name.",
             ),
             None,
         ),
         TipId::SendFailed => (
-            gettextrs::gettext(
+            gettext(
                 "This message failed to send. Select Retry to try again or Delete to remove it.",
             ),
             None,
         ),
         TipId::LongRoom => (
-            gettextrs::gettext(
+            gettext(
                 "Use Search and History in this menu to jump to a date or search locally cached \
                  messages.",
             ),
             None,
         ),
         TipId::ModeratorPowers => (
-            gettextrs::gettext(
+            gettext(
                 "Open a member's menu to change their role, mute, remove, or ban them, with an \
                  optional reason and message cleanup.",
             ),
             None,
         ),
         TipId::DraftKept => (
-            gettextrs::gettext("Your unsent message is saved locally on this device."),
+            gettext("Your unsent message is saved locally on this device."),
             None,
         ),
     }

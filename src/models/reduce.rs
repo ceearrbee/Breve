@@ -1,11 +1,9 @@
-//! Reduces `VectorDiff`s into a `gio::ListStore`, index-aligned with the SDK's `Vector`.
-//! `build` creates the `GObject` for each item, and the reducer is generic over the item type.
+//! The store stays index-aligned with the SDK's `Vector`.
 
 use gtk::gio;
 use gtk::prelude::*;
 use matrix_sdk_ui::eyeball_im::VectorDiff;
 
-/// Splices only the differing range. Rows outside it keep their objects and widgets.
 pub(crate) fn splice_changed<T: IsA<glib::Object>>(store: &gio::ListStore, items: &[T]) {
     let old = store.n_items();
     let same = |at: u32, item: &T| {
@@ -39,8 +37,6 @@ pub(crate) fn splice_changed<T: IsA<glib::Object>>(store: &gio::ListStore, items
     }
 }
 
-/// `Reset` to `values` that reuses the object of each key still present. A resume from
-/// a gap refetches nothing. `update` applies the new value, `build` creates the rest.
 pub(crate) fn reset_keyed<T, K: std::hash::Hash + Eq>(
     store: &gio::ListStore,
     values: Vec<T>,
@@ -66,14 +62,11 @@ pub(crate) fn reset_keyed<T, K: std::hash::Hash + Eq>(
     splice_changed(store, &objects);
 }
 
-// True if the index of `diff` is valid for a store of `len` items. A store emptied under a live
-// subscription gets diffs past the end. On those, `gio::ListStore` logs `GLib-GIO-CRITICAL` and
-// breaks `GtkListItemManager`. They are dropped. The caller must not feed a store from an old
-// stream.
+// A store emptied under a live subscription gets diffs past the end. Drop them, or `gio::ListStore`
+// logs `GLib-GIO-CRITICAL` and breaks `GtkListItemManager`. Never feed a store from an old stream.
 fn addressable<T>(diff: &VectorDiff<T>, len: u32) -> bool {
     let index = match diff {
         VectorDiff::Insert { index, .. } => u32::try_from(*index).unwrap_or(u32::MAX),
-        // Set and Remove address an existing item. The last valid index is len - 1.
         VectorDiff::Set { index, .. } | VectorDiff::Remove { index } => {
             return u32::try_from(*index).is_ok_and(|index| index < len)
         }
@@ -151,8 +144,8 @@ pub(crate) fn reduce<T: Clone>(
     }
 }
 
-/// Variant of [`reduce`] where a `Set` updates the object through `update` without
-/// `items-changed`. An edit under the pointer keeps the GTK pointer grab.
+/// A `Set` updates the object without `items-changed`, so an edit under the pointer keeps the GTK
+/// pointer grab.
 pub(crate) fn reduce_in_place<T: Clone>(
     store: &gio::ListStore,
     diffs: Vec<VectorDiff<T>>,
@@ -173,8 +166,7 @@ pub(crate) fn reduce_in_place<T: Clone>(
     }
 }
 
-/// Variant of [`reduce_in_place`] whose `Set` emits `items-changed(index, 1, 1)`. Sort and
-/// filter models re-read the row. Only [`Updated::Changed`] emits. Each emit re-sorts.
+/// Only [`Updated::Changed`] emits `items-changed`, as each emit re-sorts.
 pub(crate) fn reduce_update<T: Clone>(
     store: &gio::ListStore,
     diffs: Vec<VectorDiff<T>>,
@@ -201,11 +193,8 @@ pub(crate) fn reduce_update<T: Clone>(
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Updated {
-    /// New value applied and a sorted or filtered field changed, so emit `items-changed`.
     Changed,
-    /// New value applied, and no sorted or filtered field changed.
     Unchanged,
-    /// This index holds a different object. Rebuild the row.
     Mismatch,
 }
 

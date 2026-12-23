@@ -10,9 +10,9 @@ pub(crate) mod query_kind;
 pub(crate) mod sort;
 pub(crate) mod tags;
 
+use gettextrs::gettext;
 use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomAliasId, OwnedRoomId};
 
-/// How a user can join the room. [`JoinRule::label`] has the user-facing text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum JoinRule {
     Public,
@@ -38,14 +38,14 @@ impl JoinRule {
 
     pub(crate) fn label(self) -> String {
         match self {
-            Self::Public => gettextrs::gettext("Anyone can join"),
-            Self::Invite => gettextrs::gettext("Only invited people can join"),
-            Self::Knock => gettextrs::gettext("People can ask to join"),
-            Self::Restricted => gettextrs::gettext("Members of a specific space can join"),
-            Self::KnockRestricted => gettextrs::gettext(
-                "Members of a specific space can join. Other people can ask to join",
-            ),
-            Self::Unknown => gettextrs::gettext("The homeserver didn't specify who can join"),
+            Self::Public => gettext("Anyone can join"),
+            Self::Invite => gettext("Only invited people can join"),
+            Self::Knock => gettext("People can ask to join"),
+            Self::Restricted => gettext("Members of a specific space can join"),
+            Self::KnockRestricted => {
+                gettext("Members of a specific space can join. Other people can ask to join")
+            }
+            Self::Unknown => gettext("The homeserver didn't specify who can join"),
         }
     }
 
@@ -59,7 +59,6 @@ impl JoinRule {
     }
 }
 
-/// The membership the room summary reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Membership {
     Join,
@@ -70,7 +69,6 @@ pub(crate) enum Membership {
 }
 
 impl Membership {
-    /// An unknown name gives `None`.
     pub(crate) fn from_state(state: &str) -> Option<Self> {
         Some(match state {
             "join" => Self::Join,
@@ -87,12 +85,10 @@ impl Membership {
 pub(crate) struct PublicRoom {
     pub room_id: OwnedRoomId,
     pub alias: Option<OwnedRoomAliasId>,
-    /// The room name, else the canonical alias, else the room ID.
     pub display_name: String,
     pub topic: String,
     pub members: u64,
     pub avatar_url: Option<OwnedMxcUri>,
-    /// A user who hasn't joined can read the history.
     pub world_readable: bool,
     pub guest_can_join: bool,
     pub join_rule: JoinRule,
@@ -100,7 +96,6 @@ pub(crate) struct PublicRoom {
 }
 
 impl PublicRoom {
-    /// A room with only an ID, shown as a row before the homeserver answers.
     pub(crate) fn bare(room_id: OwnedRoomId) -> Self {
         Self {
             display_name: room_id.to_string(),
@@ -116,7 +111,7 @@ impl PublicRoom {
         }
     }
 
-    /// The server name in the room ID. A version 12 room has none.
+    /// A version 12 room ID has none.
     pub(crate) fn id_server(&self) -> Option<&str> {
         self.room_id
             .server_name()
@@ -124,11 +119,9 @@ impl PublicRoom {
     }
 }
 
-/// What Breve knows about a listed room from sources other than the directory.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Context {
     pub joined: bool,
-    /// A ban list the user joined includes the room or its server.
     pub flagged: bool,
     pub replaced: bool,
 }
@@ -142,8 +135,7 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    /// Whether a room of this kind is shown. A homeserver can ignore the MSC3827 filter, so
-    /// the list applies the filter again.
+    /// A homeserver can ignore the MSC3827 filter, so the list applies it again.
     pub(crate) fn retains_room(self, is_space: bool) -> bool {
         match self {
             Self::All => true,

@@ -88,8 +88,7 @@ pub(super) enum Pane<'a> {
 pub(crate) fn sample_room() -> (MatrixMockServer, matrix_sdk::Room) {
     let context = glib::MainContext::new();
     context.block_on(crate::test_support::on_runtime(async {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server.mock_room_state_encryption().plain().mount().await;
         // The timeline asks for older history at the top. There is none.
         server
@@ -222,10 +221,6 @@ pub(super) fn window_with(
         let ts = minutes_ago(*minutes);
         row.set_last_ts(ts);
         row.set_recency(ts);
-        row.set_last_time(crate::support::time::format_ms(
-            ts,
-            crate::support::time::hour_minute(),
-        ));
         model.insert_synthetic(&row);
     }
     match pane {
@@ -322,12 +317,12 @@ pub(super) fn prepare() {
         .iter()
         .map(|tip| tip.as_key().to_owned())
         .collect();
-    crate::settings::set_tips_seen(&tips);
+    crate::settings::ONBOARDING_TIPS_SEEN.set(&tips);
     let walks: Vec<String> = crate::onboarding::walks::ALL_WALKS
         .iter()
         .map(|walk| walk.as_key().to_owned())
         .collect();
-    crate::settings::set_walks_seen(&walks);
+    crate::settings::ONBOARDING_WALKS_SEEN.set(&walks);
     crate::settings::ONBOARDING_CHECKLIST_OPEN.set(false);
     // No dot on the main menu: pictures show a window someone has used.
     crate::settings::MAIN_MENU_SEEN.set("menu");

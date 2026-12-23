@@ -1,12 +1,10 @@
-//! Permissions page of users with power, muted users, member rules and the who-can-change table.
-//! Changes go through one power-change path, and the page then shows the levels it produced.
-
 mod choices;
 mod columns;
 mod rules;
 mod table;
 mod users;
 
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -47,7 +45,7 @@ impl RoomSettingsWindow {
         );
     }
 
-    // The store has no power levels yet. This shows Try Again, as a table would read as level 0.
+    // The store has no power levels yet. A table would read them as level 0, so show Try Again.
     fn show_permissions_unknown(&self) {
         let imp = self.imp();
         for group in imp.permission_groups.take() {
@@ -55,7 +53,7 @@ impl RoomSettingsWindow {
         }
         imp.permissions.replace(None);
         if let Some(head) = imp.permissions_head.get() {
-            let load = Load::Failed(gettextrs::gettext(
+            let load = Load::Failed(gettext(
                 "Breve couldn't read the power levels of this room.",
             ));
             let window = self.downgrade();
@@ -80,7 +78,6 @@ impl RoomSettingsWindow {
         let asks = Rc::new(self.user_asks());
         let mut leading = vec![users::powered_group(&permissions, &asks, read_only)];
         leading.extend(users::muted_group(&permissions, &asks));
-        // Head first, then the user groups above the banned list, then the rules.
         for (index, group) in leading.iter().enumerate() {
             imp.permissions_page
                 .insert(group, i32::try_from(index + 1).unwrap_or_default());
@@ -105,8 +102,7 @@ impl RoomSettingsWindow {
         self.refresh_sidebar();
     }
 
-    // The store learns of the change only at the next sync, which makes any store read in flight
-    // stale.
+    // The store learns of the change only at the next sync, so a store read in flight is stale.
     fn show_levels(&self, levels: RoomPowerLevels) {
         self.imp().permissions_load.bump();
         let held = self.imp().permissions.borrow().clone();
@@ -116,8 +112,7 @@ impl RoomSettingsWindow {
         }
     }
 
-    // If the change wasn't sent, show the held page again, as the store can be older than an
-    // earlier change.
+    // An unsent change shows the held page again, as the store can be older than an earlier change.
     fn after_change(&self, name: &str, done: Option<crate::matrix::power::Committed>) {
         let Some(committed) = done else {
             let held = self.imp().permissions.borrow().clone();
@@ -137,7 +132,6 @@ impl RoomSettingsWindow {
         self.show_levels(committed.after);
     }
 
-    // If a change isn't sent, the held page shows again and each row returns to its current level.
     fn change_permissions(&self, name: &str, change: Change) {
         let Some(room) = self.sdk_room() else {
             return;
@@ -150,7 +144,6 @@ impl RoomSettingsWindow {
             name,
             change,
             weak!(self as window, move |done| {
-                // The focus of now counts first: a dialog returned it, or the user moved on.
                 let row = window
                     .focused_row_title(&window.imp().permissions_page)
                     .or_else(|| row.clone());
@@ -162,7 +155,6 @@ impl RoomSettingsWindow {
         );
     }
 
-    // The row of a person who is no longer muted is gone, so the first row takes the focus.
     fn refocus_permissions(&self, row: &str) {
         let page = self.imp().permissions_page.get();
         if !self.focus_row_titled(&page, row) && gtk::prelude::GtkWindowExt::focus(self).is_none() {
@@ -273,14 +265,12 @@ impl RoomSettingsWindow {
         crate::new_conversation::present_member_picker(
             self,
             room,
-            &gettextrs::gettext("Give a Role to a Person"),
+            &gettext("Give a Role to a Person"),
             &pick,
         );
     }
 }
 
-// Adds `name` for the user the change resolved to when the page has none. A user who just got a
-// role then shows the picked name instead of the user ID.
 fn with_picked_name(
     mut names: std::collections::HashMap<OwnedUserId, String>,
     resolved: &crate::matrix::power::Resolved,
@@ -302,9 +292,7 @@ fn rules_at(rules: Vec<Rule>, level: i64) -> Change {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
+    use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
     use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
     use matrix_sdk::ruma::{owned_user_id, Int};
 
@@ -322,11 +310,7 @@ mod tests {
             Int::new(own).expect("a level"),
         );
         Permissions {
-            levels: RoomPowerLevels::new(
-                RoomPowerLevelsSource::Original(content),
-                &AuthorizationRules::V11,
-                Vec::new(),
-            ),
+            levels: crate::test_support::levels_of(content),
             own: owned_user_id!("@me:example.org"),
             owners: Vec::new(),
             names: std::collections::HashMap::new(),

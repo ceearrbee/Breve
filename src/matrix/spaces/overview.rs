@@ -1,6 +1,3 @@
-//! Builds the overview of a space page: its children from local state and `/hierarchy`, plus what
-//! the user can change there.
-
 use std::collections::{HashMap, HashSet};
 
 use matrix_sdk::ruma::OwnedServerName;
@@ -8,10 +5,8 @@ use matrix_sdk::Room;
 
 use super::{can_manage_space, read_child_links, settle_children, suggested_children};
 
-/// `/hierarchy` pages read at first and added at each Show More.
 pub(crate) const HIERARCHY_PAGES: usize = 5;
 
-/// Summary from `/hierarchy`. A child the user hasn't joined still shows name, avatar and topic.
 #[derive(Clone, Debug)]
 pub(crate) struct ChildSummary {
     pub name: String,
@@ -26,9 +21,8 @@ pub(crate) struct ChildSummary {
     pub via: Vec<OwnedServerName>,
 }
 
-// Reads `/hierarchy` through the SDK's `SpaceRoomList`, also for rooms not joined (see
-// `super::child_ids`). After an error it returns what the earlier pages held. It returns `Err` only
-// if the first page failed.
+// After an error it returns what the earlier pages held. It returns `Err` only if the first page
+// failed.
 async fn child_summaries(
     space: &Room,
     pages: usize,
@@ -105,14 +99,11 @@ pub(crate) struct SpaceOverview {
     pub can_invite: bool,
     pub suggested: HashSet<String>,
     pub orders: HashMap<String, String>,
-    /// The homeserver holds more children than the pages read.
     pub more: bool,
 }
 
-/// A space joined a moment ago may hold no child state on this device yet. The homeserver's
-/// list counts too. `Err` if neither gives a child: an empty page would be a guess.
-/// `pages` bounds the `/hierarchy` walk so opening a space can't traverse a federation-sized
-/// directory; Show More asks again with more.
+/// A space joined a moment ago may hold no child state yet, so `/hierarchy` counts too. `Err` if
+/// neither gives a child. `pages` bounds the `/hierarchy` walk.
 pub(crate) async fn overview(space: &Room, pages: usize) -> Result<SpaceOverview, String> {
     let links = read_child_links(space).await;
     let orders = links
@@ -124,7 +115,6 @@ pub(crate) async fn overview(space: &Room, pages: usize) -> Result<SpaceOverview
     let listed = child_summaries(space, pages).await;
     let more = listed.as_ref().is_ok_and(|(_, more)| *more);
     let (ids, summaries) = settle_children(local, listed.map(|(rooms, _)| rooms))?;
-    // The homeserver's flag wins where it gave a summary, and the local state serves the rest.
     let mut suggested: HashSet<String> = suggested_children(space)
         .await
         .into_iter()

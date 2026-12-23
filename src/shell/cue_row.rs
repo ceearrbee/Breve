@@ -1,9 +1,6 @@
-//! Row for picking a message sound from the user's sound theme, used by contact cards and the room
-//! Notifications page. Position 0 is the shared default. The rest follow `sound::CONTACT_SOUNDS`.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
-/// `standard` labels position 0, which sets no cue of its own. `stored` is the cue name to select.
 pub(crate) fn cue_row(
     title: &str,
     subtitle: &str,
@@ -13,7 +10,7 @@ pub(crate) fn cue_row(
     let names = gtk::StringList::new(&[]);
     names.append(standard);
     for (_, label) in crate::shell::sound::CONTACT_SOUNDS {
-        names.append(&gettextrs::gettext(label));
+        names.append(&gettext(label));
     }
     let row = adw::ComboRow::builder()
         .title(title)
@@ -24,7 +21,6 @@ pub(crate) fn cue_row(
     row
 }
 
-/// Row position of a stored cue name: 0 for the shared cue, else list index plus one.
 pub(crate) fn selected_cue(stored: Option<&str>) -> u32 {
     stored
         .and_then(|name| {
@@ -36,7 +32,6 @@ pub(crate) fn selected_cue(stored: Option<&str>) -> u32 {
         .unwrap_or(0)
 }
 
-/// `None` for position 0, the shared cue.
 pub(crate) fn cue_at(position: u32) -> Option<&'static str> {
     let index = usize::try_from(position).ok()?.checked_sub(1)?;
     crate::shell::sound::CONTACT_SOUNDS

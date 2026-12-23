@@ -1,5 +1,3 @@
-//! Room state changes of a batch as raw JSON, worded by the UI. Makes no request.
-
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::serde::Raw;
@@ -9,7 +7,6 @@ use matrix_sdk::Room;
 pub(crate) struct RoomEventEntry {
     pub event_id: String,
     pub sender: String,
-    /// For a membership, the member's user ID.
     pub state_key: String,
     pub event_type: String,
     pub content: serde_json::Value,
@@ -17,20 +14,29 @@ pub(crate) struct RoomEventEntry {
     pub timestamp_ms: u64,
 }
 
-/// `None` for a message or an event that doesn't parse.
 pub(crate) fn room_event_of(raw: &Raw<AnySyncTimelineEvent>) -> Option<RoomEventEntry> {
     let state_key = raw.get_field::<String>("state_key").ok()??;
-    let prev = raw
+    let event_type = raw.get_field::<String>("type").ok()??;
+    let unsigned = raw
         .get_field::<serde_json::Value>("unsigned")
         .ok()
         .flatten()
-        .and_then(|unsigned| unsigned.get("prev_content").cloned())
+        .unwrap_or_default();
+    // A deleted pack event is empty, which would read as a removed pack.
+    if crate::matrix::ROOM_PACK_TYPES.contains(&event_type.as_str())
+        && unsigned.get("redacted_because").is_some()
+    {
+        return None;
+    }
+    let prev = unsigned
+        .get("prev_content")
+        .cloned()
         .filter(serde_json::Value::is_object);
     Some(RoomEventEntry {
         event_id: raw.get_field::<String>("event_id").ok()??,
         sender: raw.get_field::<String>("sender").ok()??,
         state_key,
-        event_type: raw.get_field::<String>("type").ok()??,
+        event_type,
         content: raw
             .get_field::<serde_json::Value>("content")
             .ok()
@@ -97,6 +103,24 @@ mod tests {
             join.prev.as_ref().and_then(|prev| prev.get("membership")),
             Some(&serde_json::json!("invite"))
         );
+    }
+
+    #[test]
+    fn deleted_pack_event_left_out() {
+        let event = |unsigned: serde_json::Value| {
+            raw(&serde_json::json!({
+                "type": "im.ponies.room_emotes",
+                "event_id": "$pack",
+                "sender": "@alice:example.org",
+                "state_key": "kagi",
+                "origin_server_ts": 10,
+                "content": {},
+                "unsigned": unsigned,
+            }))
+        };
+        let removed = event(serde_json::json!({}));
+        let deleted = event(serde_json::json!({ "redacted_because": {} }));
+        assert_eq!(room_events_of(&[removed, deleted]).len(), 1);
     }
 
     #[test]

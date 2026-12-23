@@ -1,6 +1,4 @@
-//! Rooms and sub-spaces of the space view, one page at a time. A joined room reuses the buddy
-//! list's `RoomObject`. The page starts no second watch for a room already watched.
-
+use gettextrs::gettext;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -12,15 +10,12 @@ use crate::domain::child_order::Slot;
 use crate::matrix::ChildSummary;
 use crate::models::RoomObject;
 
-/// The overview's answer plus the keys the user changed since, which lets a move redraw.
 #[derive(Clone, Debug)]
 pub(in crate::roster) struct ChildrenData {
     pub(in crate::roster) ids: HashSet<String>,
     pub(in crate::roster) summaries: HashMap<String, ChildSummary>,
-    /// `order` key per child ID, for children that have one.
     pub(in crate::roster) orders: HashMap<String, String>,
     pub(in crate::roster) open_ids: HashSet<String>,
-    /// The homeserver has more children than the pages read.
     pub(in crate::roster) more: bool,
 }
 
@@ -53,8 +48,6 @@ impl Child {
 }
 
 impl SpaceView {
-    /// Splits children into joined rooms, joined sub-spaces and a join list of unjoined ones.
-    /// Each list follows the space's `order` keys, then names.
     pub(super) fn render_children(&self, client: &matrix_sdk::Client, data: &ChildrenData) {
         let orders = &data.orders;
         self.imp().rooms_list.remove_all();
@@ -66,7 +59,6 @@ impl SpaceView {
             mut unjoined_rooms,
             mut unjoined_subspaces,
         } = partition_children(client, data, known);
-        // A room the space suggests leads the rooms not joined yet, in a list with no keys.
         let suggested = self.imp().suggested.borrow().clone();
         sort_children(
             orders,
@@ -129,7 +121,6 @@ impl SpaceView {
         self.append_children(&imp.subspaces_list, &page, Rc::new(subspaces));
     }
 
-    // Move Up and Move Down act on the shown rooms, then the sub-spaces.
     fn keep_move_lists(
         &self,
         orders: &HashMap<String, String>,
@@ -150,7 +141,7 @@ impl SpaceView {
     }
 
     fn show_more_row(&self) -> gtk::ListBoxRow {
-        let button = gtk::Button::with_label(&gettextrs::gettext("Show More Rooms"));
+        let button = gtk::Button::with_label(&gettext("Show More Rooms"));
         button.set_halign(gtk::Align::Center);
         button.set_margin_top(6);
         button.set_margin_bottom(6);
@@ -163,9 +154,9 @@ impl SpaceView {
 
     fn append_children(&self, list: &gtk::ListBox, page: &Page, children: Rc<Vec<Child>>) {
         let title = if page.subspaces {
-            gettextrs::gettext("Show More Spaces")
+            gettext("Show More Spaces")
         } else {
-            gettextrs::gettext("Show More Rooms")
+            gettext("Show More Rooms")
         };
         let (weak, page) = (self.downgrade(), page.clone());
         crate::support::paged::append_paged(
@@ -204,7 +195,6 @@ struct Partition {
     unjoined_subspaces: Vec<Unjoined>,
 }
 
-// Drops a bad ID and an unjoined child with no summary. Reuses a joined child's `known` object.
 fn partition_children(
     client: &matrix_sdk::Client,
     data: &ChildrenData,
@@ -265,8 +255,6 @@ fn move_groups(orders: &HashMap<String, String>, blocks: [Vec<String>; 4]) -> Ve
         .collect()
 }
 
-// A child with a key sorts before one with none, and keys compare by code point. The rest sort
-// by name. In the unjoined list, a room the space suggests leads those with no key.
 fn sort_children(
     orders: &HashMap<String, String>,
     suggested: &HashSet<String>,
@@ -302,13 +290,10 @@ fn sort_children(
 struct Page {
     client: matrix_sdk::Client,
     subspaces: bool,
-    /// Rooms the user is in, for a space rule.
     joined: Rc<HashSet<String>>,
-    /// Rooms that invited the user. Their row joins the room.
     invited: Rc<HashSet<String>>,
 }
 
-// A room opens its timeline, and a sub-space opens its own space view.
 fn room_row(
     view: &SpaceView,
     room: &RoomObject,
@@ -317,14 +302,13 @@ fn room_row(
     open: bool,
 ) -> adw::ActionRow {
     let row = adw::ActionRow::new();
-    // Same `.room-open` class as the buddy list.
     if open {
         row.add_css_class("room-open");
     }
     row.set_title(&glib::markup_escape_text(&room.display_name()));
     row.set_title_lines(1);
     let subtitle = if is_subspace {
-        glib::markup_escape_text(&gettextrs::gettext("Space")).to_string()
+        glib::markup_escape_text(&gettext("Space")).to_string()
     } else {
         crate::models::one_line(&crate::models::topic_to_pango_unlinked(topic))
     };
@@ -360,7 +344,6 @@ fn room_row(
     row.add_suffix(&chevron);
 
     if is_subspace {
-        // Goes through the rail, which gives its tile the ring and updates the path.
         let id = room.room_id();
         row.connect_activated(weak!(view, move |_| view.go_to(&id)));
     } else {
@@ -372,8 +355,6 @@ fn room_row(
     row
 }
 
-// Built from the hierarchy summary. There is no local `Room`. The button follows the
-// join rule, and a room the user can't join says why.
 fn unjoined_row(
     view: &SpaceView,
     page: &Page,
@@ -403,7 +384,7 @@ fn unjoined_row(
         Some(&name),
         true,
     );
-    let policy = crate::matrix::media_preview::current().map(|config| config.media);
+    let policy = crate::matrix::media_preview::with_limits_now().map(|config| config.media);
     if let Some(mxc) = child_avatar_mxc(policy, summary) {
         let client = page.client.clone();
         let held = avatar.downgrade();
@@ -438,8 +419,7 @@ fn unjoined_row(
     row
 }
 
-// Loads only where Show Media allows it, by the room directory rule.
-// `policy` is `None` while the settings are unknown.
+// `policy` is `None` while the media settings are unknown.
 fn child_avatar_mxc(
     policy: Option<crate::domain::media_preview::MediaPolicy>,
     summary: &ChildSummary,
@@ -451,7 +431,6 @@ fn child_avatar_mxc(
         .flatten()
 }
 
-/// Maps the child's join rule to what the user may do, matching Join a Room.
 pub(super) fn join_plan(
     summary: &ChildSummary,
     joined: &HashSet<String>,
@@ -469,7 +448,7 @@ pub(super) fn join_plan(
 
 const TOPIC_CHARS: usize = 256;
 
-// Cuts the topic first, which keeps a 60 KB topic from being split into words.
+// Cuts the topic first, so a 60 KB topic is not split into words.
 fn unjoined_subtitle(members: &str, topic: &str) -> String {
     let topic = crate::models::one_line(crate::support::chars::prefix(topic, TOPIC_CHARS));
     if topic.trim().is_empty() {

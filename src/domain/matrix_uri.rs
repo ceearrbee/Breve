@@ -1,10 +1,10 @@
 use matrix_sdk::ruma::matrix_uri::MatrixId;
 use matrix_sdk::ruma::{
-    MatrixToUri, MatrixUri, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
-    OwnedUserId, RoomAliasId, RoomId,
+    MatrixToUri, MatrixUri, OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId,
+    OwnedServerName, OwnedUserId, RoomAliasId, RoomId,
 };
 
-/// Prefix of a `matrix.to` link. A Markdown link starting with it is a user or room mention.
+/// A Markdown link starting with it is a user or room mention.
 pub(crate) const MATRIX_TO: &str = "https://matrix.to/#/";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,9 +12,9 @@ pub(crate) enum Target {
     Room(OwnedRoomId),
     Alias(OwnedRoomAliasId),
     User(OwnedUserId),
+    Event(OwnedRoomId, OwnedEventId),
 }
 
-/// Parses a `matrix:` URI or `matrix.to` link; `None` if it names nothing the app can open.
 pub(crate) fn parse(uri: &str) -> Option<Target> {
     let uri = uri.trim();
     let id = if let Ok(address) = MatrixUri::parse(uri) {
@@ -25,8 +25,6 @@ pub(crate) fn parse(uri: &str) -> Option<Target> {
     reduce(&id)
 }
 
-/// Accepts a bare `#alias:server` or `!id:server`, or a `matrix:` URI or `matrix.to` link to
-/// a room, plus the servers the link routes through. A user link gives `None`.
 pub(crate) fn join_target(text: &str) -> Option<(OwnedRoomOrAliasId, Vec<OwnedServerName>)> {
     let text = text.trim();
     if let Ok(id) = OwnedRoomOrAliasId::try_from(text) {
@@ -39,16 +37,14 @@ pub(crate) fn join_target(text: &str) -> Option<(OwnedRoomOrAliasId, Vec<OwnedSe
         (link.id().clone(), link.via().to_vec())
     };
     let room = match reduce(&id)? {
-        Target::Room(room) => OwnedRoomOrAliasId::from(room),
+        Target::Room(room) | Target::Event(room, _) => OwnedRoomOrAliasId::from(room),
         Target::Alias(alias) => OwnedRoomOrAliasId::from(alias),
         Target::User(_) => return None,
     };
     Some((room, via))
 }
 
-/// Parses `/join` arguments: a room as [`join_target`] reads it, then extra servers that
-/// add to the link's. `None` if the first word names no room or a later word is not a
-/// server name.
+/// Every word after the room must be a server name. These add to the link's servers.
 pub(crate) fn join_args(text: &str) -> Option<(OwnedRoomOrAliasId, Vec<OwnedServerName>)> {
     let mut words = text.split_whitespace();
     let (room, mut via) = join_target(words.next()?)?;
@@ -61,8 +57,7 @@ pub(crate) fn join_args(text: &str) -> Option<(OwnedRoomOrAliasId, Vec<OwnedServ
     Some((room, via))
 }
 
-/// `matrix.to` link for the room: the alias if it has one, else the room ID plus servers
-/// to route through. It grants no access, and an invite-only room still needs an invite.
+/// A room ID needs servers to route through.
 pub(crate) fn invite_link(
     alias: Option<&RoomAliasId>,
     room_id: &RoomId,
@@ -74,15 +69,16 @@ pub(crate) fn invite_link(
     }
 }
 
-// A permalink to one event reduces to its room.
+// A permalink by alias opens the room without the event.
 fn reduce(id: &MatrixId) -> Option<Target> {
     match id {
         MatrixId::Room(room) => Some(Target::Room(room.clone())),
         MatrixId::RoomAlias(alias) => Some(Target::Alias(alias.clone())),
         MatrixId::User(user) => Some(Target::User(user.clone())),
-        MatrixId::Event(room_or_alias, _) => {
+        MatrixId::Event(room_or_alias, event) => {
             if room_or_alias.is_room_id() {
-                RoomId::parse(room_or_alias.as_str()).ok().map(Target::Room)
+                let room = RoomId::parse(room_or_alias.as_str()).ok()?;
+                Some(Target::Event(room, event.clone()))
             } else {
                 RoomAliasId::parse(room_or_alias.as_str())
                     .ok()
@@ -94,8 +90,6 @@ fn reduce(id: &MatrixId) -> Option<Target> {
     }
 }
 
-/// `@alice:example.org` gives `alice`, which serves as the name of a user with no display name.
-/// A string that is not a user ID is returned whole.
 pub(crate) fn localpart(mxid: &str) -> &str {
     let bare = mxid.strip_prefix('@').unwrap_or(mxid);
     bare.split_once(':').map_or(bare, |(local, _)| local)
@@ -146,10 +140,18 @@ mod tests {
     }
 
     #[test]
-    fn web_link_is_not_target() {
-        assert_eq!(parse("https://example.org/page"), None);
-        assert_eq!(parse("https://matrix.org/ecosystem/"), None);
-        assert_eq!(parse("mailto:a@example.org"), None);
+    fn unopenable_address_gives_none() {
+        for address in [
+            "https://example.org/page",
+            "https://example.org/hello",
+            "https://matrix.org/ecosystem/",
+            "mailto:a@example.org",
+            "",
+            "matrix:",
+            "https://matrix.to/#/not-an-id",
+        ] {
+            assert_eq!(parse(address), None, "{address}");
+        }
     }
 
     #[test]
@@ -204,11 +206,21 @@ mod tests {
     }
 
     #[test]
-    fn permalink_reduces_to_room() {
-        let out = parse("https://matrix.to/#/!abc:example.org/$event?via=example.org");
+    fn permalink_names_room_and_event() {
+        let link = "https://matrix.to/#/!abc:example.org/$event?via=example.org";
         assert_eq!(
-            out,
-            Some(Target::Room("!abc:example.org".try_into().unwrap()))
+            parse(link),
+            Some(Target::Event(
+                "!abc:example.org".try_into().unwrap(),
+                "$event".try_into().unwrap()
+            ))
+        );
+        let (room, via) = super::join_target(link).expect("a room");
+        assert_eq!(room.as_str(), "!abc:example.org");
+        assert_eq!(via.len(), 1);
+        assert_eq!(
+            parse("https://matrix.to/#/%23breve:mozilla.org/$event"),
+            Some(Target::Alias("#breve:mozilla.org".try_into().unwrap()))
         );
     }
 
@@ -230,14 +242,6 @@ mod tests {
             parse("matrix:u/bob:example.org"),
             Some(Target::User("@bob:example.org".try_into().unwrap()))
         );
-    }
-
-    #[test]
-    fn unopenable_address_gives_none() {
-        assert_eq!(parse("https://example.org/hello"), None);
-        assert_eq!(parse(""), None);
-        assert_eq!(parse("matrix:"), None);
-        assert_eq!(parse("https://matrix.to/#/not-an-id"), None);
     }
 
     // GApplication delivers the URI as a GFile. A matrix.to link keeps its target in

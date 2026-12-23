@@ -1,7 +1,4 @@
-//! Settings stored as one of a fixed set of strings, and the rows of the control that selects them.
-
 pub(crate) trait StoredChoice: Copy + PartialEq + 'static {
-    /// In the order of the control's rows.
     const ALL: &'static [Self];
 
     fn as_str(self) -> &'static str;

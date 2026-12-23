@@ -1,6 +1,3 @@
-//! Registers the bundled fonts, Atkinson Hyperlegible and Selawik (the Aero skin), with fontconfig
-//! at startup. They are process-local and resolve both installed and uninstalled (`just run`).
-
 use std::path::{Path, PathBuf};
 
 use crate::config::FONTSDIR;
@@ -12,7 +9,6 @@ const BUNDLED: [&str; 4] = [
     "Selawik-Bold.ttf",
 ];
 
-/// A font that fontconfig refuses falls back to the CSS generic.
 pub(crate) fn register_bundled() {
     let Some(dir) = fonts_dir() else {
         tracing::warn!(dir = FONTSDIR, "bundled fonts not installed");
@@ -26,7 +22,6 @@ pub(crate) fn register_bundled() {
     }
 }
 
-// [`FONTSDIR`], or the same path under `$APPDIR` in a relocated `AppImage`.
 fn fonts_dir() -> Option<PathBuf> {
     let installed = crate::installed_path(Path::new(FONTSDIR));
     // Tests run before an install, so the fonts come from the source tree.
@@ -38,7 +33,6 @@ fn fonts_dir() -> Option<PathBuf> {
     installed
 }
 
-// Returns `false` if fontconfig refused the file.
 #[cfg(unix)]
 fn add_app_font(path: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
@@ -58,7 +52,6 @@ fn add_app_font(_path: &Path) -> bool {
     false
 }
 
-/// True when fontconfig and Pango resolve `family` to itself instead of a fallback. Needs GTK up.
 #[cfg(test)]
 pub(crate) fn resolves(family: &str) -> bool {
     use gtk::prelude::*;

@@ -13,9 +13,9 @@
   <p>Breve is a GNOME app for Matrix with a buddy list, end-to-end encryption,
   and a separate tab or window for each conversation.</p>
 
-  <p>This manual covers every part of Breve. If you're new here, start with
+  <p>If you're new here, start with
   <link xref="window-tour"/> to learn your way around, or type a word in the
-  search field to jump straight to a topic.</p>
+  search field to jump to a topic.</p>
 
   <section id="start">
     <title>Start here</title>

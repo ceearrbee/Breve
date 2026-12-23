@@ -1,41 +1,24 @@
-//! Application-wide signals that keep every window in sync. A listener lasts as long as the
-//! widget it belongs to.
-
 use super::*;
 
-/// The running application. `None` in a test with no application.
 pub(crate) fn instance() -> Option<MatrixClientApplication> {
     gio::Application::default().and_downcast::<MatrixClientApplication>()
 }
 
-/// Notifies windows that the sender doesn't own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Signal {
     Profile,
-    /// A contact card (nickname or note) changed.
     Contacts,
     Identities,
-    /// See [`unread_total`].
     Unread,
-    /// See [`crate::appearance::interface_scale`].
     InterfaceScale,
     SpaceOrder,
-    /// Drafts from the last session loaded. See [`crate::chat::load_drafts`].
     Drafts,
-    /// A composer saved its draft. Another view of the same room or thread shows it.
     DraftChanged,
-    /// An invite or a knock changed. See [`crate::requests`].
     Knocks,
-    /// Account media preview settings changed. See [`crate::matrix::media_preview`].
     MediaPreview,
-    /// The homeserver connection went up or down. See [`crate::shell::connection::current`].
     Connection,
-    /// The desktop's 12/24-hour clock changed, or the computer woke from sleep. See
-    /// [`crate::support::desktop_clock`].
     Clock,
-    /// The desktop changed between light and dark, or changed its contrast.
     Look,
-    /// The update check found a release, or its download opened. See [`latest_release`].
     Update,
 }
 
@@ -83,7 +66,6 @@ pub(crate) fn emit(signal: Signal) {
     }
 }
 
-/// A muted conversation counts only its mentions.
 pub(crate) fn unread_total() -> u32 {
     instance().map_or(0, |app| app.imp().unread_total.get())
 }
@@ -103,7 +85,6 @@ pub(crate) fn listen(owner: &impl IsA<gtk::Widget>, signal: Signal, callback: im
     listen_to(owner, signal.name(), move |_| callback());
 }
 
-// The application outlives every window, so the handler disconnects when `owner` is destroyed.
 fn listen_to(
     owner: &impl IsA<gtk::Widget>,
     name: &'static str,
@@ -133,10 +114,7 @@ mod tests {
     #[test]
     fn listener_stops_after_widget_drop() {
         skip_without_gtk!();
-        let app = MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         app.set_default();
         let owner = gtk::Label::new(None);
         let heard = Rc::new(Cell::new(0));

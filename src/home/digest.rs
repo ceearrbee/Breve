@@ -1,25 +1,18 @@
-//! Rules for Home's catch-up page, with no GTK.
-//! The unread model and the mention log can name the same room. Shaping merges them into one row.
-
+use gettextrs::gettext;
 use std::collections::HashSet;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FeedRoom {
     pub id: String,
-    /// Case-folded. The mention log has no name, so the collapse takes it from the unread model.
     pub name: String,
-    /// Outranks any unread count.
     pub has_mention: bool,
     pub unread: u32,
-    /// SDK mention count. A muted room counts only these.
     pub mentions: u32,
-    /// Unix ms of the latest message, which sets the order inside a tier.
     pub last_ts: u64,
     pub direct: bool,
     pub muted: bool,
 }
 
-/// Rows per list before "Show All Unread".
 pub(crate) const FEED_CAP: usize = 12;
 
 /// Collapses before filtering, so a logged mention promotes a row and a read room drops out.
@@ -27,7 +20,6 @@ pub(crate) fn rank_feed(rooms: &[FeedRoom], mode: crate::home::sort::HomeSort) -
     let mut at: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     let mut collapsed: Vec<FeedRoom> = Vec::new();
     for room in rooms {
-        // The same room from the other source keeps the larger value of each field.
         let Some(index) = at.get(room.id.as_str()).copied() else {
             at.insert(room.id.as_str(), collapsed.len());
             collapsed.push(room.clone());
@@ -58,7 +50,6 @@ fn sort_key(room: &FeedRoom) -> crate::home::sort::SortKey {
     }
 }
 
-/// Muted conversations with no mention collapse into one line.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CatchUp {
     pub direct_rooms: Vec<FeedRoom>,
@@ -67,13 +58,11 @@ pub(crate) struct CatchUp {
 }
 
 impl CatchUp {
-    /// A muted conversation with no mention doesn't keep the page busy.
     pub(crate) fn waits(&self) -> bool {
         !self.direct_rooms.is_empty() || !self.rooms.is_empty()
     }
 }
 
-/// With `space`, only its rooms stay. A muted conversation with a mention waits like any other.
 pub(crate) fn catch_up(
     candidates: &[FeedRoom],
     mode: crate::home::sort::HomeSort,
@@ -95,7 +84,6 @@ pub(crate) fn catch_up(
     lists
 }
 
-/// Also returns whether the cap left a row out.
 pub(crate) fn capped(rows: Vec<FeedRoom>, cap: usize) -> (Vec<FeedRoom>, bool) {
     let overflow = rows.len() > cap;
     let mut rows = rows;
@@ -103,9 +91,7 @@ pub(crate) fn capped(rows: Vec<FeedRoom>, cap: usize) -> (Vec<FeedRoom>, bool) {
     (rows, overflow)
 }
 
-/// One mention in any child promotes the whole badge.
 pub(crate) fn space_unread(children: &[FeedRoom]) -> (u32, bool) {
-    // A muted room adds only its mentions.
     let unread = crate::domain::unread::total(
         children
             .iter()
@@ -115,8 +101,8 @@ pub(crate) fn space_unread(children: &[FeedRoom]) -> (u32, bool) {
     (unread, mention)
 }
 
-/// Mentions first, then unmuted rooms, then newest. A muted room without a mention ranks last
-/// instead of being dropped, so a count on the bar then always opens something.
+/// A muted room without a mention ranks last instead of being dropped, so a count on the bar always
+/// opens something.
 pub(crate) fn catch_up_target(rooms: &[FeedRoom]) -> Option<&str> {
     rooms
         .iter()
@@ -125,9 +111,18 @@ pub(crate) fn catch_up_target(rooms: &[FeedRoom]) -> Option<&str> {
         .map(|room| room.id.as_str())
 }
 
+/// The visible label, short enough for a narrow buddy list.
 pub(crate) fn catch_up_label(unread_rooms: u32) -> String {
     match unread_rooms {
-        0 => gettextrs::gettext("Open Next Unread"),
+        0 => gettext("Open Next Unread"),
+        n => gettext("Open Next Unread · {n}").replace("{n}", &n.to_string()),
+    }
+}
+
+/// The tooltip, which names what the number counts. A screen reader reads it after the label.
+pub(crate) fn catch_up_description(unread_rooms: u32) -> String {
+    match unread_rooms {
+        0 => gettext("Open Next Unread"),
         n => crate::support::i18n::ngettext(
             "Open Next Unread · {n} conversation",
             "Open Next Unread · {n} conversations",
@@ -437,8 +432,12 @@ mod tests {
     #[test]
     fn unread_bar_states_count() {
         assert_eq!(catch_up_label(0), "Open Next Unread");
-        assert_eq!(catch_up_label(1), "Open Next Unread · 1 conversation");
-        assert_eq!(catch_up_label(5), "Open Next Unread · 5 conversations");
+        assert_eq!(catch_up_label(5), "Open Next Unread · 5");
+        assert_eq!(catch_up_description(1), "Open Next Unread · 1 conversation");
+        assert_eq!(
+            catch_up_description(5),
+            "Open Next Unread · 5 conversations"
+        );
     }
 
     #[test]

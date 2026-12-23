@@ -1,7 +1,7 @@
-//! Per-room flow to the integration manager page. It runs discovery, consent, token and terms.
 //! No step logs the token.
 
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Room;
 
 use crate::matrix::integrations::discovery::{self, Manager};
@@ -19,8 +19,18 @@ pub(crate) async fn find_manager(room: &Room) -> Option<Manager> {
         .unwrap_or_default()
 }
 
-/// `parent` hosts the dialogs and toasts.
 pub(crate) fn manage(parent: &gtk::Widget, room: Room, room_name: String, manager: Manager) {
+    let (again, held) = (
+        parent.clone(),
+        (room.clone(), room_name.clone(), manager.clone()),
+    );
+    if crate::support::parent_prompt::refuses(
+        Some(parent),
+        crate::domain::parental::Limit::Widgets,
+        move || manage(&again, held.0, held.1, held.2),
+    ) {
+        return;
+    }
     let Some(user) = room.client().user_id().map(ToString::to_string) else {
         return;
     };
@@ -29,21 +39,8 @@ pub(crate) fn manage(parent: &gtk::Widget, room: Room, room_name: String, manage
         return;
     }
     let body = consent_body(&host_of(&manager.api_url));
-    let dialog = crate::support::widgets::alert(
-        Some(&gettextrs::gettext("Use the Integration Manager?")),
-        Some(&body),
-        &[
-            ("cancel", &gettextrs::gettext("Cancel")),
-            ("allow", &gettextrs::gettext("Allow")),
-        ],
-    );
-    dialog.set_response_appearance("allow", adw::ResponseAppearance::Suggested);
-    dialog.set_default_response(Some("cancel"));
     let parent_weak = parent.downgrade();
-    dialog.connect_response(None, move |_, response| {
-        if response != "allow" {
-            return;
-        }
+    let on_allow = move || {
         consent::allow(&user, &manager.api_url);
         let (Some(parent), Some(consent)) = (
             parent_weak.upgrade(),
@@ -51,15 +48,16 @@ pub(crate) fn manage(parent: &gtk::Widget, room: Room, room_name: String, manage
         ) else {
             return;
         };
-        signed_in(
-            &parent,
-            room.clone(),
-            room_name.clone(),
-            manager.clone(),
-            consent,
-        );
-    });
-    dialog.present(Some(parent));
+        signed_in(&parent, room, room_name, manager, consent);
+    };
+    crate::support::widgets::confirm_dialog(
+        &gettext("Use the Integration Manager?"),
+        &body,
+        &gettext("Allow"),
+        adw::ResponseAppearance::Suggested,
+        on_allow,
+    )
+    .present(Some(parent));
 }
 
 fn signed_in(
@@ -94,7 +92,6 @@ fn signed_in(
     });
 }
 
-/// Reuses the stored token if the manager accepts it, else registers one. Deletes a refused token.
 pub(super) async fn token_for(
     client: &matrix_sdk::Client,
     manager: &Manager,
@@ -105,7 +102,6 @@ pub(super) async fn token_for(
         // Unsigned terms don't invalidate the token, so the terms step follows.
         match register::check(manager, consent, &kept).await {
             Ok(true) | Err(Error::TermsNotSigned) => return Ok(kept),
-            // Registration replaces the item, and a failure here stops nothing.
             Ok(false) => crate::logging::warn_err(
                 "failed to delete refused manager token",
                 token::forget(user, &manager.api_url).await,
@@ -132,7 +128,6 @@ fn language() -> String {
         .map_or_else(|| "en".to_owned(), |name| primary_language(name.as_str()))
 }
 
-// `en_US.UTF-8` gives `en`, and `C` and `POSIX` do too.
 fn primary_language(locale: &str) -> String {
     let code: String = locale
         .chars()
@@ -155,40 +150,19 @@ fn ask_terms(
     token: Token,
     pending: Vec<Policy>,
 ) {
-    let dialog = adw::AlertDialog::new(
-        Some(&gettextrs::gettext("Accept the Terms?")),
-        Some(&gettextrs::gettext(
-            "Review and accept the integration manager's terms before continuing.",
-        )),
-    );
     let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
     for policy in &pending {
         let label = format!("{} ({})", policy.name, policy.version);
-        list.append(&gtk::LinkButton::with_label(&policy.url, &label));
+        let link = gtk::LinkButton::with_label(&policy.url, &label);
+        link.connect_activate_link(|link| {
+            crate::support::uri::open_link_from(link, &link.uri());
+            glib::Propagation::Stop
+        });
+        list.append(&link);
     }
-    dialog.set_extra_child(Some(&list));
-    dialog.add_responses(&[
-        ("cancel", &gettextrs::gettext("Cancel")),
-        ("accept", &gettextrs::gettext("Accept")),
-    ]);
-    dialog.set_response_appearance("accept", adw::ResponseAppearance::Suggested);
-    dialog.set_default_response(Some("cancel"));
-    dialog.set_close_response("cancel");
-    crate::support::dialog::close_on_ctrl_w(&dialog);
     let parent_weak = parent.downgrade();
-    dialog.connect_response(None, move |_, response| {
-        if response != "accept" {
-            return;
-        }
+    let on_accept = move || {
         let urls = accepted_urls(&pending);
-        let (room, room_name, manager, consent, token) = (
-            room.clone(),
-            room_name.clone(),
-            manager.clone(),
-            consent.clone(),
-            token.clone(),
-        );
-        let parent_weak = parent_weak.clone();
         glib::spawn_future_local(async move {
             let client = room.client();
             let (m, t) = (manager.clone(), token.clone());
@@ -204,11 +178,19 @@ fn ask_terms(
                 Err(error) => fail(&parent, &error),
             }
         });
-    });
+    };
+    let dialog = crate::support::widgets::confirm_dialog(
+        &gettext("Accept the Terms?"),
+        &gettext("Review and accept the integration manager's terms before continuing."),
+        &gettext("Accept"),
+        adw::ResponseAppearance::Suggested,
+        on_accept,
+    );
+    dialog.set_extra_child(Some(&list));
     dialog.present(Some(parent));
 }
 
-// Every URL of each policy. Accepting one language counts for all.
+// Accepting one language of a policy counts for all.
 fn accepted_urls(pending: &[Policy]) -> Vec<String> {
     let mut urls: Vec<String> = Vec::new();
     for url in pending.iter().flat_map(|policy| policy.all_urls.iter()) {
@@ -219,9 +201,8 @@ fn accepted_urls(pending: &[Policy]) -> Vec<String> {
     urls
 }
 
-// Opens the manager page in a Breve window, so no browser history keeps the token in the URL.
-// The page has no widget API but gets a widget's navigation guards. A build without a web
-// view opens the browser instead, and the consent text says which.
+// Opens in a Breve window, so no browser history keeps the token in the URL. The page gets a
+// widget's navigation guards but no widget API.
 fn open_page(parent: &gtk::Widget, room: &Room, room_name: &str, manager: &Manager, token: &Token) {
     let theme = if adw::StyleManager::default().is_dark() {
         "dark"
@@ -250,7 +231,7 @@ fn open_page(parent: &gtk::Widget, room: &Room, room_name: &str, manager: &Manag
             &account,
             MANAGER_PAGE,
             &page,
-            &gettextrs::gettext("Integration Manager"),
+            &gettext("Integration Manager"),
         );
         crate::widgets_embed::host_in_window(&host);
     }
@@ -258,11 +239,9 @@ fn open_page(parent: &gtk::Widget, room: &Room, room_name: &str, manager: &Manag
     crate::support::uri::open_from(parent, &url);
 }
 
-// Key for the manager page, and only one opens per account.
 #[cfg(feature = "web-embed")]
 const MANAGER_PAGE: &str = "integration-manager";
 
-// This toasts the failure, and the log gets the error kind but never a token.
 fn fail(parent: &gtk::Widget, error: &Error) {
     tracing::warn!(%error, "integration manager flow failed");
     if let Some(text) = failure_text(error) {
@@ -270,9 +249,8 @@ fn fail(parent: &gtk::Widget, error: &Error) {
     }
 }
 
-// `None` for a stopped task, whose own toast already told the user.
 fn failure_text(error: &Error) -> Option<String> {
-    Some(gettextrs::gettext(match error {
+    Some(gettext(match error {
         Error::Insecure => "The integration manager's address isn't secure.",
         Error::OpenId(_) => "Your homeserver didn't let you sign in to the integration manager.",
         Error::Unauthorized => "The integration manager didn't accept the token. Try again.",
@@ -298,17 +276,15 @@ fn consent_body(host: &str) -> String {
     consent_words(host, cfg!(feature = "web-embed"))
 }
 
-// `in_breve` is true when the build has a web view, so the page then opens in Breve
-// and no history keeps its URL.
 fn consent_words(host: &str, in_breve: bool) -> String {
     let text = if in_breve {
-        gettextrs::gettext(
+        gettext(
             "Breve will send your user ID, an OpenID token, the room ID and name, and a \
              manager token to {}. The page opens in a Breve window and can add widgets \
              and bots to this room.",
         )
     } else {
-        gettextrs::gettext(
+        gettext(
             "Breve will send your user ID, an OpenID token, the room ID and name, and a \
              manager token to {}. It opens in your web browser, so its URL (including \
              the token) will be saved in your browser history. This service can add \

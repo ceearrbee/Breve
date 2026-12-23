@@ -1,13 +1,11 @@
-//! The All-tabs button at the end of a tab strip. libadwaita draws the tab count on it.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 pub(crate) fn all_tabs_button(view: &adw::TabView, overview: &adw::TabOverview) -> adw::TabButton {
     let button = adw::TabButton::builder()
         .view(view)
-        .tooltip_text(gettextrs::gettext("All tabs"))
+        .tooltip_text(gettext("All tabs"))
         .build();
-    // The accessible name includes the count, in place of the button's label.
     let name = |button: &adw::TabButton, view: &adw::TabView| {
         let count = u32::try_from(view.n_pages()).unwrap_or(u32::MAX);
         button

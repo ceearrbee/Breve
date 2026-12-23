@@ -1,9 +1,5 @@
-//! Inline spellcheck for the composer through libspelling (enchant, then the system
-//! Hunspell dictionaries). Corrections go in the right-click menu.
-
 use gtk::prelude::*;
 
-/// Attaches spellcheck to `view`, and the returned adapter toggles it live.
 #[expect(clippy::expect_used, reason = "build invariant")]
 pub(super) fn attach(view: &sourceview::View, enabled: bool) -> spelling::TextBufferAdapter {
     let buffer = view

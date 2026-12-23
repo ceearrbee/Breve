@@ -1,13 +1,10 @@
 use std::collections::HashMap;
 
-// Links past this limit show their own text.
 const MAX_TARGETS: usize = 64;
-// Longest URL that gets a name and longest character reference that is decoded. A body can be
-// 64 KB, and scanning from each start to the end of it grows quadratically.
+// A body can be 64 KB, and scanning from each start to the end of it grows quadratically.
 const MAX_URL_LEN: usize = 2048;
 const MAX_REFERENCE: usize = 12;
 
-/// The two link-name settings plus the known name of each user and room the body links to.
 #[derive(Debug, Default)]
 pub(crate) struct LinkNames {
     user_names: bool,
@@ -16,7 +13,6 @@ pub(crate) struct LinkNames {
 }
 
 impl LinkNames {
-    /// Resolves each `matrix.to` target as the GTK thread currently knows it.
     pub(crate) fn of(html: &str) -> Self {
         let user_names = crate::settings::SHOW_LINK_USER_NAMES.get();
         let rooms = crate::settings::SHOW_ROOM_NAMES_IN_LINKS.get();
@@ -59,8 +55,8 @@ impl LinkNames {
     }
 }
 
-// Reads `href`s to match the renderer, with scheme and host in any letter case, an optional
-// port and decoded character references. A URL ends at a quote, a bracket or a space.
+// Must read `href`s the way the renderer does: any letter case, an optional port and decoded
+// character references.
 fn targets(html: &str) -> impl Iterator<Item = String> + '_ {
     // ASCII lowercasing keeps byte offsets unchanged.
     let lower = html.to_ascii_lowercase();
@@ -70,7 +66,6 @@ fn targets(html: &str) -> impl Iterator<Item = String> + '_ {
         .collect();
     starts.into_iter().filter_map(move |at| {
         let rest = &html[at..];
-        // Stop scanning past the longest URL. A longer one can't get a name on a link chip.
         let end = rest
             .char_indices()
             .take_while(|(at, _)| *at <= MAX_URL_LEN)
@@ -81,8 +76,6 @@ fn targets(html: &str) -> impl Iterator<Item = String> + '_ {
     })
 }
 
-// Decodes numeric references (`&#64;`, `&#x40;`) and the named ones for `&`, `@`, `#`, `!` and
-// `:`. Other references stay as they are.
 fn decode_references(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;

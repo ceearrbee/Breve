@@ -1,27 +1,25 @@
-//! Names of the files an export writes. Another user wrote each name in an event, so a name must
-//! not leave the folder, hide its type or replace another file of the same export. Pure.
+//! Another user wrote each name in an event, so a name must not leave the folder, hide its type or
+//! replace another file of the same export.
 
+use gettextrs::gettext;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use crate::support::chars::byte_prefix;
 
-// Bytes, extension included. Most file systems stop at 255.
+// Bytes. Most file systems stop at 255.
 const MAX_NAME_BYTES: usize = 200;
 
 const MAX_EXTENSION: usize = 12;
 
 const UNNAMED: &str = "file";
 
-// Names Windows reserves, with any extension (a ZIP file can end up on Windows).
+// Windows reserves these with any extension, and a ZIP file can end up on Windows.
 const RESERVED: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
-/// Keeps the text after the last separator and drops control characters, hidden format
-/// characters, characters Windows refuses, and a leading dot (which hides the file). An empty
-/// result, `.` and `..` become `file`.
 pub(crate) fn safe_name(raw: &str) -> String {
     let last = raw.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = last
@@ -50,8 +48,6 @@ pub(crate) fn safe_name(raw: &str) -> String {
     shorten(&stem, extension)
 }
 
-// Splits `name` into stem and extension (with its dot). A name whose only dot is first, or whose
-// extension is over `MAX_EXTENSION`, has none.
 fn split_extension(name: &str) -> (&str, &str) {
     match name.rfind('.') {
         Some(at) if at > 0 && name[at..].chars().count() <= MAX_EXTENSION + 1 => {
@@ -77,7 +73,7 @@ fn numbered(stem: &str, n: usize, extension: &str) -> String {
     format!("{stem}{mark}{extension}")
 }
 
-/// Names differing only in case count as one. Some file systems can't tell them apart.
+/// Names differing only in case count as one, as some file systems can't tell them apart.
 #[derive(Debug, Default)]
 pub(crate) struct Names {
     taken: HashSet<String>,
@@ -98,7 +94,7 @@ impl Names {
 }
 
 pub(crate) fn free_folder(stem: &str, exists: impl Fn(&str) -> bool) -> String {
-    let base = gettextrs::gettext("{name} files").replace("{name}", stem);
+    let base = gettext("{name} files").replace("{name}", stem);
     let base = safe_name(&base);
     if !exists(&base) {
         return base;
@@ -131,8 +127,6 @@ pub(crate) fn stem_of(file_name: &str) -> String {
     }
 }
 
-/// Relative URL of `file` in `folder`. Each part is percent-encoded, so a space, `#` or `?` can't
-/// change it.
 pub(crate) fn href(folder: &str, file: &str) -> String {
     format!("{}/{}", encode(folder), encode(file))
 }

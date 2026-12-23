@@ -1,5 +1,3 @@
-//! A widget opens over the log, beside it, in the side panel, or in a window.
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Surface {
     /// Over the log, like the room's pinned widgets.
@@ -13,7 +11,6 @@ pub(crate) enum Surface {
 impl Surface {
     pub(crate) const ALL: [Self; 4] = [Self::Strip, Self::Pane, Self::SideTab, Self::Window];
 
-    /// Value stored in the `widget-surface` key.
     pub(crate) const fn key(self) -> &'static str {
         match self {
             Self::Strip => "strip",
@@ -23,7 +20,6 @@ impl Surface {
         }
     }
 
-    /// `None` for `auto` and for a value this build does not know.
     pub(crate) fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|surface| surface.key() == key)
     }
@@ -33,13 +29,11 @@ impl Surface {
 #[cfg(any(test, feature = "web-embed"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WindowLayout {
-    /// A window for each conversation, beside the buddy list.
     BuddyList,
     Docked,
 }
 
-/// Below this tab width, in sp, nothing fits beside the log and the side panel overlays it
-/// (`room_tab::panels::SIDE_BESIDE_SP`).
+/// In sp, the same as `room_tab::panels::SIDE_BESIDE_SP`.
 #[cfg(any(test, feature = "web-embed"))]
 pub(crate) const BESIDE_SP: f64 = 600.0;
 
@@ -47,10 +41,7 @@ pub(crate) const BESIDE_SP: f64 = 600.0;
 #[cfg(any(test, feature = "web-embed"))]
 pub(crate) const PANE_SP: f64 = 1000.0;
 
-/// The user's choice (`chosen`, from the widget's menu or the `widget-surface` key) wins.
-/// Otherwise a narrow tab gives a window, a wide docked tab a pane beside the log, and any
-/// other tab the side panel. A `layout` of `None` (no entry matches) counts as a window for
-/// each conversation.
+/// A `layout` of `None` counts as a window for each conversation.
 #[cfg(any(test, feature = "web-embed"))]
 pub(crate) fn widget_surface(
     layout: Option<WindowLayout>,
@@ -69,8 +60,7 @@ pub(crate) fn widget_surface(
     }
 }
 
-/// Percent of the tab the widgets over the log take when neither the user nor the room sets
-/// one. A share stays within `STRIP_MIN..=STRIP_MAX` to keep the log usable.
+/// Height of the widgets over the log, in percent of the tab.
 #[cfg(any(test, feature = "web-embed"))]
 pub(crate) const STRIP_DEFAULT: u32 = 30;
 #[cfg(any(test, feature = "web-embed"))]
@@ -78,8 +68,6 @@ const STRIP_MIN: u32 = 10;
 #[cfg(any(test, feature = "web-embed"))]
 const STRIP_MAX: u32 = 80;
 
-/// Height in px of the widgets over the log. Uses the share the user `kept` on this device,
-/// else the share from the room `layout`.
 #[cfg(any(test, feature = "web-embed"))]
 pub(crate) fn strip_height(kept: Option<u32>, layout: Option<u32>, tab_height: i32) -> i32 {
     let percent = kept
@@ -90,8 +78,6 @@ pub(crate) fn strip_height(kept: Option<u32>, layout: Option<u32>, tab_height: i
     tab_height.max(0) * percent / 100
 }
 
-/// Share to store after the divider moves to `position` px; `None` before the tab has a
-/// height.
 #[cfg(any(test, feature = "web-embed"))]
 pub(crate) fn strip_percent(position: i32, tab_height: i32) -> Option<u32> {
     if tab_height <= 0 {

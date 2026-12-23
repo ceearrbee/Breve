@@ -1,6 +1,3 @@
-//! Power levels as Room Settings shows them, split into users with their own level and muted users.
-//! It reads the store, and a change re-reads the homeserver in [`super::write`].
-
 use std::collections::HashMap;
 
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
@@ -24,7 +21,6 @@ impl Permissions {
         flatten(self.levels.for_user(&self.own))
     }
 
-    /// Falls back to the user ID.
     pub(crate) fn name_of(&self, user: &UserId) -> String {
         self.names
             .get(user)
@@ -39,7 +35,6 @@ pub(crate) struct Listed {
     pub level: i64,
 }
 
-/// Owners first, then each unmuted user with a level of their own, highest first.
 pub(crate) fn powered(levels: &RoomPowerLevels, owners: &[OwnedUserId]) -> Vec<Listed> {
     let mut people: Vec<Listed> = owners
         .iter()
@@ -79,7 +74,7 @@ pub(crate) fn muted(levels: &RoomPowerLevels) -> Vec<Listed> {
         .collect()
 }
 
-/// Reads from the store only. `None` when the store has no power levels yet, which is not level 0.
+/// `None` when the store has no power levels yet, which is not level 0.
 pub(crate) async fn permissions(room: &Room) -> Option<Permissions> {
     let levels = room.power_levels().await.ok()?;
     let privileged = room
@@ -123,23 +118,11 @@ pub(crate) async fn required_level(room: &Room, types: &[StateEventType]) -> Opt
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
-    use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
+
     use matrix_sdk::ruma::{int, owned_user_id};
 
     use super::*;
-
-    fn levels(edit: impl FnOnce(&mut RoomPowerLevelsEventContent)) -> RoomPowerLevels {
-        let mut content = RoomPowerLevelsEventContent::new(&AuthorizationRules::V11);
-        edit(&mut content);
-        RoomPowerLevels::new(
-            RoomPowerLevelsSource::Original(content),
-            &AuthorizationRules::V11,
-            Vec::new(),
-        )
-    }
+    use crate::test_support::power_levels as levels;
 
     fn ids(people: &[Listed]) -> Vec<(&str, i64)> {
         people

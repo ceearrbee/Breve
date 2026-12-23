@@ -1,6 +1,3 @@
-//! Facts for the pre-join sheet. These are the room summary (MSC3266, stable in Matrix 1.15), room
-//! state, bridges, ban list hits, the top power users with shared rooms and the holding spaces.
-
 use matrix_sdk::ruma::{OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName};
 use matrix_sdk::Client;
 
@@ -8,14 +5,12 @@ use crate::domain::join_sheet::SheetFacts;
 use crate::matrix::room_preview::Preview;
 
 const SHARED_ROOMS_MAX: usize = 300;
-// Users shown under "Who runs it".
 const RUNNERS_MAX: usize = 3;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SheetLoad {
     pub summary: Option<crate::matrix::RoomSummary>,
     pub facts: SheetFacts,
-    /// Users at the top power level, each with the count of rooms shared with them.
     pub runners: Vec<(String, usize)>,
     pub spaces: Vec<String>,
 }
@@ -34,7 +29,6 @@ pub(crate) async fn sheet_load(
         .as_ref()
         .and_then(|summary| OwnedRoomId::try_from(summary.room_id.as_str()).ok())
         .or_else(|| OwnedRoomId::try_from(target.as_str()).ok());
-    // No summary for an alias, but the ban lists still need the room ID.
     if room_id.is_none() {
         if let Ok(alias) = matrix_sdk::ruma::OwnedRoomAliasId::try_from(target.as_str()) {
             room_id = client

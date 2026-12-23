@@ -1,5 +1,5 @@
-//! Server access list of a room (`m.room.server_acl`). A list that denies the user's own homeserver
-//! can't be repaired from there, so such a write is refused.
+//! A list that denies the user's own homeserver can't be repaired from there, so such a write is
+//! refused.
 
 use matrix_sdk::ruma::events::room::server_acl::RoomServerAclEventContent;
 use matrix_sdk::ruma::events::StateEventType;
@@ -9,18 +9,14 @@ use matrix_sdk::Room;
 use super::state_fetch::{fetch, Fetched};
 use super::RoomSettingsError;
 
-/// Includes whether the user can edit it. The bools are independent facts.
 #[expect(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ServerAcl {
-    /// Server patterns allowed to take part; `*` matches every server.
     pub allow: Vec<String>,
-    /// Server patterns denied, which win over `allow`.
     pub deny: Vec<String>,
     pub ip_literals: bool,
-    /// Whether the room has a list at all. A room with none admits every server.
     pub present: bool,
-    /// Whether the homeserver answered, so an unknown list is never edited.
+    /// `known`: the homeserver answered. An unknown list is never edited.
     pub known: bool,
     pub can_edit: bool,
 }
@@ -33,12 +29,10 @@ impl ServerAcl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AclRefusal {
-    /// Empty, contains whitespace, or has a scheme.
     BadPattern,
     LocksYouOut,
 }
 
-// A host name where `*` and `?` are wildcards, with no whitespace or scheme.
 fn pattern_ok(pattern: &str) -> bool {
     !pattern.is_empty() && !pattern.contains(char::is_whitespace) && !pattern.contains("://")
 }
@@ -60,14 +54,13 @@ pub(crate) fn check(
     }
 }
 
-/// An unreadable list is not editable: an edit writes the whole list.
+/// An edit writes the whole list, so an unreadable one is not editable.
 pub(crate) async fn server_acl(room: &Room) -> ServerAcl {
     let power = room.power_levels_or_default().await;
     let can_edit = power.user_can_send_state(room.own_user_id(), StateEventType::RoomServerAcl);
     from_fetched(fetch::<RoomServerAclEventContent>(room).await, can_edit)
 }
 
-// Editable only when the fetch gave a definite answer.
 fn from_fetched(fetched: Fetched<RoomServerAclEventContent>, can_edit: bool) -> ServerAcl {
     match fetched {
         Fetched::Present(content) => ServerAcl {
@@ -128,7 +121,6 @@ mod tests {
         );
     }
 
-    // Cases: deny by name, deny by wildcard, an allow list that omits it.
     #[test]
     fn acl_denying_own_server_refused() {
         let own = server_name!("example.org");

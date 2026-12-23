@@ -1,6 +1,3 @@
-//! Finds the successor or predecessor of an upgraded room and joins it. The SDK reads the
-//! tombstone and create event.
-
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName};
 use matrix_sdk::{Room, RoomState};
@@ -8,8 +5,6 @@ use tokio::sync::mpsc;
 
 const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Sends the successor now and on each change (`None` if not upgraded). Ends when the receiver
-/// drops.
 pub(crate) fn watch_successor(room: Room) -> mpsc::UnboundedReceiver<Option<OwnedRoomId>> {
     let (tx, rx) = mpsc::unbounded_channel();
     crate::support::runtime::spawn_detached(async move {
@@ -58,8 +53,8 @@ pub(crate) fn predecessor(room: &Room) -> Option<OwnedRoomId> {
         .map(|predecessor| predecessor.room_id)
 }
 
-/// The predecessor, only if its tombstone names `room`. A create event can name any room. The
-/// old room must agree. Checked in the store, then at the homeserver.
+/// The predecessor, only if its tombstone names `room`: a create event can name any room. Checked
+/// in the store, then at the homeserver.
 pub(crate) async fn verified_predecessor(room: &Room) -> Option<OwnedRoomId> {
     let old = predecessor(room)?;
     let target = match room
@@ -73,10 +68,7 @@ pub(crate) async fn verified_predecessor(room: &Room) -> Option<OwnedRoomId> {
     (target.as_deref() == Some(room.room_id())).then_some(old)
 }
 
-/// The verified predecessor, if this account joined it. Its log shows above `room`'s. See
-/// [`crate::domain::earlier_room::is_showing_earlier_room`].
 pub(crate) async fn predecessor_above(room: &Room) -> Option<Room> {
-    // A room this account isn't in needs no request.
     let earlier = room.client().get_room(&predecessor(room)?);
     let earlier = earlier.filter(|old| old.state() == RoomState::Joined)?;
     let verified = verified_predecessor(room).await;
@@ -88,7 +80,6 @@ pub(crate) async fn predecessor_above(room: &Room) -> Option<Room> {
     crate::domain::earlier_room::is_showing_earlier_room(facts).then_some(earlier)
 }
 
-/// The room of a list row: `room`, or the earlier room that the row names.
 pub(crate) fn room_of_row(room: &Room, earlier_room: Option<&str>) -> Option<Room> {
     match earlier_room {
         Some(id) => super::room_by_id(&room.client(), id),
@@ -96,8 +87,6 @@ pub(crate) fn room_of_row(room: &Room, earlier_room: Option<&str>) -> Option<Roo
     }
 }
 
-// Tombstone target of `old` as the homeserver holds it. `None` if there is none or the read
-// failed.
 async fn held_successor(
     client: &matrix_sdk::Client,
     old: &matrix_sdk::ruma::RoomId,
@@ -110,7 +99,7 @@ async fn held_successor(
         String::new(),
     );
     // Search and the pins wait for this answer, and they work with no network. The limit covers
-    // the retries too.
+    // retries too.
     let request = client
         .send(request)
         .with_request_config(RequestConfig::short_retry());
@@ -123,8 +112,6 @@ async fn held_successor(
     OwnedRoomId::try_from(content.get("replacement_room")?.as_str()?).ok()
 }
 
-/// Joins the predecessor unless already joined and returns its ID. The predecessor holds the
-/// pre-upgrade history.
 pub(crate) async fn follow_predecessor(
     room: &Room,
 ) -> Result<Option<OwnedRoomId>, matrix_sdk::Error> {
@@ -304,9 +291,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_no_tombstone_no_successor() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!plain:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!plain:localhost")).await;
         join_answers(&server, 200, 0).await;
 
         assert_eq!(follow_successor(&room).await.expect("nothing"), None);
@@ -315,8 +301,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_watcher_sees_tombstone() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let old = <&RoomId>::try_from(OLD).expect("a room id");
         let room = server.sync_joined_room(&client, old).await;
         let mut successor = watch_successor(room);

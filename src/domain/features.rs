@@ -2,9 +2,8 @@ const FEATURES: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/FEATUR
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Group {
-    /// The `## ` heading, one of the areas of `changelog::AREAS`.
     pub title: String,
-    /// The `Manual:` target, as `page` or `page#section`.
+    /// `page` or `page#section`.
     pub manual: Option<String>,
     pub items: Vec<String>,
 }
@@ -13,9 +12,7 @@ pub(crate) fn groups() -> Vec<Group> {
     parse(FEATURES)
 }
 
-// The `## ` groups of `markdown`, with their `Manual:` line and `- ` items. A line that
-// starts with two spaces continues the item above it. An item above the first heading goes
-// into a group with no title.
+// A line that starts with two spaces continues the item above it.
 fn parse(markdown: &str) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     let mut open = false;

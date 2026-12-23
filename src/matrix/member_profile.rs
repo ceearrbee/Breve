@@ -1,6 +1,3 @@
-//! One user's display name and avatar in one room, taken from their member event.
-//! The profile window (`domain::profile_header`) shows them.
-
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::Room;
@@ -10,12 +7,12 @@ pub(crate) struct MemberProfile {
     pub membership: crate::domain::profile_header::Membership,
     pub profile: crate::domain::profile_header::Profile,
     pub role: super::power::Role,
-    /// When the membership last changed, or `None` for a stripped event.
+    /// `None` for a stripped event.
     pub since_ms: Option<u64>,
 }
 
-/// Reads the store. With `sync`, a joined room that has no member event yet loads the member list
-/// once. `None` means the room has no event for the user.
+/// Reads the store. With `sync`, a joined room with no member event yet loads the member list once.
+/// `None` means the room has no event for the user.
 pub(crate) async fn member_profile(
     room: &Room,
     user_id: &UserId,
@@ -23,7 +20,6 @@ pub(crate) async fn member_profile(
 ) -> Option<MemberProfile> {
     let mut member = room.get_member_no_sync(user_id).await.ok().flatten();
     if member.is_none() && sync && room.state() == matrix_sdk::RoomState::Joined {
-        // Lazy loading leaves members out of the store until the list loads.
         if let Err(error) = room.sync_members().await {
             tracing::warn!(
                 error = %crate::support::net::describe_sdk(&error),
@@ -69,7 +65,7 @@ fn membership_of(state: &MembershipState) -> Option<crate::domain::profile_heade
 mod tests {
     use matrix_sdk::ruma::events::room::member::MembershipState;
     use matrix_sdk::ruma::{mxc_uri, room_id, user_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 
@@ -90,9 +86,7 @@ mod tests {
     async fn test_room_profile_from_member_event() {
         let room_id = room_id!("!profiles:localhost");
         let ada = user_id!("@alice:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server.sync_joined_room(&client, room_id).await;
+        let (server, client, room) = crate::test_support::mock_client_room(room_id).await;
         let f = EventFactory::new().room(room_id);
         server
             .sync_room(
@@ -122,9 +116,7 @@ mod tests {
     async fn test_left_member_reads_as_leave() {
         let room_id = room_id!("!left:localhost");
         let ada = user_id!("@alice:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server.sync_joined_room(&client, room_id).await;
+        let (server, client, room) = crate::test_support::mock_client_room(room_id).await;
         let f = EventFactory::new().room(room_id);
         server
             .sync_room(

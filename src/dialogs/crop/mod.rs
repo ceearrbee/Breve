@@ -1,9 +1,7 @@
-//! Crop Picture form for a still image before it is sent. Opens as a page of the calling dialog
-//! if that dialog hosts pages (confirm, Forward), else as its own dialog. Use [`run`] or [`offer`].
-
 mod area;
 mod probe;
 
+use gettextrs::gettext;
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -17,10 +15,7 @@ pub(crate) struct Request {
     pub mime: String,
     pub name: String,
     pub aspect: Aspect,
-    /// The shape is fixed, for an account or room avatar.
     pub locked: bool,
-    /// Allows keeping the whole image. The action reads Use Picture, and a frame that covers the
-    /// whole image uses the file unchanged.
     pub whole_ok: bool,
 }
 
@@ -34,8 +29,8 @@ pub(crate) struct Cropped {
 
 pub(crate) use crate::domain::crop::can_crop;
 
-/// Runs `then` with the cropped file or the kept original. A file with no local path, an
-/// animation or an undecodable image goes through unchanged. Cancel runs nothing.
+/// A file with no local path, an animation or an undecodable image goes through unchanged. Cancel
+/// runs nothing.
 pub(crate) fn offer(
     parent: &impl IsA<gtk::Widget>,
     file: &gtk::gio::File,
@@ -65,7 +60,6 @@ pub(crate) fn offer(
         locked,
         whole_ok: true,
     };
-    // An image this dialog can't crop is used unchanged.
     let then = Rc::new(then);
     let (whole, file) = (then.clone(), file.clone());
     run_or(
@@ -95,12 +89,11 @@ fn aspect_of(name: Option<&str>) -> Aspect {
 }
 
 fn size_label(rect: CropRect) -> String {
-    gettextrs::gettext("{width} × {height} pixels")
+    gettext("{width} × {height} pixels")
         .replace("{width}", &rect.w.to_string())
         .replace("{height}", &rect.h.to_string())
 }
 
-// Longest edge of the preview the dialog draws. The crop itself cuts the file at full size.
 const PREVIEW_EDGE: i32 = 1600;
 
 enum Loaded {
@@ -124,7 +117,6 @@ fn load(path: &std::path::Path) -> Loaded {
         Err(CropError::TooLarge) => return Loaded::TooLarge,
         Err(_) => return Loaded::Unreadable,
     }
-    // The crop decodes the whole file anyway.
     let bytes = match crate::support::image_size::read_all(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => return Loaded::TooLarge,
@@ -146,7 +138,6 @@ fn load(path: &std::path::Path) -> Loaded {
     };
     let (width, height) = (pixbuf.width(), pixbuf.height());
     let scale = (f64::from(PREVIEW_EDGE) / f64::from(width.max(height).max(1))).min(1.0);
-    // The preview is at most a few thousand points, so the cast can't truncate.
     #[expect(clippy::cast_possible_truncation)]
     let edge = |side: i32| ((f64::from(side) * scale).round() as i32).max(1);
     let preview = if scale < 1.0 {
@@ -172,8 +163,6 @@ fn load(path: &std::path::Path) -> Loaded {
     }
 }
 
-/// Cancel runs nothing. Without `whole_ok`, a crop of the whole image isn't allowed. An animation
-/// or an unreadable file is reported near `parent`.
 pub(crate) fn run(
     parent: &impl IsA<gtk::Widget>,
     request: Request,
@@ -182,7 +171,6 @@ pub(crate) fn run(
     run_or(parent, request, on_done, None);
 }
 
-// `instead` runs for an animation or a file that can't be read.
 fn run_or(
     parent: &impl IsA<gtk::Widget>,
     request: Request,
@@ -192,8 +180,7 @@ fn run_or(
     let parent = parent.as_ref().clone();
     glib::spawn_future_local(async move {
         let path = request.path.clone();
-        // Outside the shared decode queue, which keeps the dialog the user opened from waiting
-        // behind avatars.
+        // Stays outside the shared decode queue, so the dialog doesn't wait behind avatars.
         let loaded = gtk::gio::spawn_blocking(move || load(&path))
             .await
             .unwrap_or(Loaded::Unreadable);
@@ -210,11 +197,9 @@ fn run_or(
                     instead();
                 } else {
                     let words = match other {
-                        Loaded::Moving => gettextrs::gettext("Animated pictures can't be cropped."),
-                        Loaded::TooLarge => {
-                            gettextrs::gettext("This picture is too large to crop.")
-                        }
-                        _ => gettextrs::gettext("Couldn't read this picture."),
+                        Loaded::Moving => gettext("Animated pictures can't be cropped."),
+                        Loaded::TooLarge => gettext("This picture is too large to crop."),
+                        _ => gettext("Couldn't read this picture."),
                     };
                     crate::support::widgets::toast_near(&parent, &words);
                 }
@@ -240,12 +225,12 @@ fn controls(request: &Request) -> (gtk::Box, gtk::Label, adw::ToggleGroup, gtk::
         .hexpand(true)
         .xalign(0.0)
         .build();
-    let reset = gtk::Button::with_mnemonic(&gettextrs::gettext("_Reset"));
+    let reset = gtk::Button::with_mnemonic(&gettext("_Reset"));
     let shapes = adw::ToggleGroup::builder().homogeneous(true).build();
     for (name, label) in [
-        ("free", gettextrs::gettext("Free")),
-        ("square", gettextrs::gettext("Square")),
-        ("original", gettextrs::gettext("Original")),
+        ("free", gettext("Free")),
+        ("square", gettext("Square")),
+        ("original", gettext("Original")),
     ] {
         shapes.add(adw::Toggle::builder().name(name).label(label).build());
     }
@@ -257,9 +242,7 @@ fn controls(request: &Request) -> (gtk::Box, gtk::Label, adw::ToggleGroup, gtk::
     shapes.set_visible(!request.locked);
     shapes
         .upcast_ref::<gtk::Widget>()
-        .update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Shape",
-        ))]);
+        .update_property(&[gtk::accessible::Property::Label(&gettext("Shape"))]);
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     bar.set_margin_top(6);
     bar.append(&size);
@@ -269,27 +252,23 @@ fn controls(request: &Request) -> (gtk::Box, gtk::Label, adw::ToggleGroup, gtk::
 }
 
 pub(crate) const PAGE_TAG: &str = "crop";
-// Minimum content size of a dialog while it shows the Crop page.
 const PAGE_SIZE: (i32, i32) = (720, 600);
 
-// Why the action is disabled: a crop of the whole image isn't a crop. `None` when it can run.
 fn crop_hint(whole_ok: bool, is_whole: bool) -> Option<String> {
-    (!whole_ok && is_whole)
-        .then(|| gettextrs::gettext("Move an edge of the frame to crop the picture."))
+    (!whole_ok && is_whole).then(|| gettext("Move an edge of the frame to crop the picture."))
 }
 
 fn action_label(request: &Request) -> String {
     if request.whole_ok {
-        gettextrs::gettext("_Use Picture")
+        gettext("_Use Picture")
     } else {
-        gettextrs::gettext("_Crop")
+        gettext("_Crop")
     }
 }
 
 struct Parts {
     body: gtk::Box,
     area: Rc<area::Area>,
-    /// Set when the action is clicked. It blocks a second run and keeps the action disabled.
     busy: Rc<Cell<bool>>,
 }
 
@@ -374,13 +353,12 @@ fn present(
 }
 
 thread_local! {
-    // The widgets with a Crop Picture dialog open over them.
     static CROPPING: std::cell::RefCell<Vec<glib::WeakRef<gtk::Widget>>> =
         std::cell::RefCell::default();
 }
 
-// `false` if a crop dialog is already open over `parent`, such as after a second click while the
-// first image loads.
+// Returns `false` if a crop dialog is already open over `parent`, such as after a second click
+// during the load.
 fn begin_crop(parent: &gtk::Widget) -> bool {
     CROPPING.with_borrow_mut(|open| {
         open.retain(|widget| widget.upgrade().is_some());
@@ -412,7 +390,7 @@ fn present_dialog(
         return;
     }
     let form = crate::support::dialog::Form::new(
-        &gettextrs::gettext("Crop Picture"),
+        &gettext("Crop Picture"),
         &request.name,
         &action_label(&request),
     );
@@ -457,13 +435,13 @@ struct CropPage {
 }
 
 fn crop_page(request: &Request, pixbuf: gtk::gdk_pixbuf::Pixbuf, size: (u32, u32)) -> CropPage {
-    let title = gettextrs::gettext("Crop Picture");
+    let title = gettext("Crop Picture");
     let action = gtk::Button::builder()
         .label(action_label(request))
         .use_underline(true)
         .css_classes(["suggested-action"])
         .build();
-    let cancel = gtk::Button::with_mnemonic(&gettextrs::gettext("_Cancel"));
+    let cancel = gtk::Button::with_mnemonic(&gettext("_Cancel"));
     let parts = parts(request, pixbuf, size, &action);
     let header = adw::HeaderBar::builder()
         .show_start_title_buttons(false)
@@ -476,7 +454,7 @@ fn crop_page(request: &Request, pixbuf: gtk::gdk_pixbuf::Pixbuf, size: (u32, u32
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
     toolbar.set_content(Some(&parts.body));
-    // A drag on the image must not swipe back. Only Cancel and Escape go back.
+    // A drag on the image must not swipe back.
     let page = adw::NavigationPage::builder()
         .tag(PAGE_TAG)
         .title(&title)
@@ -576,7 +554,6 @@ fn on_popped(
     handler.set(Some(id));
 }
 
-// Cancel and Escape go back to the form, and its action becomes the default widget again.
 fn push_page(
     pages: &adw::NavigationView,
     parent: &gtk::Widget,
@@ -585,7 +562,6 @@ fn push_page(
     size: (u32, u32),
     on_done: Rc<dyn Fn(Cropped)>,
 ) {
-    // A second Crop while one is showing (a double click) does nothing.
     if pages.visible_page().and_then(|page| page.tag()).as_deref() == Some(PAGE_TAG) {
         return;
     }
@@ -612,8 +588,6 @@ fn push_page(
     parts.area.widget.grab_focus();
 }
 
-// Use Picture with the whole image returns the file unchanged. Otherwise the crop runs off the
-// main thread, and closing the dialog before it finishes discards the result.
 #[expect(clippy::too_many_arguments)]
 fn connect_action(
     action: &gtk::Button,
@@ -689,7 +663,7 @@ fn connect_action(
                     if let Some(parent) = toast_at.upgrade() {
                         crate::support::widgets::toast_near(
                             &parent,
-                            &gettextrs::gettext("Couldn't crop the picture."),
+                            &gettext("Couldn't crop the picture."),
                         );
                     }
                 }

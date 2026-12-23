@@ -1,5 +1,3 @@
-//! The side of the window the buddy list is on, and the side of the list its icon strip is on.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
@@ -12,7 +10,6 @@ impl super::MatrixClientWindow {
             crate::settings::SIDE_KEYS,
             weak!(self as window, move |_| window.place_sides()),
         );
-        // The desktop can move the window buttons to the other side while Breve runs.
         let roster = self.roster_view();
         for controls in [
             roster.imp().header_start_controls.get(),
@@ -22,8 +19,8 @@ impl super::MatrixClientWindow {
         }
     }
 
-    // `Gtk.Paned` and `Gtk.Box` reverse their children by their own text direction, which the
-    // children don't inherit. The divider position stays the width of the list.
+    // `Gtk.Paned` and `Gtk.Box` mirror children by their own text direction, which the children
+    // don't inherit.
     fn place_sides(&self) {
         let imp = self.imp();
         let language = gtk::Widget::default_direction();

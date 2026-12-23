@@ -1,37 +1,48 @@
-//! User-directory search: start a direct message.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
 use super::{clear_action_rows, form_window, set_page};
 
-/// Opens the user search with `seed` already typed. Selecting a user opens a direct message.
 pub(crate) fn present_new_dm(parent: &impl IsA<gtk::Widget>, client: Client, seed: &str) {
-    let window = form_window(&gettextrs::gettext("New Direct Message"));
+    let (again, held, typed) = (parent.clone(), client.clone(), seed.to_owned());
+    if crate::support::parent_prompt::refuses(
+        Some(parent.upcast_ref()),
+        crate::domain::parental::Limit::NewConversations,
+        move || present_new_dm(&again, held, &typed),
+    ) {
+        return;
+    }
+    let window = form_window(&gettext("New Direct Message"));
     let page = adw::PreferencesPage::new();
 
     let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettextrs::gettext("Search by name or user ID"))
+        .placeholder_text(gettext("Search by name or user ID"))
         .input_hints(crate::support::widgets::IDENTIFIER)
         .build();
-    search.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+    search.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Search by name or user ID",
     ))]);
     let search_row = adw::PreferencesGroup::new();
     search_row.add(&search);
-    // The title appears with the first result, and an empty group has none.
     let results = adw::PreferencesGroup::new();
     page.add(&search_row);
     page.add(&results);
+    let share = crate::dialogs::share_link::own_button(&client);
+    let share_group = adw::PreferencesGroup::new();
+    share_group.add(&share);
+    page.add(&share_group);
     set_page(&window, &page);
 
-    // Only the newest search fills the list. A slow reply to an older term is dropped.
+    // A slow reply to an older term is dropped.
     let generation = std::rc::Rc::new(crate::support::generation::Generation::default());
     search.connect_search_changed(glib::clone!(
         #[weak]
         window,
         #[weak]
         results,
+        #[weak]
+        share,
         move |entry| {
             let term = entry.text().to_string();
             let current = generation.bump();
@@ -39,9 +50,10 @@ pub(crate) fn present_new_dm(parent: &impl IsA<gtk::Widget>, client: Client, see
                 clear_action_rows(&results);
                 results.set_title("");
                 results.set_description(None);
+                share.set_visible(false);
                 return;
             }
-            results.set_description(Some(&gettextrs::gettext("Searching…")));
+            results.set_description(Some(&gettext("Searching…")));
             let client = client.clone();
             let generation = generation.clone();
             glib::spawn_future_local(glib::clone!(
@@ -49,6 +61,8 @@ pub(crate) fn present_new_dm(parent: &impl IsA<gtk::Widget>, client: Client, see
                 window,
                 #[weak]
                 results,
+                #[weak]
+                share,
                 async move {
                     let searcher = client.clone();
                     let found = crate::support::runtime::spawn_tokio(async move {
@@ -60,10 +74,12 @@ pub(crate) fn present_new_dm(parent: &impl IsA<gtk::Widget>, client: Client, see
                     }
                     let Ok(found) = found else {
                         results.set_description(None);
+                        share.set_visible(false);
                         return;
                     };
                     results.set_title(&results_title(&found));
                     results.set_description(empty_note(&found).as_deref());
+                    share.set_visible(nobody_found(&found));
                     fill_results(&window, &results, &client, found.found_users);
                 }
             ));
@@ -80,8 +96,12 @@ fn results_title(found: &crate::matrix::UsersFound) -> String {
     if found.found_users.is_empty() {
         String::new()
     } else {
-        gettextrs::gettext("Results")
+        gettext("Results")
     }
+}
+
+fn nobody_found(found: &crate::matrix::UsersFound) -> bool {
+    found.found_users.is_empty() && !found.directory_failed
 }
 
 fn empty_note(found: &crate::matrix::UsersFound) -> Option<String> {
@@ -89,11 +109,13 @@ fn empty_note(found: &crate::matrix::UsersFound) -> Option<String> {
         return None;
     }
     Some(if found.directory_failed {
-        gettextrs::gettext(
+        gettext(
             "The homeserver didn't answer the search. Enter the full user ID, such as @name:example.org.",
         )
     } else {
-        gettextrs::gettext("Nobody found. Enter the full user ID, such as @name:example.org.")
+        gettext(
+            "Nobody found. People on other homeservers may not show up here. Enter their full user ID, such as @name:example.org, or send them your link.",
+        )
     })
 }
 
@@ -126,7 +148,6 @@ fn fill_results(
             move |row| {
                 // One request per row, as a second click would create a second room.
                 row.set_sensitive(false);
-                // The click starts the open, so bump the stamp here.
                 let stamp = crate::support::generation::start_open();
                 let row = row.downgrade();
                 let client = client.clone();
@@ -138,24 +159,20 @@ fn fill_results(
                             .await
                             .map(|room| room.room_id().to_string())
                     }),
-                    move |window, result| {
-                        match result {
-                            Ok(room_id) => {
-                                crate::application::open_room_from(window, &room_id, stamp);
-                                window.close();
+                    move |window, result| match result {
+                        Ok(room_id) => {
+                            crate::application::open_room_from(window, &room_id, stamp);
+                            window.close();
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "couldn't open the direct message");
+                            if let Some(row) = row.upgrade() {
+                                row.set_sensitive(true);
                             }
-                            Err(error) => {
-                                // The window stays open. A silent failure would look like a
-                                // request still running.
-                                tracing::warn!(%error, "couldn't open the direct message");
-                                if let Some(row) = row.upgrade() {
-                                    row.set_sensitive(true);
-                                }
-                                crate::support::widgets::toast_near(
-                                    window,
-                                    &gettextrs::gettext("Couldn't open the direct message"),
-                                );
-                            }
+                            crate::support::widgets::toast_near(
+                                window,
+                                &gettext("Couldn't open the direct message"),
+                            );
                         }
                     },
                     // The room exists even if the user closed the search.
@@ -173,7 +190,7 @@ fn fill_results(
 
 #[cfg(test)]
 mod tests {
-    use super::{empty_note, results_title};
+    use super::{empty_note, nobody_found, results_title};
     use crate::matrix::{UserSearchResult, UsersFound};
 
     #[test]
@@ -212,5 +229,14 @@ mod tests {
         assert_ne!(nobody, failed);
         assert!(nobody.contains("@name:example.org"));
         assert!(failed.contains("@name:example.org"));
+    }
+
+    #[test]
+    fn link_offered_when_nobody_found() {
+        assert!(nobody_found(&UsersFound::default()));
+        assert!(!nobody_found(&UsersFound {
+            found_users: Vec::new(),
+            directory_failed: true,
+        }));
     }
 }

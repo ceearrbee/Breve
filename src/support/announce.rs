@@ -1,5 +1,5 @@
-//! Single path to a screen reader announcement. Without a bus (WSL, `GTK_A11Y=test`), the
-//! context is `GtkTestATContext`, whose `announce` crashes.
+//! Without a bus (WSL, `GTK_A11Y=test`) the context is `GtkTestATContext`, whose `announce`
+//! crashes.
 
 use gtk::prelude::*;
 
@@ -14,8 +14,6 @@ pub(crate) fn announce(
 }
 
 // GTK 4.24 crashes on the missing `announce` of `GtkTestATContext` when a widget is realized.
-// Nothing listens without a bus, so the text is dropped. False for the test context and for no
-// context (`GTK_A11Y=none`, or during teardown).
 fn can_announce(widget: &gtk::Accessible) -> bool {
     context_type(widget).is_some_and(|kind| kind.name() != "GtkTestATContext")
 }

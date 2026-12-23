@@ -1,5 +1,3 @@
-//! Keyboard routing. `ListView` handles Up and Down, and message keys ([`super::row::row_key`])
-//! go to the row. Typing and Escape go to the composer, where Ctrl+Up focuses the newest message.
 use gtk::gdk;
 use gtk::prelude::*;
 
@@ -22,8 +20,7 @@ pub(super) fn route(keyval: gdk::Key, state: gdk::ModifierType) -> LogKey {
     }
 }
 
-/// A typing key (character, dead or Compose key) or Escape, with no Ctrl, Alt or Super. Also
-/// applied to a message key that its row doesn't take.
+/// Message keys that a row doesn't take go through this too.
 pub(super) fn goes_to_composer(keyval: gdk::Key, state: gdk::ModifierType) -> bool {
     let chord = gdk::ModifierType::CONTROL_MASK
         | gdk::ModifierType::ALT_MASK
@@ -41,9 +38,8 @@ pub(super) fn goes_to_composer(keyval: gdk::Key, state: gdk::ModifierType) -> bo
             .is_some_and(|c| !c.is_control() && !c.is_whitespace())
 }
 
-/// Routes message keys to the focused row of `list` and typing to `composer`. The list item has
-/// focus and parents the row, so a controller on the row never sees the key. The key is forwarded
-/// to the composer as an event so its input method gets the first key.
+/// The list item has focus and parents the row, so keys are handled on the list. Typing is
+/// forwarded as an event so the input method gets the first key.
 pub(super) fn install(list: &gtk::ListView, composer: &impl IsA<gtk::TextView>) {
     let keys = gtk::EventControllerKey::new();
     let composer = composer.as_ref().clone();
@@ -82,7 +78,6 @@ pub(super) fn install(list: &gtk::ListView, composer: &impl IsA<gtk::TextView>) 
     list.add_controller(keys);
 }
 
-/// `false` for an empty timeline.
 pub(super) fn focus_newest(list: &gtk::ListView) -> bool {
     let count = list.model().map_or(0, |model| model.n_items());
     if count == 0 {
@@ -92,7 +87,6 @@ pub(super) fn focus_newest(list: &gtk::ListView) -> bool {
     true
 }
 
-// Whether focus is in a text field.
 fn typing(list: &gtk::ListView) -> bool {
     list.root()
         .and_then(|root| root.focus())

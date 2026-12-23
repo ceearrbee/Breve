@@ -1,13 +1,12 @@
-//! Forgot Password on the sign-in page has one dialog for the email address and a new password.
-//! A second waits for the emailed link, then sets the password, which stays in memory only.
+//! The new password stays in memory only.
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::login::LoginView;
 use crate::matrix::{PendingReset, ResetError};
 
-// True when the email has text on both sides of the `@` and a password is set.
 fn reset_ready(email: &str, password: &str) -> bool {
     let email = email.trim();
     let well_formed = email
@@ -16,8 +15,6 @@ fn reset_ready(email: &str, password: &str) -> bool {
     well_formed && !password.is_empty()
 }
 
-// True when the user must start over with other input. A link that isn't open yet, and a
-// failure to reach the server, keep the second dialog.
 fn starts_over(error: &ResetError) -> bool {
     matches!(
         error,
@@ -29,17 +26,13 @@ fn starts_over(error: &ResetError) -> bool {
     )
 }
 
-// `body` and the sentence that says the other devices sign out. The homeserver does that
-// when the password changes.
 fn with_signout_note(body: &str) -> String {
     format!(
         "{body} {}",
-        gettextrs::gettext("When the password changes, your other devices sign out.")
+        gettext("When the password changes, your other devices sign out.")
     )
 }
 
-// A full user ID in the username row names its own server (see `homeserver_for`). With an
-// empty row, the homeserver field may hold the user ID.
 fn reset_server(field: &str, username: &str) -> String {
     let named = if username.trim().is_empty() {
         field
@@ -51,40 +44,45 @@ fn reset_server(field: &str, username: &str) -> String {
 
 fn reset_message(error: &ResetError) -> String {
     match error {
-        ResetError::NoEmailReset => gettextrs::gettext(
+        ResetError::NoEmailReset => gettext(
             "This homeserver doesn't reset passwords by email. Ask the people who run it.",
         ),
         ResetError::UnknownEmail => {
-            gettextrs::gettext("No account uses this email address. Check the address.")
+            gettext("No account uses this email address. Check the address.")
         }
         ResetError::EmailDenied => {
-            gettextrs::gettext("The homeserver doesn't accept this email address.")
+            gettext("The homeserver doesn't accept this email address.")
         }
-        ResetError::WeakPassword => gettextrs::gettext(
+        ResetError::WeakPassword => gettext(
             "The homeserver says the new password is too weak. Use a longer password.",
         ),
-        ResetError::NotVerified => gettextrs::gettext(
+        ResetError::NotVerified => gettext(
             "The link in the email isn't open yet. Open it, then choose Change Password.",
         ),
-        ResetError::SessionExpired => gettextrs::gettext(
+        ResetError::SessionExpired => gettext(
             "The reset took too long and ended. Choose Send Link to start again.",
         ),
-        ResetError::Failed(_) => gettextrs::gettext(
+        ResetError::Failed(_) => gettext(
             "Breve couldn't reset your password. Your homeserver may not allow a reset from here, or the connection failed. Check the homeserver address, then try again.",
         ),
     }
 }
 
 impl LoginView {
-    /// The first dialog. `error` says why the last try failed.
-    pub(super) fn ask_password_reset(&self, email: &str, password: &str, error: Option<&str>) {
+    pub(super) fn start_password_reset(&self) {
+        if !self.guarded(Self::start_password_reset) {
+            self.ask_password_reset("", "", None);
+        }
+    }
+
+    fn ask_password_reset(&self, email: &str, password: &str, error: Option<&str>) {
         let email_row = adw::EntryRow::builder()
-            .title(gettextrs::gettext("Email address"))
+            .title(gettext("Email address"))
             .text(email)
             .input_purpose(gtk::InputPurpose::Email)
             .build();
         let password_row = adw::PasswordEntryRow::builder()
-            .title(gettextrs::gettext("New password"))
+            .title(gettext("New password"))
             .text(password)
             .build();
         let fields = crate::support::widgets::boxed_list();
@@ -92,26 +90,18 @@ impl LoginView {
         fields.append(&password_row);
         let body = error.map_or_else(
             || {
-                gettextrs::gettext(
+                gettext(
                     "Enter the email address of your account and a new password. Your homeserver sends a link to that address.",
                 )
             },
             ToOwned::to_owned,
         );
         let body = with_signout_note(&body);
-        let dialog = adw::AlertDialog::new(
-            Some(&gettextrs::gettext("Reset Your Password")),
-            Some(&body),
-        );
-        dialog.set_extra_child(Some(&fields));
-        dialog.add_response("cancel", &gettextrs::gettext("Cancel"));
-        dialog.add_response("send", &gettextrs::gettext("Send Link"));
-        dialog.set_response_appearance("send", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("send"));
-        dialog.set_close_response("cancel");
-        crate::support::dialog::close_on_ctrl_w(&dialog);
-        dialog.connect_response(
-            Some("send"),
+        let dialog = crate::support::widgets::confirm_dialog(
+            &gettext("Reset Your Password"),
+            &body,
+            &gettext("Send Link"),
+            adw::ResponseAppearance::Suggested,
             glib::clone!(
                 #[weak(rename_to = view)]
                 self,
@@ -119,7 +109,7 @@ impl LoginView {
                 email_row,
                 #[weak]
                 password_row,
-                move |_, _| {
+                move || {
                     let (email, password) = (
                         email_row.text().trim().to_owned(),
                         password_row.text().to_string(),
@@ -128,13 +118,14 @@ impl LoginView {
                 }
             ),
         );
+        dialog.set_extra_child(Some(&fields));
+        dialog.set_default_response(Some("confirm"));
         dialog.present(Some(self));
     }
 
     fn send_reset_link(&self, email: String, password: String) {
         if !reset_ready(&email, &password) {
-            let words =
-                gettextrs::gettext("Enter the email address of your account and a new password.");
+            let words = gettext("Enter the email address of your account and a new password.");
             self.ask_password_reset(&email, &password, Some(&words));
             return;
         }
@@ -167,27 +158,21 @@ impl LoginView {
     ) {
         let body = error.map_or_else(
             || {
-                gettextrs::gettext("Open the link in the email that your homeserver sent to {email}. Then choose Change Password.")
+                gettext("Open the link in the email that your homeserver sent to {email}. Then choose Change Password.")
                     .replace("{email}", &email)
             },
             ToOwned::to_owned,
         );
         let body = with_signout_note(&body);
-        let dialog =
-            adw::AlertDialog::new(Some(&gettextrs::gettext("Check Your Email")), Some(&body));
-        dialog.add_response("cancel", &gettextrs::gettext("Cancel"));
-        dialog.add_response("change", &gettextrs::gettext("Change Password"));
-        dialog.set_response_appearance("change", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("change"));
-        dialog.set_close_response("cancel");
-        crate::support::dialog::close_on_ctrl_w(&dialog);
-        dialog.connect_response(
-            Some("change"),
-            weak!(self as view, move |_, _| {
+        crate::support::widgets::ask(
+            self,
+            &gettext("Check Your Email"),
+            &body,
+            &gettext("Change Password"),
+            weak!(self as view, move || {
                 view.set_reset_password(pending.clone(), email.clone(), password.clone());
             }),
         );
-        dialog.present(Some(self));
     }
 
     fn set_reset_password(&self, pending: PendingReset, email: String, password: String) {
@@ -217,9 +202,9 @@ impl LoginView {
     fn show_password_changed(&self) {
         self.imp().password_row.set_text("");
         let dialog = crate::support::widgets::alert(
-            Some(&gettextrs::gettext("Password Changed")),
-            Some(&gettextrs::gettext("Sign in with your new password.")),
-            &[("ok", &gettextrs::gettext("OK"))],
+            Some(&gettext("Password Changed")),
+            Some(&gettext("Sign in with your new password.")),
+            &[("ok", &gettext("OK"))],
         );
         dialog.present(Some(self));
     }

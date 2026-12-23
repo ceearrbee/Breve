@@ -1,27 +1,25 @@
-//! Group on the Notifications page for the sender avatar, room name and space name that a
-//! notification shows. It comes after "Messages and calls".
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 impl super::imp::Preferences {
     pub(super) fn build_notify_layout_rows(&self) {
         let group = &self.notify_layout_group;
-        group.set_title(&gettextrs::gettext("Notification content"));
+        group.set_title(&gettext("Notification content"));
         for (row, title, subtitle) in [
             (
                 &self.notification_sender_avatar_row,
-                gettextrs::gettext("Show sender pictures"),
+                gettext("Show sender pictures"),
                 String::new(),
             ),
             (
                 &self.notification_room_name_row,
-                gettextrs::gettext("Show room names"),
-                gettextrs::gettext("Include the room name and picture"),
+                gettext("Show room names"),
+                gettext("Include the room name and picture"),
             ),
             (
                 &self.notification_space_name_row,
-                gettextrs::gettext("Show space names"),
-                gettextrs::gettext("Show the room's space after the room name"),
+                gettext("Show space names"),
+                gettext("Show the room's space after the room name"),
             ),
         ] {
             row.set_title(&title);

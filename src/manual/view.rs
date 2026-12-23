@@ -1,5 +1,4 @@
-//! The widgets of the manual window: the sidebar, the search, and one page.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 
 use adw::prelude::*;
@@ -11,9 +10,9 @@ pub(super) const MEASURE: i32 = 720;
 
 fn groups() -> [(&'static str, String); 3] {
     [
-        ("first", gettextrs::gettext("Start here")),
-        ("daily", gettextrs::gettext("Use Breve")),
-        ("care", gettextrs::gettext("Your account and this device")),
+        ("first", gettext("Start here")),
+        ("daily", gettext("Use Breve")),
+        ("care", gettext("Your account and this device")),
     ]
 }
 
@@ -24,7 +23,7 @@ struct View {
     scroller: gtk::ScrolledWindow,
 }
 
-// The open window's parts, held weakly so a closed window frees the page and its image textures.
+// Weak, so a closed window frees the page and its image textures.
 struct WeakView {
     split: glib::WeakRef<adw::NavigationSplitView>,
     list: glib::WeakRef<gtk::ListBox>,
@@ -106,8 +105,6 @@ fn sidebar_row(title: &str, group: &str) -> gtk::ListBoxRow {
     row
 }
 
-// Filters `list` as the user types in `search`. With no match the `no_results` page replaces
-// `scroll`. Enter opens the first page.
 fn connect_search(
     search: &gtk::SearchEntry,
     list: &gtk::ListBox,
@@ -123,7 +120,7 @@ fn connect_search(
         if !any {
             crate::support::announce::announce(
                 entry,
-                &gettextrs::gettext("No Results"),
+                &gettext("No Results"),
                 gtk::AccessibleAnnouncementPriority::Medium,
             );
         }
@@ -146,15 +143,15 @@ pub(super) fn build() -> adw::Window {
     let list = sidebar_list();
 
     let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettextrs::gettext("Search the manual"))
+        .placeholder_text(gettext("Search the manual"))
         .margin_start(8)
         .margin_end(8)
         .margin_bottom(6)
         .build();
     let no_results = adw::StatusPage::builder()
         .icon_name("edit-find-symbolic")
-        .title(gettextrs::gettext("No Results"))
-        .description(gettextrs::gettext("No manual pages match your search."))
+        .title(gettext("No Results"))
+        .description(gettext("No manual pages match your search."))
         .vexpand(true)
         .visible(false)
         .css_classes(["compact"])
@@ -172,7 +169,7 @@ pub(super) fn build() -> adw::Window {
     sidebar_view.add_top_bar(&adw::HeaderBar::new());
     sidebar_view.set_content(Some(&sidebar_box));
     let sidebar = adw::NavigationPage::builder()
-        .title(gettextrs::gettext("Breve Help"))
+        .title(gettext("Breve Help"))
         .child(&sidebar_view)
         .build();
 
@@ -184,7 +181,7 @@ pub(super) fn build() -> adw::Window {
     content_view.add_top_bar(&adw::HeaderBar::new());
     content_view.set_content(Some(&scroller));
     let content = adw::NavigationPage::builder()
-        .title(gettextrs::gettext("Breve Help"))
+        .title(gettext("Breve Help"))
         .child(&content_view)
         .build();
 
@@ -198,7 +195,7 @@ pub(super) fn build() -> adw::Window {
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&split));
     let window = adw::Window::builder()
-        .title(gettextrs::gettext("Breve Help"))
+        .title(gettext("Breve Help"))
         .default_width(960)
         .default_height(720)
         .content(&toasts)
@@ -257,7 +254,6 @@ fn sidebar_order() -> Vec<&'static Page> {
     order
 }
 
-// Whether each sidebar row's page holds `query`, in order: Learn Breve first. Case doesn't count.
 fn shown_rows(query: &str) -> Vec<bool> {
     let query = crate::support::casefold::key(query);
     let holds = |text: &str| crate::support::casefold::contains(text, &query);
@@ -266,7 +262,6 @@ fn shown_rows(query: &str) -> Vec<bool> {
         .collect()
 }
 
-// Shows only the pages whose text contains `query` and returns whether any row is shown.
 fn filter(list: &gtk::ListBox, query: &str) -> bool {
     let shown = shown_rows(query);
     let mut index = 0;
@@ -301,8 +296,8 @@ fn open(target: &str) {
     };
     let body = render(page);
     view.scroller.set_child(Some(&body));
-    // An image that can shrink has no minimum height. The page must have its natural height,
-    // or an image gets none.
+    // An image that can shrink has no minimum height. Without the natural height policy an image
+    // gets none.
     if let Some(viewport) = view.scroller.child().and_downcast::<gtk::Viewport>() {
         viewport.set_vscroll_policy(gtk::ScrollablePolicy::Natural);
     }
@@ -335,8 +330,8 @@ fn open_learn() {
 fn scroll_to(scroller: &gtk::ScrolledWindow, body: &gtk::Widget, section: &str) {
     let section = section.to_owned();
     let body = body.clone();
-    // An idle can run before the first layout of a new page, where every heading is at the top. A
-    // page that has a size is ready.
+    // An idle can run before the first layout of a new page, when every heading is at the top, so
+    // wait for a size.
     let laid_out = body.clone();
     crate::support::laid_out::when_laid_out(
         scroller,
@@ -367,7 +362,6 @@ fn find_named(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     None
 }
 
-// A label for `markup` whose links open a manual page or a web page.
 fn prose(markup: &str, classes: &[&str]) -> gtk::Label {
     let label = gtk::Label::new(None);
     label.set_markup(markup);
@@ -377,9 +371,10 @@ fn prose(markup: &str, classes: &[&str]) -> gtk::Label {
     for class in classes {
         label.add_css_class(class);
     }
-    label.connect_activate_link(|_, uri| {
+    label.connect_activate_link(|label, uri| {
         if has_scheme(uri) {
-            return glib::Propagation::Proceed;
+            crate::support::uri::open_from(label, uri);
+            return glib::Propagation::Stop;
         }
         open(uri);
         glib::Propagation::Stop
@@ -387,7 +382,6 @@ fn prose(markup: &str, classes: &[&str]) -> gtk::Label {
     label
 }
 
-// Whether `uri` names a scheme such as `https:` or `matrix:`, which the system opens.
 fn has_scheme(uri: &str) -> bool {
     uri.split_once(':').is_some_and(|(scheme, _)| {
         scheme.starts_with(|c: char| c.is_ascii_alphabetic())

@@ -37,15 +37,15 @@
   outline-offset: 2px;
 }
 
-/* A ring in the color of the space, from the palette of the .space-chip of a row. */
-.spaces-rail button.space-c0 avatar { box-shadow: 0 0 0 1px alpha(@space_c0, 0.9); }
-.spaces-rail button.space-c1 avatar { box-shadow: 0 0 0 1px alpha(@space_c1, 0.9); }
-.spaces-rail button.space-c2 avatar { box-shadow: 0 0 0 1px alpha(@space_c2, 0.9); }
-.spaces-rail button.space-c3 avatar { box-shadow: 0 0 0 1px alpha(@space_c3, 0.9); }
-.spaces-rail button.space-c4 avatar { box-shadow: 0 0 0 1px alpha(@space_c4, 0.9); }
-.spaces-rail button.space-c5 avatar { box-shadow: 0 0 0 1px alpha(@space_c5, 0.9); }
-.spaces-rail button.space-c6 avatar { box-shadow: 0 0 0 1px alpha(@space_c6, 0.9); }
-.spaces-rail button.space-c7 avatar { box-shadow: 0 0 0 1px alpha(@space_c7, 0.9); }
+/* A 3px ring in the color of the space, the same color as the .space-chip of a row. */
+.spaces-rail button.space-c0 avatar { box-shadow: 0 0 0 3px @space_c0; }
+.spaces-rail button.space-c1 avatar { box-shadow: 0 0 0 3px @space_c1; }
+.spaces-rail button.space-c2 avatar { box-shadow: 0 0 0 3px @space_c2; }
+.spaces-rail button.space-c3 avatar { box-shadow: 0 0 0 3px @space_c3; }
+.spaces-rail button.space-c4 avatar { box-shadow: 0 0 0 3px @space_c4; }
+.spaces-rail button.space-c5 avatar { box-shadow: 0 0 0 3px @space_c5; }
+.spaces-rail button.space-c6 avatar { box-shadow: 0 0 0 3px @space_c6; }
+.spaces-rail button.space-c7 avatar { box-shadow: 0 0 0 3px @space_c7; }
 
 /* The selected space: a ring of its color, apart from the avatar. */
 .spaces-rail button.space-c0:checked avatar { outline: 2px solid @space_c0; outline-offset: 2px; }
@@ -56,6 +56,14 @@
 .spaces-rail button.space-c5:checked avatar { outline: 2px solid @space_c5; outline-offset: 2px; }
 .spaces-rail button.space-c6:checked avatar { outline: 2px solid @space_c6; outline-offset: 2px; }
 .spaces-rail button.space-c7:checked avatar { outline: 2px solid @space_c7; outline-offset: 2px; }
+
+/* The selected and parent rings stand 2px off the avatar, so they read apart from the plain ring. */
+.spaces-rail button:checked avatar,
+.spaces-rail button.space-parent avatar { box-shadow: none; }
+
+/* Rail colors off (`space-rail-colours`): no ring, and the selected space in the ink. */
+.space-rail-plain .spaces-rail button avatar { box-shadow: none; }
+.space-rail-plain .spaces-rail button:checked avatar { outline-color: @breve_ink; }
 
 /* Selection: 10% of the text color, as a GNOME sidebar. The current row and tab use it too. */
 .spaces-rail button:checked,
@@ -292,6 +300,7 @@ row:focus-within .thread-toggle,
 
 /* Caption size. */
 .roster-thread-mark,
+.roster-lock-mark,
 .roster-call-mark {
   -gtk-icon-size: 0.82em;
 }

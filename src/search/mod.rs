@@ -1,6 +1,3 @@
-//! In-chat search over a table of keyless providers.
-//! Web results insert as Markdown links, and image results are re-uploaded as `m.image`.
-
 mod bing_images;
 mod ddg;
 mod ddg_images;
@@ -18,9 +15,7 @@ pub(crate) struct SearchResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ImageResult {
     pub title: String,
-    /// A small preview from the provider for the picker grid, never the full image.
     pub thumbnail_url: String,
-    /// The full image, downloaded and re-uploaded as an `m.image`.
     pub source_url: String,
 }
 
@@ -40,12 +35,11 @@ pub(super) fn image_result(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Provider {
-    /// Stable id stored in settings and matched by [`search`].
+    /// Id stored in settings and matched by [`search`].
     pub(crate) id: &'static str,
     pub(crate) name: &'static str,
 }
 
-// A web provider. Each variant has a row and an arm. A new one can't fall back to the default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WebEngine {
     DuckDuckGo,
@@ -121,11 +115,11 @@ impl ImageEngine {
     }
 }
 
-/// The web providers, in display order. The first is the default. A new variant needs an entry here.
+/// The first is the default. A new variant needs an entry here.
 pub(crate) const PROVIDERS: &[Provider] =
     &[WebEngine::ALL[0].provider(), WebEngine::ALL[1].provider()];
 
-/// The image providers, in display order. The first is the default. A new variant needs an entry here.
+/// The first is the default. A new variant needs an entry here.
 pub(crate) const IMAGE_PROVIDERS: &[Provider] = &[
     ImageEngine::ALL[0].provider(),
     ImageEngine::ALL[1].provider(),
@@ -133,7 +127,6 @@ pub(crate) const IMAGE_PROVIDERS: &[Provider] = &[
     ImageEngine::ALL[3].provider(),
 ];
 
-/// An unknown `provider_id` falls back to the default web provider.
 pub(crate) async fn search(provider_id: &str, query: &str) -> Result<Vec<SearchResult>, String> {
     match WebEngine::from_id(provider_id) {
         WebEngine::Wikipedia => wikipedia::search(query).await,
@@ -141,7 +134,6 @@ pub(crate) async fn search(provider_id: &str, query: &str) -> Result<Vec<SearchR
     }
 }
 
-/// An unknown `provider_id` falls back to the default image provider.
 pub(crate) async fn search_images(
     provider_id: &str,
     query: &str,
@@ -154,7 +146,6 @@ pub(crate) async fn search_images(
     }
 }
 
-/// The provider's human results page for `query`, to open in a browser or share.
 pub(crate) fn results_page_url(provider_id: &str, query: &str) -> String {
     match WebEngine::from_id(provider_id) {
         WebEngine::Wikipedia => wikipedia::results_page_url(query),
@@ -162,9 +153,6 @@ pub(crate) fn results_page_url(provider_id: &str, query: &str) -> String {
     }
 }
 
-/// Markdown `[title](url)` for a result. Brackets in the title become parentheses, line breaks
-/// become spaces, and backticks and backslashes drop, so the link renders. Unsafe URL characters
-/// are encoded. A non-web URL gives the title alone, a blank title gives the URL.
 pub(crate) fn format_result_markdown(title: &str, url: &str) -> String {
     let title = title.replace(['`', '\\'], "");
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -197,7 +185,6 @@ fn encode_destination(url: &str) -> String {
     out
 }
 
-/// `base` is a URL from [`crate::config`], and each provider's tests parse the result.
 #[expect(clippy::expect_used, reason = "build invariant")]
 pub(super) fn with_query(base: &str, pairs: &[(&str, &str)]) -> String {
     let mut url = url::Url::parse(base).expect("crate::config addresses parse");
@@ -205,8 +192,6 @@ pub(super) fn with_query(base: &str, pairs: &[(&str, &str)]) -> String {
     url.into()
 }
 
-/// Fetches through [`crate::support::net`], which applies the timeout, redirect limit and size cap.
-/// `referer` is the page the request comes from, which the `DuckDuckGo` image JSON endpoint needs.
 pub(super) async fn fetch_text(url: &str, referer: Option<&str>) -> Result<String, String> {
     crate::support::net::get_text(url, |request| match referer {
         Some(referer) => request.header(reqwest::header::REFERER, referer),

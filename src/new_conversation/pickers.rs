@@ -1,5 +1,4 @@
-//! Searchable room and space pickers (such as "Add to Space…") and the cross-room thread browser.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -15,6 +14,14 @@ pub(crate) fn present_invite_to_room(
     client: Client,
     user_id: String,
 ) {
+    let (again, held, user) = (parent.clone(), client.clone(), user_id.clone());
+    if crate::support::parent_prompt::refuses(
+        Some(parent.upcast_ref()),
+        crate::domain::parental::Limit::NewConversations,
+        move || present_invite_to_room(&again, held, user),
+    ) {
+        return;
+    }
     let anchor = parent.clone().upcast::<gtk::Widget>();
     let (pick_client, pick_user) = (client.clone(), user_id.clone());
     let on_pick: Rc<dyn Fn(String)> = Rc::new(move |room_id: String| {
@@ -27,25 +34,24 @@ pub(crate) fn present_invite_to_room(
                     Some(room) => crate::matrix::invite_user(&room, &user)
                         .await
                         .inspect_err(|error| tracing::warn!(%error, "invite refused"))
-                        .is_ok(),
-                    None => false,
+                        .map_err(|error| crate::domain::error_text::reason_of(&error)),
+                    None => Err(String::new()),
                 }
             },
             |anchor, invited| {
-                let text = if invited {
-                    gettextrs::gettext("Invite sent.")
-                } else {
-                    gettextrs::gettext("Couldn't send the invite.")
+                let text = match invited {
+                    Ok(()) => gettext("Invite sent."),
+                    Err(why) => format!("{} {why}", gettext("Couldn't send the invite.")),
                 };
-                crate::support::widgets::toast_near(anchor, &text);
+                crate::support::widgets::toast_near(anchor, text.trim_end());
             },
         );
     });
     present_named_picker(
         parent,
-        &gettextrs::gettext("Invite to a Room"),
-        &gettextrs::gettext("Search rooms"),
-        &gettextrs::gettext("No rooms you can invite them to"),
+        &gettext("Invite to a Room"),
+        &gettext("Search rooms"),
+        &gettext("No rooms you can invite them to"),
         &on_pick,
         async move { crate::matrix::invitable_rooms(&client, &user_id).await },
     );
@@ -60,8 +66,8 @@ pub(crate) fn present_space_picker(
     present_named_picker(
         parent,
         title,
-        &gettextrs::gettext("Search spaces"),
-        &gettextrs::gettext("No spaces"),
+        &gettext("Search spaces"),
+        &gettext("No spaces"),
         on_pick,
         async move { crate::matrix::spaces_that_can_take(&room).await },
     );
@@ -76,8 +82,8 @@ pub(crate) fn present_member_picker(
     present_named_picker(
         parent,
         title,
-        &gettextrs::gettext("Search members"),
-        &gettextrs::gettext("No members"),
+        &gettext("Search members"),
+        &gettext("No members"),
         on_pick,
         async move {
             let own = room.own_user_id().to_string();
@@ -168,7 +174,7 @@ fn present_named_picker(
                 results.add(&row);
             }
             if more {
-                let hint = gettextrs::gettext("Type more of the name to narrow the list");
+                let hint = gettext("Type more of the name to narrow the list");
                 results.add(&adw::ActionRow::builder().title(hint).build());
             }
         }
@@ -193,35 +199,30 @@ fn present_named_picker(
     window.present(Some(parent));
 }
 
-pub(crate) fn present_all_threads(
-    parent: &impl IsA<gtk::Widget>,
-    client: Client,
-    on_open: &Rc<dyn Fn(String)>,
-) {
-    let window = form_window(&gettextrs::gettext("All Threads"));
+pub(crate) fn present_all_threads(parent: &impl IsA<gtk::Widget>, client: Client) {
+    let window = form_window(&gettext("All Threads"));
     let page = adw::PreferencesPage::new();
 
     let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettextrs::gettext("Search threads"))
+        .placeholder_text(gettext("Search threads"))
         .build();
     let sort = adw::ComboRow::builder()
-        .title(gettextrs::gettext("Sort by"))
+        .title(gettext("Sort by"))
         .model(&gtk::StringList::new(&[
-            &gettextrs::gettext("Recent"),
-            &gettextrs::gettext("Most replies"),
-            &gettextrs::gettext("Room"),
+            &gettext("Recent"),
+            &gettext("Most replies"),
+            &gettext("Room"),
         ]))
         .build();
     let controls = adw::PreferencesGroup::new();
     controls.add(&search);
     controls.add(&sort);
     let results = adw::PreferencesGroup::new();
-    results.set_title(&gettextrs::gettext("Threads"));
+    results.set_title(&gettext("Threads"));
     page.add(&controls);
     page.add(&results);
     set_page(&window, &page);
 
-    // Loaded once, and search and sort changes then re-render from this snapshot.
     let threads: Rc<RefCell<Vec<AllThreadInfo>>> = Rc::new(RefCell::new(Vec::new()));
     let render: Rc<dyn Fn()> = Rc::new(glib::clone!(
         #[weak]
@@ -235,14 +236,12 @@ pub(crate) fn present_all_threads(
         #[strong]
         threads,
         #[strong]
-        on_open,
-        #[strong]
         client,
         move || {
             let sort = crate::matrix::ThreadSort::from_index(sort.selected());
             let query = search.text().to_string();
             let rows = crate::matrix::filter_sort_threads(&threads.borrow(), &query, sort);
-            fill_thread_results(&window, &results, &on_open, &client, rows);
+            fill_thread_results(&window, &results, &client, rows);
         }
     ));
 
@@ -277,7 +276,6 @@ pub(crate) fn present_all_threads(
 fn fill_thread_results(
     window: &adw::Dialog,
     results: &adw::PreferencesGroup,
-    on_open: &Rc<dyn Fn(String)>,
     client: &Client,
     rows: Vec<AllThreadInfo>,
 ) {
@@ -285,12 +283,11 @@ fn fill_thread_results(
     if rows.is_empty() {
         results.add(
             &adw::ActionRow::builder()
-                .title(gettextrs::gettext("No Threads"))
+                .title(gettext("No Threads"))
                 .build(),
         );
         return;
     }
-    // A large account can have thousands of threads. Show the first ones and a hint.
     let more = rows.len() > PICKER_ROWS;
     for thread in rows.into_iter().take(PICKER_ROWS) {
         let preview = if thread.latest_preview.is_empty() {
@@ -312,15 +309,18 @@ fn fill_thread_results(
             #[weak]
             window,
             #[strong]
-            on_open,
+            client,
             #[strong(rename_to = room_id)]
             thread.room_id,
+            #[strong(rename_to = thread_root)]
+            thread.root_event_id,
             move |_| {
-                on_open(room_id.clone());
-                window.close();
+                let panel = crate::shell::thread_targets::ThreadOpenTarget::Panel;
+                if take_browser_target(&window, &client, &room_id, &thread_root, panel) {
+                    window.close();
+                }
             }
         ));
-        // Right-click or long-press opens a thread in one of three targets.
         crate::shell::thread_targets::attach(
             &row,
             glib::clone!(
@@ -342,14 +342,13 @@ fn fill_thread_results(
         results.add(&row);
     }
     if more {
-        let hint = gettextrs::gettext("Type more to narrow the list");
+        let hint = gettext("Type more to narrow the list");
         results.add(&adw::ActionRow::builder().title(hint).build());
     }
 }
 
-// Opens `thread` of `room_id` in `target`. Returns whether anything opened, and the dialog
-// closes only then. The browser has no tab of its own. The panel target opens the room's tab
-// first.
+// Returns whether anything opened, and the dialog closes only then. The panel target opens the
+// room's tab first.
 fn take_browser_target(
     window: &adw::Dialog,
     client: &Client,
@@ -357,21 +356,22 @@ fn take_browser_target(
     thread: &str,
     target: crate::shell::thread_targets::ThreadOpenTarget,
 ) -> bool {
-    let Some(holder) = crate::matrix::room_by_id(client, room_id)
-        .map(|room| crate::models::RoomObject::new(&room))
+    let Some(app) = crate::shell::thread_targets::app_of(window)
+        .and_downcast::<crate::application::MatrixClientApplication>()
+    else {
+        return false;
+    };
+    // The buddy list's object knows the parent space, which by-space tab grouping needs.
+    let Some(holder) =
+        crate::matrix::room_by_id(client, room_id).map(|room| app.room_object_for(&room))
     else {
         return false;
     };
     let Ok(thread) = matrix_sdk::ruma::EventId::parse(thread) else {
         return false;
     };
-    let Some(app) = crate::shell::thread_targets::app_of(window)
-        .and_downcast::<crate::application::MatrixClientApplication>()
-    else {
-        return false;
-    };
     crate::shell::thread_targets::take(&app, &holder, thread, target, |picked| {
-        app.open_room_thread_panel(&holder, picked);
+        app.open_room_and_thread(room_id, picked.as_str(), None);
     });
     true
 }

@@ -1,5 +1,3 @@
-//! Unread state that a receipt clears before the homeserver responds, and its rollback on failure.
-
 use std::cell::Cell;
 
 use gtk::subclass::prelude::*;
@@ -8,8 +6,8 @@ use super::ChatView;
 use crate::models::RoomObject;
 use crate::support::generation::Generation;
 
-/// The derived order matters. A merge only goes up, which keeps a queued fully-read move through
-/// a later plain receipt.
+/// The derived order matters: a merge only goes up, so a later plain receipt keeps a queued
+/// fully-read move.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Queued {
     #[default]
@@ -53,7 +51,6 @@ impl Counts {
         room.set_has_mention(self.has_mention);
     }
 
-    // `has_mention` follows the newest event, read or not, and isn't read state.
     fn is_clear(self) -> bool {
         Self {
             has_mention: false,
@@ -66,7 +63,6 @@ impl Counts {
 pub(crate) struct Rollback {
     stamp: Generation,
     before: Cell<Option<Counts>>,
-    // The stamp of the clear that noted `before`.
     noted: Cell<u64>,
 }
 
@@ -81,15 +77,13 @@ impl Rollback {
         stamp
     }
 
-    /// Forgets the state and makes receipts in flight stale, for a view that opens another room.
     pub(super) fn reset(&self) {
         self.before.set(None);
         self.noted.set(self.stamp.bump());
     }
 
-    // State to restore after the homeserver answers receipt `stamp`. A success covers the state
-    // its clear or an earlier clear recorded. A failure restores only for the newest receipt, and
-    // only while the room is still clear: a sync after the clear is more current.
+    // A failure restores only for the newest receipt and only while the room is still clear. A
+    // later sync is more current.
     fn restore_after(&self, stamp: u64, sent: bool, now: Counts) -> Option<Counts> {
         if sent {
             if self.before.get().is_some() && stamp >= self.noted.get() {
@@ -109,10 +103,8 @@ impl Rollback {
 }
 
 impl ChatView {
-    /// Clears the unread state on the shared `RoomObject` as a receipt goes out and returns its
-    /// stamp. Sliding sync doesn't always send a `Set` for the user's own read, and a later sync
-    /// sets the true value. A thread has its own receipts, so reading one leaves the room's counts
-    /// alone.
+    /// Sliding sync doesn't always send a `Set` for the user's own read. Threads have their own
+    /// receipts and leave room counts alone.
     pub(super) fn clear_unread_optimistic(&self) -> u64 {
         let room = self.imp().room.borrow().clone();
         let Some(room) = room.filter(|_| !self.imp().is_thread.get()) else {
@@ -125,7 +117,6 @@ impl ChatView {
         stamp
     }
 
-    /// A failed receipt restores the unread state, so the room doesn't show as read.
     pub(super) fn finish_receipt(&self, stamp: u64, sent: bool) {
         let room = self.imp().room.borrow().clone();
         let Some(room) = room.filter(|_| !self.imp().is_thread.get()) else {
@@ -143,15 +134,14 @@ impl ChatView {
     }
 }
 
-// `true` if the room was unread. The caller touches the room only then, as touching a read room
-// rebinds its row and closes its open menu.
+// Returns whether the room was unread. Only then touch it: touching a read room rebinds its row and
+// closes its open menu.
 fn clear_counts(room: &RoomObject) -> bool {
     let moved = !Counts::of(room).is_clear();
     Counts::default().put_on(room);
     moved
 }
 
-// Asks the buddy list to reposition `room` after its counts change.
 fn touch(room: &RoomObject) {
     if let Some(window) = crate::application::instance().and_then(|app| app.roster_window()) {
         window.roster_view().touch_room(room);

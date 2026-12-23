@@ -1,14 +1,13 @@
-//! Voice messages, with a microphone button and a recording bar that replaces the composer box.
-//! One press starts a recording, and holding a key isn't a keyboard action.
-
 mod expiry;
 mod failed_send;
-pub(super) use failed_send::{forget_unsettled_sends, keep_unsettled_sends};
+pub(super) use failed_send::forget_unsettled_sends;
+pub(crate) use failed_send::keep_unsettled_sends;
 pub(super) mod kept;
 mod phase;
 pub(super) mod recorder;
 pub(crate) mod waveform;
 
+use gettextrs::gettext;
 use std::time::Duration;
 
 use adw::prelude::*;
@@ -29,18 +28,14 @@ const GAP_PX: f64 = 2.0;
 pub(crate) struct Session {
     phase: Phase,
     recorder: Option<Recorder>,
-    // A stopped recording, for Play, Send or Delete.
     kept: Option<Recording>,
-    // The key and file of the kept recording that `kept` came from. It stays kept until Send
-    // or Delete.
+    // The kept copy stays until Send or Delete.
     restored: Option<(String, String)>,
-    // Plays `kept` and starts a new stream each time a playback ends.
     player: Option<crate::support::audio_stream::AudioStream>,
     levels: Vec<f32>,
     tick: Option<glib::SourceId>,
-    // An expiry came while the microphone was stopping, so the finished file is kept for the key.
+    // An expiry came while the microphone was stopping, so keep the finished file for this key.
     keep_as: Option<String>,
-    // The file the microphone still writes while the phase is Finishing.
     finishing: Option<std::path::PathBuf>,
 }
 
@@ -56,7 +51,6 @@ impl Session {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Finished {
-    // Another recording's finish owns the session now.
     NotOurs,
     Kept(String),
     Bar,
@@ -65,7 +59,6 @@ enum Finished {
 impl ChatView {
     pub(super) fn setup_voice(&self) {
         let imp = self.imp();
-        // The pointer arrives before the click, and `GStreamer` loads in that time.
         let near = gtk::EventControllerMotion::new();
         near.connect_enter(|_, _, _| recorder::warm());
         imp.voice_button.add_controller(near);
@@ -99,7 +92,7 @@ impl ChatView {
                 .draw_levels(area, cr, width, height)));
     }
 
-    // Escape and the Delete button ask first: a recording can be 15 minutes long.
+    // A recording can be 15 minutes long, so deleting asks first.
     fn ask_to_delete_recording(&self) {
         if step(self.imp().voice.borrow().phase, Press::Delete) != Step::Discard {
             return;
@@ -107,11 +100,10 @@ impl ChatView {
         let stamp = self.imp().compose_generation.current();
         crate::support::widgets::confirm(
             self,
-            &gettextrs::gettext("Delete the Recording?"),
+            &gettext("Delete the Recording?"),
             "",
-            &gettextrs::gettext("Delete"),
+            &gettext("Delete"),
             weak!(self as view, move || {
-                // The recording of another conversation isn't the one asked about.
                 if view.imp().compose_generation.is_current(stamp) {
                     view.voice_press(Press::Delete);
                 }
@@ -166,7 +158,7 @@ impl ChatView {
             Ok(recorder) => recorder,
             Err(error) => {
                 tracing::warn!(%error, "failed to start voice recording");
-                self.voice_toast(&gettextrs::gettext(
+                self.voice_toast(&gettext(
                     "Breve can't record. Check the microphone and its permission.",
                 ));
                 return;
@@ -241,8 +233,6 @@ impl ChatView {
                 expiry::keep_finished(key, finished);
                 return;
             }
-            // The view left the conversation during the wait. The file is for that
-            // conversation, and its bar is already closed.
             if ours == Finished::NotOurs || !view.imp().compose_generation.is_current(stamp) {
                 if let Ok(recording) = &finished {
                     delete_file(recording);
@@ -253,13 +243,13 @@ impl ChatView {
                 Ok(recording) if too_short(recording.length) => {
                     delete_file(&recording);
                     view.close_voice_bar();
-                    view.voice_toast(&gettextrs::gettext("The recording is too short to send"));
+                    view.voice_toast(&gettext("The recording is too short to send"));
                 }
                 Ok(recording) => view.keep_recording(recording),
                 Err(error) => {
                     tracing::warn!(%error, "failed to finish voice recording");
                     view.close_voice_bar();
-                    view.voice_toast(&gettextrs::gettext("The recording couldn't be finished"));
+                    view.voice_toast(&gettext("The recording couldn't be finished"));
                 }
             }
         }));
@@ -268,11 +258,10 @@ impl ChatView {
     fn keep_recording(&self, recording: Recording) {
         self.show_ready(recording);
         let imp = self.imp();
-        // Focus is on Play. Enter listens first, and a second Enter on Send sends.
         imp.voice_play_button.grab_focus();
         crate::support::announce::announce(
             &imp.voice_bar.get(),
-            &gettextrs::gettext("Recording ready."),
+            &gettext("Recording ready."),
             gtk::AccessibleAnnouncementPriority::Medium,
         );
     }
@@ -292,8 +281,7 @@ impl ChatView {
         self.show_playing(false);
     }
 
-    /// Shows the recording an expiry kept for this conversation, stopped as it was. Takes no
-    /// focus: a restore opens many tabs at once.
+    /// Takes no focus: a restore opens many tabs at once.
     pub(super) fn restore_kept_recording(&self) {
         let Some(key) = self.draft_key().filter(|key| kept::has(key)) else {
             return;
@@ -329,7 +317,7 @@ impl ChatView {
         }
     }
 
-    /// Runs after the conversation has opened, so the open's reset doesn't delete the recording.
+    /// Run after the open, so its reset doesn't delete the recording.
     pub(super) fn restore_kept_recording_soon(&self) {
         if !self.draft_key().is_some_and(|key| kept::has(&key)) {
             return;
@@ -343,13 +331,10 @@ impl ChatView {
         let button = &*self.imp().voice_send_button;
         if recording {
             button.set_icon_name("media-playback-stop-symbolic");
-            crate::support::widgets::name_control(button, &gettextrs::gettext("Stop recording"));
+            crate::support::widgets::name_control(button, &gettext("Stop recording"));
         } else {
             button.set_icon_name("breve-send-symbolic");
-            crate::support::widgets::name_control(
-                button,
-                &gettextrs::gettext("Send the voice message"),
-            );
+            crate::support::widgets::name_control(button, &gettext("Send the voice message"));
         }
     }
 
@@ -357,12 +342,12 @@ impl ChatView {
         let (icon, words) = if playing {
             (
                 "media-playback-pause-symbolic",
-                gettextrs::gettext("Pause the recording"),
+                gettext("Pause the recording"),
             )
         } else {
             (
                 "media-playback-start-symbolic",
-                gettextrs::gettext("Play the recording"),
+                gettext("Play the recording"),
             )
         };
         let button = &*self.imp().voice_play_button;
@@ -370,7 +355,6 @@ impl ChatView {
         crate::support::widgets::name_control(button, &words);
     }
 
-    // Toggles playback, and a recording that ended plays again from a new stream.
     fn toggle_playback(&self) {
         let (path, player) = {
             let voice = self.imp().voice.borrow();
@@ -394,7 +378,7 @@ impl ChatView {
         let player = crate::support::audio_stream::AudioStream::for_filename(&path);
         if let Some(error) = player.error() {
             tracing::warn!(%error, "failed to open voice recording");
-            self.voice_toast(&gettextrs::gettext("The recording couldn't be played"));
+            self.voice_toast(&gettext("The recording couldn't be played"));
             return;
         }
         player.connect_ended_notify(weak!(self as view, move |player| {
@@ -406,7 +390,7 @@ impl ChatView {
             if let Some(error) = player.error() {
                 tracing::warn!(%error, "failed to play voice recording");
                 view.show_playing(false);
-                view.voice_toast(&gettextrs::gettext("The recording couldn't be played"));
+                view.voice_toast(&gettext("The recording couldn't be played"));
             }
         }));
         player.play();
@@ -421,8 +405,6 @@ impl ChatView {
         }
     }
 
-    /// Called when the conversation goes out of sight. The microphone stops, a playing preview
-    /// pauses, and the recording waits for Play, Send or Delete.
     pub(super) fn hold_recording(&self) {
         if self.imp().voice.borrow().phase == Phase::Recording {
             self.finish_recording();
@@ -484,18 +466,14 @@ impl ChatView {
                 .is_some_and(|current| current.room_id() == room.room_id())
     }
 
-    /// Runs `then` after the user agrees to delete the recording, as opening another
-    /// conversation would drop it. It doesn't run if the view changes while the question shows.
     pub(crate) fn after_leaving_recording(&self, then: impl Fn(&Self) + 'static) {
         self.after_deleting_recording(
-            &gettextrs::gettext("Opening a conversation deletes the unsent voice message."),
+            &gettext("Opening a conversation deletes the unsent voice message."),
             |_| true,
             then,
         );
     }
 
-    /// Asks with `body`, then deletes the recording and runs `then`. Skips both if the view
-    /// changes while the question shows or `still_wanted` is false at the answer.
     pub(crate) fn after_deleting_recording(
         &self,
         body: &str,
@@ -505,9 +483,9 @@ impl ChatView {
         let stamp = self.imp().compose_generation.current();
         crate::support::widgets::confirm(
             self,
-            &gettextrs::gettext("Delete the Recording?"),
+            &gettext("Delete the Recording?"),
             body,
-            &gettextrs::gettext("Delete"),
+            &gettext("Delete"),
             weak!(self as view, move || {
                 if view.imp().compose_generation.is_current(stamp) && still_wanted(&view) {
                     view.delete_recording();
@@ -569,18 +547,14 @@ impl ChatView {
         self.close_voice_bar();
     }
 
-    // The microphone stopped on an error, so the part already recorded is discarded.
     fn recording_failed(&self) {
         if self.imp().voice.borrow().phase != Phase::Recording {
             return;
         }
         self.discard_recording();
-        self.voice_toast(&gettextrs::gettext(
-            "Microphone disconnected. Recording discarded.",
-        ));
+        self.voice_toast(&gettext("Microphone disconnected. Recording discarded."));
     }
 
-    // Returns `false` and keeps the recording for Send if the conversation isn't open yet.
     fn send_recording(&self, recording: Recording) -> bool {
         if !self.timeline_open() {
             self.keep_recording(recording);
@@ -648,7 +622,7 @@ impl ChatView {
             imp.voice_send_button.grab_focus();
             crate::support::announce::announce(
                 &imp.voice_bar.get(),
-                &gettextrs::gettext("Recording. Press Enter to stop or Escape to cancel."),
+                &gettext("Recording. Press Enter to stop or Escape to cancel."),
                 gtk::AccessibleAnnouncementPriority::Medium,
             );
         } else {
@@ -682,7 +656,6 @@ impl ChatView {
     }
 }
 
-/// Test access to the kept folder from outside `crate::chat`.
 #[cfg(test)]
 pub(crate) mod test_kept {
     pub(crate) fn begin_session(user: &str) {
@@ -698,7 +671,6 @@ pub(crate) mod test_kept {
     }
 }
 
-// A file that [`kept::stash`] moved away is already gone.
 fn delete_file(recording: &Recording) {
     crate::logging::warn_err(
         "failed to delete voice recording",

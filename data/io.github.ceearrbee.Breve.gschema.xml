@@ -698,6 +698,15 @@
         ID, the type and the raw JSON of the event.
       </description>
     </key>
+    <key name="advanced-options" type="b">
+      <default>false</default>
+      <summary>Show advanced options</summary>
+      <description>
+        When true, Breve shows the settings and tools for people who know
+        Matrix well, such as server rules, View Source and the room ID.
+        Parental Controls keeps them hidden.
+      </description>
+    </key>
     <key name="image-reactions-enabled" type="b">
       <default>false</default>
       <summary>Send image reactions</summary>
@@ -1316,6 +1325,56 @@
         theme.
       </description>
     </key>
+    <key name="roster-recency-tint" type="b">
+      <default>true</default>
+      <summary>Tint recent conversations</summary>
+      <description>Tint the rows of conversations with a message in the last six hours. The tint fades as the message gets older.</description>
+    </key>
+    <key name="roster-fresh-edge" type="b">
+      <default>true</default>
+      <summary>Mark new messages</summary>
+      <description>Draw a line on the edge of a row for five minutes after its last message, and pulse the row when the message arrives.</description>
+    </key>
+    <key name="roster-space-dot" type="b">
+      <default>true</default>
+      <summary>Show space colors on rows</summary>
+      <description>Show a dot in the color of the room's space after the picture.</description>
+    </key>
+    <key name="roster-space-name" type="b">
+      <default>false</default>
+      <summary>Show space names on rows</summary>
+      <description>Show the name of the room's space after the room name.</description>
+    </key>
+    <key name="space-rail-colours" type="b">
+      <default>true</default>
+      <summary>Show space colors on the rail</summary>
+      <description>Draw a ring in each space's color around its picture on the space rail. Off, only the selected space and its parent spaces keep a ring.</description>
+    </key>
+    <key name="roster-open-window-edge" type="b">
+      <default>true</default>
+      <summary>Mark rooms open in a window</summary>
+      <description>Draw a line on the edge of a row whose conversation is open in a window of its own.</description>
+    </key>
+    <key name="roster-typing-dots" type="b">
+      <default>true</default>
+      <summary>Show typing</summary>
+      <description>Show three dots on a row while someone is typing in that conversation.</description>
+    </key>
+    <key name="roster-call-mark" type="b">
+      <default>true</default>
+      <summary>Show calls</summary>
+      <description>Show a phone or headset icon on a row while a call is going on.</description>
+    </key>
+    <key name="roster-lock-mark" type="b">
+      <default>false</default>
+      <summary>Show encryption</summary>
+      <description>Show a lock on a row if the conversation is encrypted, and an open lock if it isn't.</description>
+    </key>
+    <key name="roster-unread-count" type="b">
+      <default>true</default>
+      <summary>Show unread counts</summary>
+      <description>Show the number of unread messages in the badge. Off, the badge is a dot, and a mention in a room that isn't muted still shows @.</description>
+    </key>
     <key name="own-messages-on-right" type="b">
       <default>true</default>
       <summary>Place your own messages on the right</summary>
@@ -1426,6 +1485,15 @@
         The user ID of the account that turned on Receive Messages While Signed
         Out here. The homeserver keeps a device for that account. An empty value
         means the feature is off, and so does a sign-in as another user.
+      </description>
+    </key>
+    <key name="parental-rules-users" type="as">
+      <default>[]</default>
+      <summary>Accounts with invite rules from Parental Controls</summary>
+      <description>
+        The user IDs of the accounts whose invite rules Parental Controls wrote
+        from here. Once the limit is off, Breve puts the earlier rules of each
+        account back at its next sign-in.
       </description>
     </key>
     <key name="no-well-known-lookup" type="b">

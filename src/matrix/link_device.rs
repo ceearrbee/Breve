@@ -1,6 +1,3 @@
-//! Links a new device with a QR code (MSC4108). This device shows it, the new device scans it and
-//! shows two digits to type here. [`start`] sends each step as a [`LinkUpdate`].
-
 use futures_util::StreamExt;
 use matrix_sdk::authentication::oauth::qrcode::{
     CheckCodeSender, ContinuationMessageSender, GeneratedQrProgress, GrantLoginProgress,
@@ -13,14 +10,11 @@ use crate::domain::link_device::Failure;
 
 #[derive(Clone, Debug)]
 pub(crate) enum LinkUpdate {
-    /// `modules` holds `width` per side, row by row, and `true` is dark.
     Qr {
         width: usize,
         modules: Vec<bool>,
     },
-    /// The new device scanned the code. The user types its two digits.
     AskCode(CheckCodeSender),
-    /// The homeserver asks the user to approve the new device on this page.
     Approve {
         url: String,
         go_on: ContinuationMessageSender,
@@ -34,10 +28,9 @@ pub(crate) fn available(client: &Client) -> bool {
     client.oauth().full_session().is_some()
 }
 
-/// Ends when the receiver drops or the task aborts.
 pub(crate) async fn start(client: Client, updates: UnboundedSender<LinkUpdate>) {
     let oauth = client.oauth();
-    // The new device supplies the approval page URL. Only issuer hosts may open.
+    // The new device supplies the approval page URL, so only issuer hosts may open.
     let issuer = match oauth.server_metadata().await {
         Ok(metadata) => {
             let mut hosts = vec![metadata.issuer];
@@ -102,7 +95,6 @@ fn update_of(step: GrantLoginProgress<GeneratedQrProgress>) -> Option<LinkUpdate
     }
 }
 
-// `https` on one of the issuer hosts (the issuer and the OAuth device endpoint).
 fn page_of_issuer(page: &str, issuer: &[url::Url]) -> bool {
     url::Url::parse(page).is_ok_and(|page| {
         page.scheme() == "https"
@@ -199,8 +191,7 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_only_oauth_session_can_link() {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         assert!(!available(&client));
     }
 }

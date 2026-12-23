@@ -1,19 +1,15 @@
-//! One path out of Breve to another application. Each open parents the launch on a window with a
-//! live surface, or reports the failure at once.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
-/// Schemes of a link that opens without asking: web and mail.
 pub(crate) const PLAIN_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
 
-// Fields of a `mailto:` link (RFC 6068) that only fill in a message. A mail
-// application can read another field, such as `attach`, as a file to send.
+// Only fields that fill in a message. A mail application can read another, such as `attach`, as a
+// file to send.
 const MAIL_FIELDS: [&str; 5] = ["to", "cc", "bcc", "subject", "body"];
 
-/// Whether a link in a message opens at once. A `file:`, `smb:` or other scheme reaches a
-/// handler the sender chose. The user sees it first. A mail link with a field beyond the
-/// message text is treated the same.
+/// A `file:`, `smb:` or other scheme reaches a handler the sender chose, so the user sees the link
+/// first.
 pub(crate) fn opens_at_once(uri: &str) -> bool {
     url::Url::parse(uri).is_ok_and(|url| {
         PLAIN_SCHEMES.contains(&url.scheme())
@@ -26,12 +22,10 @@ pub(crate) fn opens_at_once(uri: &str) -> bool {
     })
 }
 
-/// Whether `uri` is an `http` or `https` URL, the only kind a homeserver names.
 pub(crate) fn is_web(uri: &str) -> bool {
     url::Url::parse(uri).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
 }
 
-/// Opens a page the homeserver named, such as an account page. Another scheme asks first.
 pub(crate) fn open_server_page_from(widget: &impl IsA<gtk::Widget>, uri: &str) {
     if is_web(uri) {
         open_from(widget, uri);
@@ -40,9 +34,13 @@ pub(crate) fn open_server_page_from(widget: &impl IsA<gtk::Widget>, uri: &str) {
     }
 }
 
-/// Opens a link from a message, from the window of `widget`. Another scheme opens
-/// only after the user reads the full URL and agrees.
 pub(crate) fn open_link_from(widget: &impl IsA<gtk::Widget>, uri: &str) {
+    if refused(Some(widget.as_ref()), uri, |on, uri| match on {
+        Some(widget) => open_link_from(widget, uri),
+        None => open(uri),
+    }) {
+        return;
+    }
     if opens_at_once(uri) {
         open_from(widget, uri);
         return;
@@ -50,15 +48,15 @@ pub(crate) fn open_link_from(widget: &impl IsA<gtk::Widget>, uri: &str) {
     let owned = uri.to_owned();
     let anchor = widget.as_ref().clone();
     let dialog = crate::support::widgets::confirm_dialog(
-        &gettextrs::gettext("Open This Address?"),
-        &gettextrs::gettext(
+        &gettext("Open This Address?"),
+        &gettext(
             "This address isn't a web or email address. Another application on this computer will open it.",
         ),
-        &gettextrs::gettext("Open"),
+        &gettext("Open"),
         adw::ResponseAppearance::Destructive,
         move || open_from(&anchor, &owned),
     );
-    // Strip bidi and invisible characters. The URL then reads in its real order.
+    // Strip bidi and invisible characters, so the URL reads in its real order.
     let address = gtk::Label::builder()
         .label(crate::support::chars::visible(uri))
         .wrap(true)
@@ -74,8 +72,8 @@ fn is_place(uri: &str) -> bool {
     url::Url::parse(uri).is_ok_and(|url| url.scheme() == "geo")
 }
 
-/// Opens the location a message shares. The sender writes it, and a non-`geo:` URI asks first.
 pub(crate) fn open_place_from(widget: &impl IsA<gtk::Widget>, uri: &str) {
+    // Both branches check the Parental Controls limit.
     if is_place(uri) {
         open_from(widget, uri);
     } else {
@@ -83,19 +81,38 @@ pub(crate) fn open_place_from(widget: &impl IsA<gtk::Widget>, uri: &str) {
     }
 }
 
-/// Opens `uri` in the application that handles it, from the window of `widget`. A
-/// failure goes to the log only.
+// Parental Controls stop links. A browser sign-in uses `open_and_report`, which the sign-in guards.
 pub(crate) fn open_from(widget: &impl IsA<gtk::Widget>, uri: &str) {
+    if refused(Some(widget.as_ref()), uri, open_or_launch) {
+        return;
+    }
     let window = widget.as_ref().root().and_downcast::<gtk::Window>();
     launch(uri, window, |_| {});
 }
 
 pub(crate) fn open(uri: &str) {
+    if refused(None, uri, open_or_launch) {
+        return;
+    }
     launch(uri, None, |_| {});
 }
 
-/// Opens `uri` and reports whether an application took it. `done` runs once, on the
-/// main thread.
+fn open_or_launch(widget: Option<&gtk::Widget>, uri: &str) {
+    match widget {
+        Some(widget) => open_from(widget, uri),
+        None => open(uri),
+    }
+}
+
+fn refused(widget: Option<&gtk::Widget>, uri: &str, again: fn(Option<&gtk::Widget>, &str)) -> bool {
+    let (held, owned) = (widget.cloned(), uri.to_owned());
+    crate::support::parent_prompt::refuses(
+        widget,
+        crate::domain::parental::Limit::Links,
+        move || again(held.as_ref(), &owned),
+    )
+}
+
 pub(crate) fn open_and_report(uri: &str, done: impl FnOnce(bool) + 'static) {
     launch(uri, None, done);
 }
@@ -116,7 +133,6 @@ fn launch(uri: &str, preferred: Option<gtk::Window>, done: impl FnOnce(bool) + '
     launch_gtk(uri, parent.as_ref(), false, done);
 }
 
-// Hands `uri` to GTK. Under WSL a refusal goes to Windows, unless Windows already had it.
 fn launch_gtk(
     uri: &str,
     parent: Option<&gtk::Window>,
@@ -142,8 +158,6 @@ fn usable(window: &gtk::Window) -> bool {
     window.is_mapped()
 }
 
-// The window the launch names: one with a surface, else any window. A window
-// without a surface is no worse than none.
 fn parent_for<T: Clone>(
     preferred: Option<T>,
     others: Vec<T>,

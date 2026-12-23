@@ -1,6 +1,3 @@
-//! Keys that Reset to Defaults holds on this device. Sync Settings neither sends nor replaces
-//! them. A hold ends when the key changes here or the account brings a later change.
-
 use std::collections::BTreeMap;
 
 use gtk::prelude::*;
@@ -10,7 +7,6 @@ use super::keys::SYNC_HELD;
 use super::stamps::Entry;
 use super::transfer::text_of;
 
-/// Each held key with the text it held at the reset and the time of the reset.
 pub(crate) type Holds = BTreeMap<String, (String, u64)>;
 
 type Entries = BTreeMap<String, Entry>;
@@ -61,20 +57,15 @@ pub(super) fn release_changed(settings: &Settings, key: &str) {
     }
 }
 
-/// The merge inputs with the held keys taken out.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Split {
     pub(crate) remote: Entries,
     pub(crate) local: Entries,
     pub(crate) current: BTreeMap<String, String>,
-    /// The account's entries of the held keys, which go back into the merged result unchanged.
     pub(crate) kept: Entries,
-    /// Holds that ended: the key changed here, or the account's time is after the hold's.
     pub(crate) released: Vec<String>,
 }
 
-/// Takes held keys out of the merge. A hold ends when the local value changed or the
-/// account has a newer write for the key.
 pub(crate) fn split(
     remote: &Entries,
     local: &Entries,
@@ -105,8 +96,7 @@ pub(crate) fn split(
     split
 }
 
-/// Takes each held key with no user value here at its current text. A new release can
-/// change a default, and that isn't a change by the user.
+/// A new release can change a default, and that isn't a change by the user.
 pub(crate) fn following_defaults(
     holds: Holds,
     current: &BTreeMap<String, String>,

@@ -1,6 +1,3 @@
-//! The layout in the `open-rooms` record. The flat list of entries is the source of truth for what
-//! opens. The layout only says where each entry goes.
-
 use std::collections::HashSet;
 
 use super::{clamp_ratio, Layout, Node};
@@ -10,7 +7,6 @@ impl Layout {
         serde_json::to_string(self).unwrap_or_default()
     }
 
-    /// The text for the record, or `None` for one pane: an empty record is one pane.
     pub(crate) fn split_record(&self) -> Option<String> {
         (self.panes().len() > 1).then(|| self.to_record())
     }
@@ -24,10 +20,7 @@ impl Layout {
     }
 }
 
-/// The layout for the entries of `flat`, from the recorded `layout` text. An old record has no
-/// layout, and text that fails to parse counts as none. Both read as one pane. A layout entry
-/// missing from `flat` is dropped, and an entry of `flat` that no pane names goes to the active
-/// pane.
+/// An entry of `flat` that no pane names goes to the active pane.
 pub(crate) fn restore(flat: &[String], layout: Option<&str>) -> Layout {
     let parsed = layout
         .filter(|text| !text.is_empty())
@@ -72,7 +65,6 @@ fn trim(node: &mut Node, wanted: &HashSet<&str>, seen: &mut HashSet<String>) {
     }
 }
 
-// Two panes with the same ID make every operation ambiguous.
 fn ids_are_unique(layout: &Layout) -> bool {
     let panes = layout.panes();
     let ids: HashSet<_> = panes.iter().map(|pane| pane.id).collect();

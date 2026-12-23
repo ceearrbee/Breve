@@ -272,8 +272,8 @@ fn refusal_states_fitting_reason() {
         refusal_body(false)
     );
     assert_eq!(
-        refusal_words(&refused(Reason::RateLimited), false),
-        Reason::RateLimited.words()
+        refusal_words(&refused(Reason::RateLimited(None)), false),
+        Reason::RateLimited(None).words()
     );
     assert_eq!(
         refusal_words(&refused(Reason::Forbidden), true),

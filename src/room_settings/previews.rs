@@ -1,5 +1,5 @@
-//! Per-room link-preview switch on the Reading page. Stored in the room's account data
-//! ([`crate::matrix::previews_off`]), so the choice follows the account and Element respects it.
+//! Stored in the room's account data ([`crate::matrix::previews_off`]), so the choice follows the
+//! account and Element respects it.
 
 use adw::subclass::prelude::*;
 

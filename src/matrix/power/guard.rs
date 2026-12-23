@@ -1,4 +1,3 @@
-//! Checks a power-level change before it goes out: a refusal blocks it, a risk asks the user.
 //! Old values come from the event JSON, as the spec compares stated levels.
 
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
@@ -9,7 +8,7 @@ use serde_json::{Map, Value};
 use super::bot::bot_needs;
 use super::{flatten, mute, patch, Resolved, Rule};
 
-/// The homeserver rejects events above 65536 bytes, and the rest of the event needs space.
+/// Events above 65536 bytes are rejected. This leaves headroom.
 pub(crate) const SIZE_LIMIT: usize = 60_000;
 
 pub(crate) const MAX_LEVEL: i64 = 9_007_199_254_740_991;
@@ -20,7 +19,6 @@ pub(crate) enum Refusal {
     Creator,
     /// The map names a creator, which the spec refuses. Only a creator can remove the entry.
     OwnerListed,
-    /// The map gives the target the user's level or higher.
     NotBelowYou,
     AboveYou {
         own: i64,
@@ -33,17 +31,10 @@ pub(crate) enum Refusal {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Risk {
-    LowersYou {
-        from: i64,
-        to: i64,
-    },
-    /// The user can no longer change power levels, but another member can.
+    LowersYou { from: i64, to: i64 },
     LosesControl,
-    /// The target gets the user's level, which the user can't take back.
     MatchesYou,
-    /// A mute takes the target's role, and an unmute gives only the default level.
     LosesRole,
-    /// Members at the default level can remove people or messages.
     EveryoneModerates,
     DefaultIsSilent,
     WeakensBot,
@@ -63,7 +54,6 @@ pub(crate) struct Facts<'a> {
     pub own: &'a UserId,
     pub size_before: usize,
     pub size_after: usize,
-    /// Read only where [`loses_control`] is true.
     pub others: Others,
     pub bot: Option<&'a UserId>,
 }
@@ -91,7 +81,6 @@ pub(crate) fn assess(facts: &Facts<'_>, change: &Resolved) -> Result<Vec<Risk>, 
     match change {
         Resolved::Person { user_id, level } => {
             risks.extend(check_user(facts, user_id, *level, own)?);
-            // A group mute asks its own question, which names everyone with a role.
             let was = flatten(before.for_user(user_id));
             if was > i64::from(before.users_default)
                 && super::mute::is_muted(before, *level)
@@ -104,7 +93,6 @@ pub(crate) fn assess(facts: &Facts<'_>, change: &Resolved) -> Result<Vec<Risk>, 
             for (user_id, level) in people {
                 risks.extend(check_user(facts, user_id, *level, own)?);
             }
-            // `MatchesYou` is the only risk of one person, and one warning covers everyone.
             risks.dedup();
         }
         Resolved::Rules(rules) => check_rules(facts.content, rules, own)?,
@@ -180,7 +168,7 @@ fn check_rules(
 }
 
 fn in_range(level: i64) -> Result<(), Refusal> {
-    // `abs` of `i64::MIN` overflows, so use `unsigned_abs`.
+    // `abs` overflows on `i64::MIN`.
     if level.unsigned_abs() > MAX_LEVEL.unsigned_abs() {
         return Err(Refusal::OutOfRange);
     }

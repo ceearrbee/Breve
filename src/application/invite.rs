@@ -1,5 +1,4 @@
-//! Routes a request to open a room to a chat, a space page or an invite prompt. Notification
-//! clicks, links and the directory all open by room ID, but an invite or a space isn't a chat.
+use gettextrs::gettext;
 
 use super::*;
 
@@ -10,7 +9,6 @@ pub(super) enum Destination {
     Invite,
 }
 
-/// An invite takes priority, including an invite to a space.
 pub(super) fn destination(invited: bool, is_space: bool) -> Destination {
     if invited {
         Destination::Invite
@@ -40,16 +38,15 @@ pub(super) fn openable(state: matrix_sdk::RoomState) -> bool {
 
 pub(super) fn invite_heading(inviter: Option<&str>, room: &str) -> String {
     match inviter {
-        Some(name) => gettextrs::gettext("{name} invited you to {room}")
+        Some(name) => gettext("{name} invited you to {room}")
             .replace("{name}", name)
             .replace("{room}", room),
-        None => gettextrs::gettext("You are invited to {room}").replace("{room}", room),
+        None => gettext("You are invited to {room}").replace("{room}", room),
     }
 }
 
 impl MatrixClientApplication {
-    /// Registers `app.open-new-room` (room ID plus the Create click's stamp). A later open wins,
-    /// so neither the room nor the invite offer overrides the user's choice.
+    /// A later open wins, so neither the room nor the invite offer overrides the user's choice.
     pub(super) fn setup_open_new_room(&self) {
         let action = gio::SimpleAction::new(
             "open-new-room",
@@ -65,8 +62,6 @@ impl MatrixClientApplication {
             crate::onboarding::checklist_card::record(
                 crate::onboarding::checklist::Item::Conversation,
             );
-            // Offer the invite dialog once the tab opens and the room type is known, but never
-            // for a space or after a later open.
             let _ = app.open_room_after(
                 &room_id,
                 stamp,
@@ -111,8 +106,6 @@ impl MatrixClientApplication {
         );
     }
 
-    /// Asks to join or decline `room`. Returns `false` if the session of `session` has ended or
-    /// the roster is gone.
     pub(super) fn present_invite(
         &self,
         room: matrix_sdk::Room,
@@ -128,13 +121,13 @@ impl MatrixClientApplication {
         let name = crate::matrix::room_label(&room);
         let dialog = crate::support::widgets::alert(
             Some(&invite_heading(inviter, &name)),
-            Some(&gettextrs::gettext(
+            Some(&gettext(
                 "If you join, other members will see that you joined.",
             )),
             &[
-                ("later", &gettextrs::gettext("Later")),
-                ("decline", &gettextrs::gettext("Decline")),
-                ("join", &gettextrs::gettext("Join")),
+                ("later", &gettext("Later")),
+                ("decline", &gettext("Decline")),
+                ("join", &gettext("Join")),
             ],
         );
         dialog.set_response_appearance("decline", adw::ResponseAppearance::Destructive);
@@ -145,7 +138,6 @@ impl MatrixClientApplication {
             None,
             weak!(self as app, move |_, response| match response {
                 "decline" => app.respond_to_invite(room.clone(), false, None),
-                // Every join path shows the join sheet first.
                 "join" => app.sheet_then_accept(&anchor, room.clone()),
                 _ => {}
             }),
@@ -180,9 +172,9 @@ impl MatrixClientApplication {
             if !crate::matrix::session_is(session) {
                 return;
             }
-            if result.is_err() {
+            if let Err(why) = &result {
                 if let Some(window) = app.roster_window() {
-                    window.toast(&crate::shell::invite::failure(accept));
+                    window.toast(&crate::shell::invite::failure(accept, why));
                 }
                 return;
             }

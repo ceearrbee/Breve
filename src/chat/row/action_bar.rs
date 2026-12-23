@@ -1,6 +1,5 @@
-//! Hover action bar of a message, built on first reveal, and the [`Offers`] the menu and keys read.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 
 use super::ChatRow;
@@ -15,7 +14,6 @@ pub(in crate::chat) struct Offers {
     pub(in crate::chat) retry: bool,
     pub(in crate::chat) edit: bool,
     pub(in crate::chat) delete: bool,
-    /// Only a row with the menu gets the bar and the right-click menu.
     pub(in crate::chat) menu: bool,
 }
 
@@ -33,7 +31,6 @@ impl Offers {
         }
     }
 
-    /// A row from the earlier room of an upgrade: only the menu, limited to read-only actions.
     pub(in crate::chat) fn earlier(kind: ItemKind) -> Self {
         Self {
             menu: Self::of(kind, false, false).menu,
@@ -41,7 +38,6 @@ impl Offers {
         }
     }
 
-    // An unsupported or other room event: a View Source menu, except on a collapsed run's leader.
     pub(in crate::chat) fn technical(source: bool, run: u32, expanded: bool) -> Self {
         let line = crate::models::room_event_look(ItemKind::Technical, run, expanded).line;
         Self {
@@ -102,19 +98,16 @@ impl ActionBar {
             .css_classes(["card", "message-actions"])
             .build();
         let this = Self {
-            react: menu_button("face-smile-symbolic", &gettextrs::gettext("Add reaction")),
-            reply: button("mail-reply-sender-symbolic", &gettextrs::gettext("Reply")),
-            thread: button(
-                "breve-threads-symbolic",
-                &gettextrs::gettext("Reply in thread"),
-            ),
+            react: menu_button("face-smile-symbolic", &gettext("Add reaction")),
+            reply: button("mail-reply-sender-symbolic", &gettext("Reply")),
+            thread: button("breve-threads-symbolic", &gettext("Reply in thread")),
             retry: button(
                 "view-refresh-symbolic",
-                &gettextrs::gettext("Retry decrypting message"),
+                &gettext("Retry decrypting message"),
             ),
-            edit: button("document-edit-symbolic", &gettextrs::gettext("Edit")),
-            delete: button("user-trash-symbolic", &gettextrs::gettext("Delete")),
-            menu: menu_button("view-more-symbolic", &gettextrs::gettext("Message menu")),
+            edit: button("document-edit-symbolic", &gettext("Edit")),
+            delete: button("user-trash-symbolic", &gettext("Delete")),
+            menu: menu_button("view-more-symbolic", &gettext("Message menu")),
             bar,
         };
         for widget in [
@@ -149,8 +142,7 @@ impl ActionBar {
             .connect_active_notify(weak!(row, move |_| row.update_actions()));
         self.menu
             .set_create_popup_func(weak!(row, move |_| row.ensure_row_menu()));
-        // Keep the bar visible while the menu is open. Re-read the ban-bot switch on each
-        // open: the popup function runs only on the first open.
+        // Re-read the ban-bot switch on each open: the popup function runs only the first time.
         self.menu.connect_active_notify(weak!(row, move |button| {
             if button.is_active() {
                 row.sync_bot_ban_action();
@@ -182,7 +174,6 @@ impl ChatRow {
         })
     }
 
-    /// `None` until the first reveal builds it.
     pub(in crate::chat) fn built_action_bar(&self) -> Option<&ActionBar> {
         self.imp().action_bar.get()
     }

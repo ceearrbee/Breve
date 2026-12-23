@@ -1,11 +1,10 @@
-//! Pure rules of Search and History: scope, filters, date ranges, plan, order and status line.
+use gettextrs::gettext;
 
 use crate::domain::message_kind::Kind;
 use crate::matrix::{SearchError, SearchOrder};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Scope {
-    /// The homeserver: its search, or its history.
     #[default]
     AllHistory,
     ThisDevice,
@@ -31,7 +30,6 @@ pub(crate) struct Kinds {
 }
 
 impl Default for Kinds {
-    /// Every message, and no room event.
     fn default() -> Self {
         Self {
             messages: true,
@@ -55,7 +53,6 @@ impl Kinds {
     }
 }
 
-/// A calendar date as the user picked it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[expect(
     clippy::struct_field_names,
@@ -68,7 +65,6 @@ pub(crate) struct Day {
 }
 
 impl Day {
-    /// The day of `time` in its own time zone.
     pub(crate) fn of(time: &glib::DateTime) -> Self {
         Self {
             year: time.year(),
@@ -77,13 +73,12 @@ impl Day {
         }
     }
 
-    // `None` outside GLib's calendar range.
     fn next(self) -> Option<Self> {
         let noon = glib::DateTime::from_utc(self.year, self.month, self.day, 12, 0, 0.0).ok()?;
         Some(Self::of(&noon.add_days(1).ok()?))
     }
 
-    /// Unix ms timestamp of the first moment of the day in `zone`, also on a clock-change day.
+    /// Unix ms of the first moment of the day in `zone`, also on a clock-change day.
     pub(crate) fn start_ms(self, zone: &glib::TimeZone) -> Option<u64> {
         let start = glib::DateTime::new(zone, self.year, self.month, self.day, 0, 0, 0.0).ok()?;
         u64::try_from(start.to_unix()).ok()?.checked_mul(1000)
@@ -92,11 +87,9 @@ impl Day {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Filters {
-    /// Unix ms timestamp of the first moment that passes.
     pub from_ms: Option<u64>,
-    /// The first moment that does not pass.
+    /// The first moment that does not pass, in Unix ms.
     pub until_ms: Option<u64>,
-    /// The one user whose events pass.
     pub user_id: Option<String>,
     pub kinds: Kinds,
 }
@@ -119,14 +112,11 @@ impl Filters {
             && self.until_ms.is_none_or(|until| timestamp_ms < until)
     }
 
-    /// True when any filter differs from the default. Clear Filters shows only then.
     pub(crate) fn is_set(&self) -> bool {
         *self != Self::default()
     }
 }
 
-/// Local midnight in the zone of `now`. The range of 7 days starts six days back, to count whole
-/// days.
 pub(crate) fn chip_start(chip: Chip, now: &glib::DateTime) -> Option<u64> {
     let back = match chip {
         Chip::Today => 0,
@@ -138,8 +128,6 @@ pub(crate) fn chip_start(chip: Chip, now: &glib::DateTime) -> Option<u64> {
     day.start_ms(&now.timezone())
 }
 
-/// Both ends are whole days in `zone`, and the end is the start of the day after `to`. A range in
-/// the wrong order is swapped.
 pub(crate) fn days_range(
     from: Option<Day>,
     to: Option<Day>,
@@ -155,7 +143,6 @@ pub(crate) fn days_range(
     )
 }
 
-/// Hours and minutes: "9:05" or "09:05". An empty text is the start of the day.
 pub(crate) fn parse_time(text: &str) -> Option<(i32, i32)> {
     let text = text.trim();
     if text.is_empty() {
@@ -177,12 +164,9 @@ pub(crate) fn moment_ms(day: Day, time: (i32, i32), zone: &glib::TimeZone) -> Op
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Plan {
-    /// The homeserver's search, for a word.
     Search,
-    /// The homeserver's history, with no word.
     Browse,
     Device,
-    /// A word in an encrypted room, which the homeserver can't read.
     EncryptedWords,
 }
 
@@ -195,13 +179,11 @@ pub(crate) fn plan(scope: Scope, has_word: bool, encrypted: bool) -> Plan {
     }
 }
 
-/// From the To date back to the From date. Only All history with no word loads by time.
 pub(crate) fn browse_span(plan: Plan, filters: &Filters) -> Option<(Option<u64>, Option<u64>)> {
     (plan == Plan::Browse && (filters.from_ms.is_some() || filters.until_ms.is_some()))
         .then_some((filters.from_ms, filters.until_ms))
 }
 
-/// Best match ranks by a word. With no word the order is newest first.
 pub(crate) fn effective_order(order: SearchOrder, has_word: bool) -> SearchOrder {
     if order == SearchOrder::BestMatch && !has_word {
         SearchOrder::Newest
@@ -212,59 +194,49 @@ pub(crate) fn effective_order(order: SearchOrder, has_word: bool) -> SearchOrder
 
 pub(crate) fn failure_text(error: &SearchError) -> String {
     if error.no_answer {
-        return gettextrs::gettext("The homeserver didn't answer. Check your network connection.");
+        return gettext("The homeserver didn't answer. Check your network connection.");
     }
     match error.code.as_deref() {
         Some("M_UNRECOGNIZED" | "M_NOT_FOUND") => {
-            gettextrs::gettext("This homeserver doesn't support message search.")
+            gettext("This homeserver doesn't support message search.")
         }
         Some("M_LIMIT_EXCEEDED") => {
-            gettextrs::gettext("Too many requests to the homeserver. Try again in a minute.")
+            gettext("Too many requests to the homeserver. Try again in a minute.")
         }
-        // A status page description is markup.
-        Some(code) => gettextrs::gettext("The homeserver refused the search ({code}).")
+        Some(code) => gettext("The homeserver refused the search ({code}).")
             .replace("{code}", &glib::markup_escape_text(code)),
-        None => gettextrs::gettext("The search failed."),
+        None => gettext("The search failed."),
     }
 }
 
-/// A history load isn't a search. A missing endpoint doesn't mean "message search is unsupported".
 pub(crate) fn browse_failure_text(error: &SearchError) -> String {
     if error.no_answer {
         return failure_text(error);
     }
     match error.code.as_deref() {
         Some("M_LIMIT_EXCEEDED") => failure_text(error),
-        Some("M_FORBIDDEN") => {
-            gettextrs::gettext("The homeserver doesn't let you read this room's history.")
-        }
+        Some("M_FORBIDDEN") => gettext("The homeserver doesn't let you read this room's history."),
         Some("M_NOT_FOUND" | "M_UNRECOGNIZED") => {
-            gettextrs::gettext("The homeserver couldn't find this room's history.")
+            gettext("The homeserver couldn't find this room's history.")
         }
-        Some(code) => {
-            gettextrs::gettext("Couldn't load message history from the homeserver ({code}).")
-                .replace("{code}", &glib::markup_escape_text(code))
-        }
-        None => gettextrs::gettext("The history didn't load."),
+        Some(code) => gettext("Couldn't load message history from the homeserver ({code}).")
+            .replace("{code}", &glib::markup_escape_text(code)),
+        None => gettext("The history didn't load."),
     }
 }
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Status {
     pub count: usize,
-    /// More results are available from the homeserver or on the next page.
     pub more: bool,
     pub chip: Chip,
     pub custom_dates: bool,
     pub picked_user_name: Option<String>,
     pub scope: Scope,
-    /// The homeserver couldn't reach the To date and the load started at the newest message.
     pub from_newest: bool,
-    /// As worded by `reach::status_words`.
     pub reach: Option<String>,
 }
 
-/// For example "12 results · last 7 days · all history".
 pub(crate) fn status_line(status: &Status) -> String {
     let mut parts = vec![if status.more {
         crate::support::i18n::ngettext("{n} result so far", "{n} results so far", status.count)
@@ -272,28 +244,28 @@ pub(crate) fn status_line(status: &Status) -> String {
         crate::support::i18n::ngettext("{n} result", "{n} results", status.count)
     }];
     if status.custom_dates {
-        parts.push(gettextrs::gettext("in the dates you set"));
+        parts.push(gettext("in the dates you set"));
     } else {
         match status.chip {
-            Chip::Today => parts.push(gettextrs::gettext("today")),
-            Chip::Week => parts.push(gettextrs::gettext("last 7 days")),
-            Chip::Month => parts.push(gettextrs::gettext("last 30 days")),
+            Chip::Today => parts.push(gettext("today")),
+            Chip::Week => parts.push(gettext("last 7 days")),
+            Chip::Month => parts.push(gettext("last 30 days")),
             Chip::AnyTime => {}
         }
     }
     if let Some(name) = &status.picked_user_name {
-        parts.push(gettextrs::gettext("from {name}").replace("{name}", name));
+        parts.push(gettext("from {name}").replace("{name}", name));
     }
     parts.push(match status.scope {
-        Scope::AllHistory => gettextrs::gettext("all history"),
-        Scope::ThisDevice => gettextrs::gettext("this device"),
+        Scope::AllHistory => gettext("all history"),
+        Scope::ThisDevice => gettext("this device"),
     });
     if let Some(reach) = &status.reach {
         parts.push(reach.clone());
     }
     let line = parts.join(" · ");
     if status.from_newest {
-        let note = gettextrs::gettext(
+        let note = gettext(
             "This homeserver can't jump to an end date. Results start from the newest message.",
         );
         return format!("{line}\n{note}");
@@ -301,17 +273,16 @@ pub(crate) fn status_line(status: &Status) -> String {
     line
 }
 
-/// Shown instead of an empty list when more results exist and the filters removed every loaded row.
 pub(crate) fn older_note(status: &Status) -> Option<String> {
     (status.count == 0 && status.more).then(|| {
-        gettextrs::gettext(
+        gettext(
             "No loaded messages match these filters. Select Show More Results to load older messages.",
         )
     })
 }
 
-/// `needle` is folded by [`crate::support::casefold::key`]. The ranges don't overlap, and each ends
-/// at a character boundary.
+/// `needle` is folded by [`crate::support::casefold::key`]. Ranges don't overlap and end at
+/// character boundaries.
 pub(crate) fn match_ranges(text: &str, needle: &str) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
     if needle.is_empty() {
@@ -330,7 +301,6 @@ pub(crate) fn match_ranges(text: &str, needle: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
-// A match that ends inside the fold of one character extends to the whole character.
 fn match_len(haystack: &str, needle: &str) -> Option<usize> {
     let mut wanted = needle.chars().peekable();
     for (at, c) in haystack.char_indices() {
@@ -362,7 +332,6 @@ pub(crate) fn marked(text: &str, needle: &str) -> String {
     out
 }
 
-/// `key_of` names the day of a time. Best match has no heading. Its days aren't in order.
 pub(crate) fn starts_day(
     before: Option<u64>,
     timestamp_ms: u64,

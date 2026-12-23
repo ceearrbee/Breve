@@ -1,20 +1,10 @@
-//! Surfaces the string editor can open, and the lines of its socket. The module is pure, and
-//! [`super::open`] runs the steps.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Step {
-    /// An `app.*` action with no target.
     App(&'static str),
-    /// An `app.*` action with a string target.
     AppWith(&'static str, &'static str),
-    /// A `room.*` action of the frontmost conversation.
     Room(&'static str),
-    /// A `row.*` action of the newest message that takes it.
     Message(&'static str),
-    /// Pops up the menu button with this builder ID in the frontmost window.
     Menu(&'static str),
-    /// Shows the page with this icon (second) of the sidebar window of this type
-    /// (first), such as `RoomSettingsWindow`.
     Page(&'static str, &'static str),
 }
 
@@ -91,6 +81,12 @@ pub(crate) const CATALOG: &[Surface] = &[
         &[AppWith("preferences-page", "layout")],
     ),
     s(
+        "settings-buddy-list",
+        SETTINGS,
+        "Buddy List",
+        &[AppWith("preferences-page", "buddy-list")],
+    ),
+    s(
         "settings-notifications",
         SETTINGS,
         "Notifications",
@@ -158,6 +154,12 @@ pub(crate) const CATALOG: &[Surface] = &[
         &[App("release-notes")],
     ),
     s("tour", HELP, "Feature Guide", &[App("onboarding-tour")]),
+    s(
+        "encryption-explained",
+        HELP,
+        "Encryption Explained",
+        &[AppWith("explain-encryption", "rooms")],
+    ),
     s(
         "welcome-setup",
         HELP,
@@ -343,7 +345,6 @@ pub(crate) const CATALOG: &[Surface] = &[
     ),
 ];
 
-/// The `app.*` actions that open no surface, each with the reason.
 #[cfg(test)]
 pub(crate) const NOT_SURFACES: &[(&str, &str)] = &[
     (
@@ -397,7 +398,6 @@ pub(crate) fn find(id: &str) -> Option<&'static Surface> {
     CATALOG.iter().find(|surface| surface.id == id)
 }
 
-/// Maximum request line length, beyond which a line gets an error.
 pub(crate) const LINE_CAP: usize = 4 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]

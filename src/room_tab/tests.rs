@@ -145,12 +145,37 @@ mod widgets {
             topic: Some("plans".to_owned()),
             members,
             encrypted: Some(false),
+            public: false,
             can_invite: false,
         };
         tab.apply_header_facts(&facts(5), Some(&facts(2)));
         let line = tab.imp().header_topic.label();
         assert!(line.starts_with(&member_prefix(5)), "{line}");
         assert!(line.ends_with("<b>plans</b>"), "{line}");
+        tab.shutdown();
+    }
+
+    #[test]
+    fn public_room_has_plain_prompt() {
+        skip_without_gtk!();
+        let tab: RoomTab = glib::Object::new();
+        let prompt = |public| {
+            let facts = crate::matrix::HeaderFacts {
+                topic: None,
+                members: 2,
+                encrypted: Some(false),
+                public,
+                can_invite: false,
+            };
+            tab.apply_header_facts(&facts, None);
+            let label =
+                |view: &crate::chat::ChatView| view.imp().composer_placeholder.label().to_string();
+            let room = label(&tab.chat_view());
+            assert_eq!(label(&tab.imp().thread_chat), room, "the thread panel");
+            room
+        };
+        assert_eq!(prompt(true), "Write a message…");
+        assert_eq!(prompt(false), "Write a message (not encrypted)…");
         tab.shutdown();
     }
 
@@ -166,6 +191,7 @@ mod widgets {
             topic: Some("plans".to_owned()),
             members,
             encrypted: Some(false),
+            public: false,
             can_invite: false,
         };
         tab.apply_header_facts(&facts(5), Some(&facts(2)));
@@ -185,8 +211,7 @@ mod widgets {
         let context = glib::MainContext::default();
         let (server, client, room) =
             context.block_on(crate::test_support::on_runtime(async move {
-                let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-                let client = server.client_builder().build().await;
+                let (server, client) = crate::test_support::mock_client().await;
                 let f = EventFactory::new().sender(client.user_id().expect("signed in"));
                 let room = server
                     .sync_room(
@@ -327,7 +352,7 @@ mod widgets {
         let walking = |tab: &RoomTab| tab.imp().chat_view.walking_to();
 
         let target = crate::matrix::HitTarget::of("!r:example.org", "$old:example.org", None);
-        tab.open_local_target(target);
+        tab.open_target(target);
         // A tab with no SDK room can't open a view at the message, so it walks back.
         assert_eq!(walking(&tab).as_deref(), Some("$old:example.org"));
     }
@@ -345,12 +370,17 @@ mod widgets {
             "$reply:example.org",
             Some("$root:example.org"),
         );
-        tab.open_local_target(target);
+        tab.open_target(target);
         assert_eq!(
             tab.imp().panel_thread_root.borrow().clone(),
             Some(matrix_sdk::ruma::owned_event_id!("$root:example.org"))
         );
         assert!(tab.imp().side_split.shows_sidebar());
+        assert_eq!(
+            tab.imp().thread_chat.walking_to().as_deref(),
+            Some("$reply:example.org"),
+            "goes to the reply"
+        );
     }
 
     #[test]
@@ -534,7 +564,7 @@ mod widgets {
 
         let first = crate::support::generation::start_open();
         let second = crate::support::generation::start_open();
-        let local = RoomTab::open_local_target;
+        let local = RoomTab::open_target;
         assert!(!crate::application::open_found::open_found(
             &tab,
             first,
@@ -635,7 +665,6 @@ mod widgets {
             tab.apply_file_action(action, &target);
             assert!(!crate::support::generation::is_latest_open(before));
         }
-        // A thread root that is no event ID opens nothing and retires nothing.
         let bad = crate::room_files::FileTarget {
             event_id: "not an id".to_owned(),
             ..target

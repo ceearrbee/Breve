@@ -1,6 +1,4 @@
-//! Users on the Permissions page: those with their own power level, and muted users.
-//! A row opens the user's profile, and its role choice changes the level.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -24,16 +22,15 @@ pub(super) fn powered_group(
 ) -> adw::PreferencesGroup {
     let default = i64::from(permissions.levels.users_default);
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Admins and moderators"))
+        .title(gettext("Admins and moderators"))
         .description(
-            gettextrs::gettext("Everyone else has the default level, {level}.")
+            gettext("Everyone else has the default level, {level}.")
                 .replace("{level}", &default.to_string()),
         )
         .build();
-    // Add this row first, as later pages of users append at the end of the group.
     if !read_only {
         let give = adw::ActionRow::builder()
-            .title(gettextrs::gettext("Assign a role…"))
+            .title(gettext("Assign a role…"))
             .activatable(true)
             .build();
         give.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
@@ -46,7 +43,7 @@ pub(super) fn powered_group(
     crate::support::paged::append_paged(
         &group,
         Rc::new(powered_users),
-        &gettextrs::gettext("Show More People"),
+        &gettext("Show More People"),
         Rc::new(move |listed: &Listed| permission_user_row(&held, listed, &asks).upcast()),
     );
     group
@@ -61,16 +58,14 @@ pub(super) fn muted_group(
         return None;
     }
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Muted people"))
-        .description(gettextrs::gettext(
-            "A muted person can read but can't send messages.",
-        ))
+        .title(gettext("Muted people"))
+        .description(gettext("A muted person can read but can't send messages."))
         .build();
     let (held, asks) = (Rc::new(permissions.clone()), asks.clone());
     crate::support::paged::append_paged(
         &group,
         Rc::new(muted_users),
-        &gettextrs::gettext("Show More People"),
+        &gettext("Show More People"),
         Rc::new(move |listed: &Listed| muted_row(&held, listed, &asks).upcast()),
     );
     Some(group)
@@ -85,17 +80,16 @@ fn muted_row(permissions: &Permissions, listed: &Listed, asks: &Rc<Asks>) -> adw
         asks,
     );
     if can_change(permissions, listed) {
-        let unmute = gtk::Button::with_label(&gettextrs::gettext("Unmute"));
+        let unmute = gtk::Button::with_label(&gettext("Unmute"));
         unmute.set_valign(gtk::Align::Center);
-        // Name the user, so a screen reader says whom each Unmute is for.
         crate::support::widgets::name_control(
             &unmute,
-            &gettextrs::gettext("Unmute {name}").replace("{name}", &name),
+            &gettext("Unmute {name}").replace("{name}", &name),
         );
         let (ask, user) = (asks.clone(), listed.user_id.clone());
         // Off until the page shows the answer, which limits one click to one write.
         unmute.connect_clicked(move |unmute| {
-            // The change notes the focused row, and the insensitive button drops the focus.
+            // The change notes the focused row before the insensitive button drops the focus.
             (ask.change)(user.clone(), name.clone(), UserLevel::Unmute);
             unmute.set_sensitive(false);
         });
@@ -104,7 +98,6 @@ fn muted_row(permissions: &Permissions, listed: &Listed, asks: &Rc<Asks>) -> adw
     row
 }
 
-// The user's own row adds "You".
 fn role_line(permissions: &Permissions, listed: &Listed) -> String {
     let role = Role::of(&permissions.levels, listed.level);
     let line = match role {
@@ -113,7 +106,7 @@ fn role_line(permissions: &Permissions, listed: &Listed) -> String {
         _ => format!("{} · {}", crate::domain::roles::label(role), listed.level),
     };
     if listed.user_id == permissions.own {
-        format!("{line} · {}", gettextrs::gettext("You"))
+        format!("{line} · {}", gettext("You"))
     } else {
         line
     }
@@ -166,7 +159,7 @@ fn role_choice(
         .levels
         .iter()
         .map(|level| label(*level, default))
-        .chain([gettextrs::gettext("Custom…")])
+        .chain([gettext("Custom…")])
         .collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let choice = gtk::DropDown::from_strings(&words);
@@ -175,7 +168,7 @@ fn role_choice(
     choice.set_sensitive(choices.sensitive);
     crate::support::widgets::name_control(
         &choice,
-        &gettextrs::gettext("{name}'s role").replace("{name}", name),
+        &gettext("{name}'s role").replace("{name}", name),
     );
     let (ask, user, name, held) = (
         asks.clone(),
@@ -187,7 +180,6 @@ fn role_choice(
     choice.connect_selected_notify(move |choice| {
         let index = usize::try_from(choice.selected()).unwrap_or_default();
         if index == choices.custom() {
-            // Reset the choice to the held level. The dialog asks for the number.
             let choice = choice.clone();
             glib::idle_add_local_once(move || {
                 choice.set_selected(u32::try_from(previous).unwrap_or_default());
@@ -212,9 +204,7 @@ fn user_level(level: i64, default: i64) -> UserLevel {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
+    use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
     use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
     use matrix_sdk::ruma::{int, owned_user_id};
 
@@ -233,11 +223,7 @@ mod tests {
             .users
             .insert(owned_user_id!("@quiet:example.org"), int!(-1));
         Permissions {
-            levels: RoomPowerLevels::new(
-                RoomPowerLevelsSource::Original(content),
-                &AuthorizationRules::V11,
-                Vec::new(),
-            ),
+            levels: crate::test_support::levels_of(content),
             own: owned_user_id!("@me:example.org"),
             owners: Vec::new(),
             names: [(owned_user_id!("@mod:example.org"), "Mo".to_owned())].into(),

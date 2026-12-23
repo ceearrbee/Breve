@@ -1,6 +1,4 @@
-//! Profile header: the user's profile in the room it opened from, with the account profile below
-//! when the two differ. Refreshes on each member event in the room.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,9 +8,7 @@ use matrix_sdk::{Client, Room};
 
 use crate::domain::profile_header::{profile_header, Caption, Membership, Profile, ProfileHeader};
 
-/// Header avatar edge in pixels, 96 sp at scale 2.
 const HEADER_EDGE: u32 = 192;
-/// The viewer shows at most this edge, and `decode_avatar` caps at the same size.
 const VIEWER_EDGE: u32 = 512;
 
 #[derive(Clone)]
@@ -28,7 +24,6 @@ pub(super) struct HeaderParts {
     pub about: adw::PreferencesGroup,
 }
 
-// Results of the last reads. A member event re-reads only the room member.
 #[derive(Default)]
 struct Known {
     account: Option<Profile>,
@@ -36,8 +31,7 @@ struct Known {
     localpart: String,
     header_avatar: Option<String>,
     account_avatar: Option<String>,
-    // Set when the account read fails. The first flag says whether a retry can help, the second
-    // whether the session ended.
+    // `(retry can help, session ended)`, set when the account read fails.
     failed: Option<(bool, bool)>,
     // Each read takes a turn number. Only the newest read of its kind writes.
     account_turn: u64,
@@ -50,7 +44,6 @@ pub(super) struct HeaderView {
     user_id: String,
     room: Option<Room>,
     known: Rc<RefCell<Known>>,
-    // The member event handler drops with this value, which the window holds.
     watch: RefCell<Option<[matrix_sdk::event_handler::EventHandlerDropGuard; 2]>>,
     me: std::rc::Weak<Self>,
 }
@@ -81,14 +74,10 @@ impl HeaderView {
         view
     }
 
-    /// Keeps this value alive with `window`. Viewers, Try Again and the live update hold it weakly.
+    /// Viewers, Try Again and the live update hold this value weakly.
     pub(super) fn keep_with(self: &Rc<Self>, window: &adw::Window) {
         let held = Rc::clone(self);
         crate::support::widgets::on_destroy(window, move || drop(held));
-    }
-
-    fn weak_self(&self) -> std::rc::Weak<Self> {
-        self.me.clone()
     }
 
     fn next_account_turn(&self) -> u64 {
@@ -103,9 +92,7 @@ impl HeaderView {
         known.member_turn
     }
 
-    /// Reads the account profile and stored member event together, then fills the header once to
-    /// avoid a layout shift after first paint. A member missing from the store is fetched later
-    /// and the header updates.
+    /// Fills the header once from both reads, to avoid a layout shift after first paint.
     pub(super) fn load(self: &Rc<Self>) {
         let turn = self.next_account_turn();
         let member_turn = self.next_member_turn();
@@ -136,7 +123,6 @@ impl HeaderView {
                 }
                 known.account = profile.reached.then(|| profile.profile.clone());
                 known.failed = (!profile.reached).then_some((profile.retry, profile.signed_out));
-                // A member event read since this one started is newer.
                 if known.member_turn == member_turn {
                     known.member = member;
                 }
@@ -151,7 +137,6 @@ impl HeaderView {
         });
     }
 
-    /// Re-reads the member after each member event in the room, until this value is dropped.
     pub(super) fn follow_room(self: &Rc<Self>) {
         let Some(room) = self.room.clone() else {
             return;
@@ -161,7 +146,6 @@ impl HeaderView {
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             while ticks.recv().await.is_some() {
-                // A burst of member events causes one read.
                 while ticks.try_recv().is_ok() {}
                 let Some(this) = weak.upgrade() else {
                     break;
@@ -171,7 +155,6 @@ impl HeaderView {
         });
     }
 
-    // Runs when the account read panicked and shows a retryable failure, not a blank header.
     fn read_stopped(&self, turn: u64) {
         {
             let mut known = self.known.borrow_mut();
@@ -191,7 +174,6 @@ impl HeaderView {
             return;
         };
         let turn = self.next_member_turn();
-        // A panic keeps the member already known.
         let Ok(member) = crate::support::runtime::spawn_tokio(async move {
             crate::matrix::member_profile(&room, &id, sync).await
         })
@@ -209,8 +191,7 @@ impl HeaderView {
         self.show();
     }
 
-    /// Name the room sees, from the member event or else the account. Never the nickname,
-    /// which only the user sees.
+    /// Never the nickname, which only the user sees.
     pub(super) fn public_name(&self) -> String {
         let known = self.known.borrow();
         known
@@ -265,8 +246,6 @@ impl HeaderView {
         self.show_avatars(&shown);
     }
 
-    // Shows role and join date to every viewer. A user who left or was banned has neither
-    // in this room.
     fn show_membership(&self) {
         let known = self.known.borrow();
         let present = known
@@ -314,7 +293,6 @@ impl HeaderView {
             .account_row
             .as_ref()
             .and_then(|row| row.avatar_url.clone());
-        // Initials open nothing and can't take focus.
         self.parts
             .avatar
             .set_focusable(shown.header_avatar.is_some());
@@ -330,14 +308,14 @@ impl HeaderView {
             &self.parts.avatar,
             &self.client,
             shown.header_avatar.clone(),
-            self.weak_self(),
+            self.me.clone(),
             true,
         );
         set_avatar_from_url(
             &self.parts.account_avatar,
             &self.client,
             account_url,
-            self.weak_self(),
+            self.me.clone(),
             false,
         );
     }
@@ -345,11 +323,11 @@ impl HeaderView {
     fn show_failure(&self, retry: bool, signed_out: bool) {
         let row = &self.parts.account_row;
         let text = if signed_out {
-            gettextrs::gettext("Your session ended. Sign in again to see this profile.")
+            gettext("Your session ended. Sign in again to see this profile.")
         } else if retry {
-            gettextrs::gettext("Couldn't get this profile from the homeserver")
+            gettext("Couldn't get this profile from the homeserver")
         } else {
-            gettextrs::gettext("The homeserver doesn't show this profile")
+            gettext("The homeserver doesn't show this profile")
         };
         row.set_subtitle(&glib::markup_escape_text(&text));
         row.set_visible(true);
@@ -359,10 +337,10 @@ impl HeaderView {
         }
         row.add_css_class("retry-offered");
         let button = gtk::Button::builder()
-            .label(gettextrs::gettext("Try Again"))
+            .label(gettext("Try Again"))
             .valign(gtk::Align::Center)
             .build();
-        let weak = self.weak_self();
+        let weak = self.me.clone();
         button.connect_clicked(weak!(row, move |button| {
             row.remove(button);
             row.remove_css_class("retry-offered");
@@ -381,9 +359,9 @@ impl HeaderView {
         ] {
             let weak = Rc::downgrade(self);
             let label = if header {
-                gettextrs::gettext("Show the Picture")
+                gettext("Show the Picture")
             } else {
-                gettextrs::gettext("Show the Account Picture")
+                gettext("Show the Account Picture")
             };
             crate::support::widgets::make_activatable(widget, &label, move || {
                 if let Some(this) = weak.upgrade() {
@@ -435,13 +413,13 @@ impl HeaderView {
 fn caption_text(caption: Caption) -> String {
     match caption {
         Caption::None => String::new(),
-        Caption::InThisRoom => gettextrs::gettext("Name in this room"),
-        Caption::YourName => gettextrs::gettext("Your name for this person"),
+        Caption::InThisRoom => gettext("Name in this room"),
+        Caption::YourName => gettext("Your name for this person"),
     }
 }
 
-// Loads `url` into `avatar`, or clears it to show initials. Fetches off the GTK thread, with a
-// size cap for a file from another server. Discards the result if the URL changed meanwhile.
+// The file comes from another server, so it is size capped. The result is discarded if the URL
+// changed meanwhile.
 fn set_avatar_from_url(
     avatar: &adw::Avatar,
     client: &Client,
@@ -499,8 +477,6 @@ mod tests {
         account: Option<Profile>,
         member: Option<(Membership, Profile)>,
     ) -> super::HeaderParts {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
-
         let member = member.map(|(membership, profile)| crate::matrix::MemberProfile {
             membership,
             profile,
@@ -510,8 +486,7 @@ mod tests {
 
         let context = glib::MainContext::new();
         let (_server, client) = context.block_on(crate::test_support::on_runtime(async {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             (server, client)
         }));
         let identity = super::super::identity_page("@alice:example.org");
@@ -547,12 +522,10 @@ mod tests {
     // A panic in an older read must not touch the header.
     #[test]
     fn stopped_read_shows_failure() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         skip_without_gtk!();
         let context = glib::MainContext::new();
         let (_server, client) = context.block_on(crate::test_support::on_runtime(async {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             (server, client)
         }));
         let identity = super::super::identity_page("@alice:example.org");

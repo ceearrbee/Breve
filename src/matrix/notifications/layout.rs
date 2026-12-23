@@ -1,5 +1,4 @@
-//! Layout of a message notification: title and body line, with process-wide switches for the parts.
-
+use gettextrs::gettext;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 
@@ -29,9 +28,8 @@ impl Layout {
     }
 }
 
-/// A DM takes the user's name. A group takes "Room · Space", or the sender when the room name is
-/// off. A group body keeps its sender lead either way: a bubble stacks lines from several senders
-/// under one title.
+/// A group body keeps its sender lead even when the title is the sender, as a bubble stacks lines
+/// from several senders under one title.
 pub(crate) fn title(
     room: &str,
     space: Option<&str>,
@@ -51,8 +49,6 @@ pub(crate) fn title(
     }
 }
 
-/// For notices about the room itself (invite, call, removal). The room name and avatar show
-/// whatever the room switch says.
 pub(crate) fn about_the_room(layout: Layout) -> Layout {
     Layout {
         room: true,
@@ -60,8 +56,7 @@ pub(crate) fn about_the_room(layout: Layout) -> Layout {
     }
 }
 
-/// The room avatar shows with the room name. A DM's fallback, the other user's avatar, is a sender
-/// avatar and follows that switch.
+/// A DM's fallback, the other user's avatar, is a sender avatar and follows that switch.
 pub(crate) fn is_showing_room_avatar(is_dm: bool, room_has_avatar: bool, layout: Layout) -> bool {
     if is_dm {
         room_has_avatar || layout.show_sender_avatar
@@ -70,14 +65,13 @@ pub(crate) fn is_showing_room_avatar(is_dm: bool, room_has_avatar: bool, layout:
     }
 }
 
-/// Kind, then the caption if the sender wrote one. `None` for a message with text of its own.
 pub(crate) fn media_line(msgtype: &MessageType) -> Option<String> {
     let (kind, caption) = match msgtype {
-        MessageType::Image(content) => (gettextrs::gettext("Sent a picture"), content.caption()),
-        MessageType::Video(content) => (gettextrs::gettext("Sent a video"), content.caption()),
-        MessageType::Audio(content) => (gettextrs::gettext("Sent a sound"), content.caption()),
-        MessageType::File(content) => (gettextrs::gettext("Sent a file"), content.caption()),
-        MessageType::Location(_) => (gettextrs::gettext("Shared a location"), None),
+        MessageType::Image(content) => (gettext("Sent a picture"), content.caption()),
+        MessageType::Video(content) => (gettext("Sent a video"), content.caption()),
+        MessageType::Audio(content) => (gettext("Sent a sound"), content.caption()),
+        MessageType::File(content) => (gettext("Sent a file"), content.caption()),
+        MessageType::Location(_) => (gettext("Shared a location"), None),
         _ => return None,
     };
     let caption = caption.map(str::trim).filter(|caption| !caption.is_empty());
@@ -87,13 +81,11 @@ pub(crate) fn media_line(msgtype: &MessageType) -> Option<String> {
     })
 }
 
-/// The line for an event with no text (sticker, poll, undecryptable message). Any other event says
-/// only that a message came.
 pub(crate) fn stand_in(event: Option<&serde_json::Value>) -> String {
     event
         .and_then(crate::domain::directory::peek_lines::line_of)
         .filter(|line| line.stands_in)
-        .map_or_else(|| gettextrs::gettext("New message"), |line| line.text)
+        .map_or_else(|| gettext("New message"), |line| line.text)
 }
 
 #[cfg(test)]

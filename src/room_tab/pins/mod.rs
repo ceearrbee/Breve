@@ -1,7 +1,5 @@
-//! Pins tab of the side panel, from [`crate::matrix::pinned_with_earlier`]. Unpin acts at once and
-//! offers Undo. The title shows the pin count from room state until loaded.
-
 use crate::support::generation::Generation;
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -28,7 +26,6 @@ pub(super) enum Act {
     Unpin,
 }
 
-// Where a reply to a pin goes: the room composer, or the composer of the pin's thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ReplyIn {
     Room(matrix_sdk::ruma::OwnedEventId),
@@ -74,22 +71,20 @@ impl Pins {
         stack.add_named(&spinner, Some(list_state::Page::Loading.name()));
         let empty = adw::StatusPage::builder()
             .icon_name("view-pin-symbolic")
-            .title(gettextrs::gettext("No Pinned Messages"))
-            .description(gettextrs::gettext(
-                "Pin a message from its menu to keep it here.",
-            ))
+            .title(gettext("No Pinned Messages"))
+            .description(gettext("Pin a message from its menu to keep it here."))
             .css_classes(["compact"])
             .build();
         stack.add_named(&empty, Some(list_state::Page::Empty.name()));
         let retry = gtk::Button::builder()
-            .label(gettextrs::gettext("_Try Again"))
+            .label(gettext("_Try Again"))
             .use_underline(true)
             .halign(gtk::Align::Center)
             .css_classes(["pill"])
             .build();
         let failed = adw::StatusPage::builder()
             .icon_name("dialog-warning-symbolic")
-            .title(gettextrs::gettext("Couldn't Load the Pins"))
+            .title(gettext("Couldn't Load the Pins"))
             .child(&retry)
             .css_classes(["compact"])
             .build();
@@ -99,7 +94,7 @@ impl Pins {
             .activate_on_single_click(true)
             .css_classes(["navigation-sidebar"])
             .build();
-        list.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        list.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Pinned messages",
         ))]);
         let scrolled = gtk::ScrolledWindow::builder()
@@ -237,7 +232,8 @@ impl Pins {
             Err(reason) => {
                 self.phase.set(Phase::Failed);
                 self.stale.set(true);
-                self.failed.set_description(Some(&reason));
+                self.failed
+                    .set_description(Some(&glib::markup_escape_text(&reason)));
                 self.fill(Vec::new());
             }
         }
@@ -287,10 +283,7 @@ impl Pins {
             Act::Quote => tab.quote(&pin.sender, &pin.text),
             Act::CopyText => {
                 self.stack.clipboard().set_text(&pin.text);
-                crate::support::widgets::toast_near(
-                    &self.stack,
-                    &gettextrs::gettext("Text copied"),
-                );
+                crate::support::widgets::toast_near(&self.stack, &gettext("Text copied"));
             }
             Act::CopyLink => {
                 if let Some(room) = self.room_of(pin) {
@@ -305,13 +298,12 @@ impl Pins {
         }
     }
 
-    // If the homeserver refuses, shows a notice and restores the list.
     fn unpin(self: &Rc<Self>, pin: &PinnedMessage) {
         let Some(room) = self.room_of(pin) else {
             return;
         };
         let event_id = pin.event_id.clone();
-        // The order before the unpin, for Undo.
+        // The pin order before the unpin, for Undo.
         let before = crate::matrix::pin_order(&room);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
@@ -329,7 +321,7 @@ impl Pins {
                     tracing::warn!(%error, "failed to unpin message");
                     crate::support::widgets::toast_near(
                         &pins.stack,
-                        &error.after(&gettextrs::gettext("Couldn't unpin message")),
+                        &error.after(&gettext("Couldn't unpin message")),
                     );
                     pins.reload();
                 }
@@ -337,10 +329,9 @@ impl Pins {
         });
     }
 
-    // Undo pins the message again at its old position in `before`.
     fn offer_undo(&self, room: matrix_sdk::Room, event_id: String, before: Vec<String>) {
-        let toast = crate::support::widgets::plain_toast(&gettextrs::gettext("Message unpinned"));
-        toast.set_button_label(Some(&gettextrs::gettext("Undo")));
+        let toast = crate::support::widgets::plain_toast(&gettext("Message unpinned"));
+        toast.set_button_label(Some(&gettext("Undo")));
         let near = self.stack.downgrade();
         toast.connect_button_clicked(move |_| {
             let (room, event_id, near) = (room.clone(), event_id.clone(), near.clone());
@@ -354,7 +345,7 @@ impl Pins {
                     tracing::warn!(%error, "failed to pin message again");
                     crate::support::widgets::toast_near(
                         &near,
-                        &error.after(&gettextrs::gettext("Couldn't re-pin message")),
+                        &error.after(&gettext("Couldn't re-pin message")),
                     );
                 }
             });
@@ -372,7 +363,6 @@ impl RoomTab {
         self.open_pin_at(pin, pin.thread_root.as_deref());
     }
 
-    // A pin of the earlier room opens that room.
     fn open_pin_at(&self, pin: &PinnedMessage, thread_root: Option<&str>) {
         crate::support::generation::start_open();
         let target = |room_id| HitTarget::of(room_id, &pin.event_id, thread_root);
@@ -396,10 +386,6 @@ impl RoomTab {
         }
         self.open_thread_panel(root);
         self.imp().thread_chat.enter_reply(id);
-    }
-
-    pub(super) fn open_pins_panel(&self) {
-        self.open_side_panel_at(PAGE);
     }
 
     pub(super) fn add_pins_page(&self) {
@@ -460,10 +446,7 @@ mod tests {
     #[test]
     fn earlier_pin_leaves_tab_alone() {
         skip_without_gtk!();
-        let app = crate::application::MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gtk::gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         app.set_default();
         let tab = RoomTab::new(&crate::test_support::room_object(
             "!new:example.org",

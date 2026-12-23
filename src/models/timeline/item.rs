@@ -1,12 +1,11 @@
+use gettextrs::gettext;
+
 use super::*;
 
 impl super::TimelineItemObject {
-    /// No link-preview fetch started (no URL, or previews are off).
     pub(crate) const PREVIEW_UNKNOWN: u8 = 0;
-    /// A fetch is in flight and a card may come. Reserve its height.
     pub(crate) const PREVIEW_PENDING: u8 = 1;
     pub(crate) const PREVIEW_READY: u8 = 2;
-    /// Nothing to show, so release the reserved height.
     pub(crate) const PREVIEW_ABSENT: u8 = 3;
 
     pub(crate) fn new(item: &Arc<TimelineItem>) -> Self {
@@ -15,7 +14,6 @@ impl super::TimelineItemObject {
         obj
     }
 
-    /// SDK ID for this item, stable for the life of the timeline.
     pub(crate) fn unique_key(&self) -> Option<String> {
         self.imp()
             .item
@@ -28,7 +26,6 @@ impl super::TimelineItemObject {
         *self.imp().event_id.borrow() == id
     }
 
-    /// Applies a `Set` diff, bumping the revision of each changed part. Returns the change mask.
     pub(crate) fn update(&self, item: &Arc<TimelineItem>) -> super::ChangeMask {
         let before = super::Facets::of(self);
         self.populate(item);
@@ -64,15 +61,14 @@ impl super::TimelineItemObject {
         if self.avatar_user_id() != person_before {
             self.forget_avatar();
         }
-        // A local echo has no ID yet. Its remote copy is the same message. It keeps its
-        // card and poster.
+        // A local echo has no ID yet. Its remote copy is the same message and keeps its card and
+        // poster.
         if !event_before.is_empty() && *self.imp().event_id.borrow() != event_before {
             self.release_preview();
             self.imp().media_poster_image.replace(None);
         }
     }
 
-    // The subject of a state line, else the sender.
     fn avatar_user_id(&self) -> String {
         let subject = self.subject_id();
         if subject.is_empty() {
@@ -91,13 +87,13 @@ impl super::TimelineItemObject {
         self.imp().avatar_defer_rounds.set(0);
     }
 
-    // Every property notifies, even if the value is unchanged.
     fn apply(&self, data: RowData) {
         let RowData {
             content,
             room_event_class,
             location_uri,
             send_failure,
+            send_said,
             aux_send,
             upload_permille,
             timestamp,
@@ -113,7 +109,6 @@ impl super::TimelineItemObject {
             content_json,
         } = data;
         self.imp().content_json.replace(content_json);
-        // Show-full is per message, so an update that keeps the content keeps the choice.
         let hash = content.hash_value();
         if self.imp().content_hash.replace(hash) != hash {
             self.imp().show_full.set(false);
@@ -147,6 +142,7 @@ impl super::TimelineItemObject {
         self.set_room_event_class(room_event_class);
         self.set_location_uri(location_uri);
         self.set_send_failure(send_failure);
+        self.set_send_said(send_said);
         self.set_aux_send(aux_send);
         self.set_upload_permille(upload_permille);
         self.set_timestamp(timestamp);
@@ -157,11 +153,8 @@ impl super::TimelineItemObject {
         self.set_can_delete(can_delete);
         self.set_can_edit(can_edit);
         self.set_thread_updated(thread_updated);
-        // Notifying `send-stalled` refreshes a bound row's send line. A failed edit or deletion
-        // shows without a `revision` bump. The stall stays until the send moves, otherwise a retry
-        // would make the echo look sent.
+        // The stall stays until the send moves, otherwise a retry would make the echo look sent.
         self.set_send_stalled(stall_persists);
-        // An edit can remove a quote. Clear the markup and render it again.
         self.clear_rendered_markup();
         let (computed, html, lead) = match markup {
             MarkupSource::None => (true, None, None),
@@ -182,19 +175,16 @@ impl super::TimelineItemObject {
         self.imp().media_defer_rounds.set(0);
     }
 
-    // Resets what the old content put on screen. A bound row keeps every property a `Set` doesn't
-    // set again. Every field resets, which lets a UTD row that decrypts later fetch everything.
+    // A bound row keeps every property a `Set` doesn't set again. Every field resets, so a UTD row
+    // that decrypts later fetches everything.
     fn clear_stale_content(&self) {
-        // The Show choice and its button belong to the media they were for. They reset with it.
         self.follow_gated_media();
-        // An item that is no longer an image drops its picture. The notify triggers a row layout.
         if !retains_inline_image(self.is_image(), self.is_sticker()) && self.media_image().is_some()
         {
             self.set_media_image(None::<gdk::Paintable>);
             self.imp().media_source_key.replace(None);
             self.imp().media_attempts.set(0);
         } else if self.media_image().is_some() {
-            // Still an image, but a changed source drops the old one and resets the fetch.
             let current = self.current_media_key();
             let stale = super::media::media_is_stale(
                 self.imp().media_source_key.borrow().as_deref(),
@@ -204,7 +194,6 @@ impl super::TimelineItemObject {
                 self.set_media_image(None::<gdk::Paintable>);
                 self.imp().media_source_key.replace(None);
                 self.imp().media_attempts.set(0);
-                // A fetch in flight belongs to the old event. Clear the guard for the new one.
                 self.imp().media_in_flight.set(false);
             }
         }
@@ -215,7 +204,6 @@ impl super::TimelineItemObject {
             self.imp().media_in_flight.set(false);
             self.imp().media_attempts.set(0);
         }
-        // A failure or deferral belongs to the source it was for.
         let fetched = self.imp().media_fetch_key.borrow().clone();
         if fetched.is_some() && fetched != self.current_media_key() {
             // The old source's spent budget would stop the new one from fetching at all.
@@ -226,11 +214,9 @@ impl super::TimelineItemObject {
         if self.kind().renders_content() {
             return;
         }
-        // The retry button stands in for the picture. It resets the same way.
         self.reset_media_outcome();
         self.imp().media_poster_image.replace(None);
         self.release_preview();
-        // Only a kind that shows no avatar drops it. A state line shows one.
         if self.avatar().is_some() && !self.kind().can_show_an_avatar() {
             self.set_avatar(None::<gdk::Paintable>);
         }
@@ -249,9 +235,6 @@ impl super::TimelineItemObject {
         }
     }
 
-    /// Fetches the avatar of this row's user into `avatar`. State lives on the item so a late
-    /// download reaches the right row. Uses the synced member lookup with a small attempt cap,
-    /// and does nothing for a row that shows no avatar.
     pub(crate) fn fetch_avatar(&self, room: Room) {
         const MAX_AVATAR_ATTEMPTS: u8 = 3;
         if !self.kind().can_show_an_avatar()
@@ -283,7 +266,7 @@ impl super::TimelineItemObject {
                 return;
             }
             obj.imp().avatar_in_flight.set(false);
-            // Refund an attempt that a busy origin server held back. It sent no request.
+            // Refund an attempt that sent no request.
             if spent && !found.spends_attempt() {
                 let attempts = obj.imp().avatar_attempts.get();
                 obj.imp().avatar_attempts.set(attempts.saturating_sub(1));
@@ -291,33 +274,22 @@ impl super::TimelineItemObject {
             match found {
                 avatar::SenderAvatar::Loaded(paintable) => obj.set_avatar(Some(paintable)),
                 avatar::SenderAvatar::Deferred(deferral) => {
-                    obj.retry_deferred_avatar(room, deferral);
+                    avatar::retry_deferred(
+                        &obj.imp().avatar_defer_rounds,
+                        deferral,
+                        weak!(obj, move || obj.fetch_avatar(room)),
+                    );
                 }
                 avatar::SenderAvatar::Absent => {}
             }
         });
     }
 
-    // A settled timeline doesn't rebind. Only this timer retries a deferred avatar.
-    fn retry_deferred_avatar(&self, room: Room, deferral: avatar::Deferral) {
-        const MAX_AVATAR_DEFER_ROUNDS: u8 = 8;
-
-        let rounds = self.imp().avatar_defer_rounds.get().saturating_add(1);
-        self.imp().avatar_defer_rounds.set(rounds);
-        if rounds >= MAX_AVATAR_DEFER_ROUNDS {
-            return;
-        }
-        glib::timeout_add_local_once(
-            deferral.retry_after,
-            weak!(self as obj, move || obj.fetch_avatar(room)),
-        );
-    }
-
-    /// Troubleshooting dump of this event, including the decrypted raw JSON.
+    /// The dump includes the decrypted raw JSON.
     pub(crate) fn debug_info(&self) -> String {
         let item = self.imp().item.borrow();
         let Some(event) = item.as_ref().and_then(|item| item.as_event()) else {
-            return gettextrs::gettext("This row has no event details.");
+            return gettext("This row has no event details.");
         };
         let mut out = String::new();
         let line = |out: &mut String, k: &str, v: &str| {
@@ -366,9 +338,7 @@ impl super::TimelineItemObject {
         let raw = event.latest_json().or_else(|| event.original_json());
         match raw {
             Some(raw) => out.push_str(&pretty_json(raw.json().get())),
-            None => out.push_str(&gettextrs::gettext(
-                "(no raw source: the event is a local echo)",
-            )),
+            None => out.push_str(&gettext("(no raw source: the event is a local echo)")),
         }
         out
     }
@@ -394,7 +364,6 @@ impl super::TimelineItemObject {
         Some((source, name.to_owned()))
     }
 
-    /// The declared size of the image (`info.w`, `info.h`), which the row reserves height for.
     pub(crate) fn image_dims(&self) -> Option<(i32, i32)> {
         let item = self.imp().item.borrow();
         let content = item.as_ref()?.as_event()?.content();
@@ -419,8 +388,6 @@ impl super::TimelineItemObject {
             .flatten()
     }
 
-    /// A still `m.image` that Forward can crop. An image with no declared type counts as still,
-    /// but an animation doesn't.
     pub(crate) fn is_croppable_image(&self) -> bool {
         self.with_message(|message| match message.msgtype() {
             MessageType::Image(image) => image
@@ -433,7 +400,6 @@ impl super::TimelineItemObject {
         .unwrap_or_default()
     }
 
-    /// True for an `m.image`, which can go into a sticker pack. A sticker is already in one.
     pub(crate) fn is_image(&self) -> bool {
         self.with_message(|message| matches!(message.msgtype(), MessageType::Image(_)))
             .unwrap_or_default()
@@ -444,13 +410,11 @@ impl super::TimelineItemObject {
             .unwrap_or_default()
     }
 
-    /// A file the app doesn't show inline, so a click opens it in another application.
     pub(crate) fn is_file_attachment(&self) -> bool {
         self.with_message(|message| matches!(message.msgtype(), MessageType::File(_)))
             .unwrap_or_default()
     }
 
-    /// `None` if the item isn't a poll. Includes the stable votes the timeline passed in.
     pub(crate) fn poll(&self) -> Option<PollData> {
         let item = self.imp().item.borrow();
         let base = poll_data(item.as_ref()?.as_event()?)?;
@@ -464,7 +428,6 @@ impl super::TimelineItemObject {
         self.imp().poll_relation.borrow().clone()
     }
 
-    /// Returns whether the votes changed. The caller can re-render the row.
     pub(crate) fn set_poll_votes(&self, votes: Vec<PollRelation>) -> bool {
         let mut slot = self.imp().poll_votes.borrow_mut();
         if *slot == votes {
@@ -474,13 +437,11 @@ impl super::TimelineItemObject {
         true
     }
 
-    /// An audio attachment or voice message. It plays with controls and has no image.
     pub(crate) fn is_audio(&self) -> bool {
         self.with_message(|message| matches!(message.msgtype(), MessageType::Audio(_)))
             .unwrap_or_default()
     }
 
-    /// A playable (audio or video) attachment. The row shows an inline Play button.
     pub(crate) fn is_playable_media(&self) -> bool {
         self.with_message(|message| {
             matches!(
@@ -491,7 +452,6 @@ impl super::TimelineItemObject {
         .unwrap_or_default()
     }
 
-    /// Poster, dimensions, length and file size shown before playback. `None` for other messages.
     pub(crate) fn video_card(&self) -> Option<VideoCard> {
         let item = self.imp().item.borrow();
         let message = item.as_ref()?.as_event()?.content().as_message()?;
@@ -513,19 +473,16 @@ impl super::TimelineItemObject {
         })
     }
 
-    /// An action (`m.emote`, from `/me`), shown as "* name action".
     pub(crate) fn is_emote(&self) -> bool {
         self.with_event(|event| crate::matrix::is_action(event.content()))
             .unwrap_or_default()
     }
 
-    /// Message text or an attachment's caption. `None` (an image with no caption) hides Copy Text.
     pub(crate) fn copy_text(&self) -> Option<String> {
         let attachment = self.with_message(attachment_caption_of).flatten();
         copy_text_for(attachment, &self.body())
     }
 
-    /// `text` as "* name action" for an action, and unchanged otherwise.
     pub(crate) fn with_action(&self, text: &str) -> String {
         if self.is_emote() {
             crate::domain::action::action_text(&self.sender(), text)
@@ -534,8 +491,6 @@ impl super::TimelineItemObject {
         }
     }
 
-    /// `m.notice` or `m.server_notice`, sent by a bot or the homeserver. The row marks it.
-    /// Dimming the body isn't a cue every user can see.
     pub(crate) fn is_notice(&self) -> bool {
         self.with_message(|message| {
             matches!(
@@ -546,7 +501,6 @@ impl super::TimelineItemObject {
         .unwrap_or_default()
     }
 
-    // The first `http` or `https` URL in the body of a text message, for a preview.
     fn message_url(&self) -> Option<String> {
         self.with_message(|message| match message.msgtype() {
             MessageType::Text(_) | MessageType::Notice(_) | MessageType::Emote(_) => {
@@ -557,7 +511,6 @@ impl super::TimelineItemObject {
         .flatten()
     }
 
-    // The first link in this text message that can play as inline video.
     fn message_video_link(&self) -> Option<VideoLink> {
         self.with_message(|message| match message.msgtype() {
             MessageType::Text(_) | MessageType::Notice(_) | MessageType::Emote(_) => {
@@ -568,7 +521,6 @@ impl super::TimelineItemObject {
         .flatten()
     }
 
-    /// A directly playable video-file URL in the body.
     pub(crate) fn message_video_url(&self) -> Option<String> {
         match self.message_video_link()? {
             VideoLink::Direct(url) => Some(url),
@@ -576,7 +528,6 @@ impl super::TimelineItemObject {
         }
     }
 
-    /// A video-site (`YouTube`/Vimeo) URL in the body.
     pub(crate) fn message_video_site_url(&self) -> Option<String> {
         match self.message_video_link()? {
             VideoLink::Site(url) => Some(url),
@@ -611,10 +562,9 @@ impl super::TimelineItemObject {
         });
     }
 
-    /// Fetches an `OpenGraph` preview of the first URL once, via the homeserver's `preview_url`
-    /// endpoint, then downloads its `og:image`. The homeserver fetches the page, never the client.
+    /// The homeserver fetches the page, never the client.
     pub(crate) fn fetch_url_preview(&self, room: Room) {
-        // Check the URL before the guard. A message with no link drops its card.
+        // Check the URL before the guard, so a message with no link drops its card.
         let now = self.message_url();
         let asked = self.imp().preview_for.borrow().clone();
         match super::preview_step(asked.as_deref(), now.as_deref()) {
@@ -623,7 +573,6 @@ impl super::TimelineItemObject {
                 self.release_preview();
                 return;
             }
-            // An edit to a new link drops the old link's card.
             super::PreviewStep::Fetch if asked.is_some() => self.release_preview(),
             super::PreviewStep::Fetch => {}
         }
@@ -647,7 +596,6 @@ impl super::TimelineItemObject {
                     return Ok(None);
                 }
                 let client = room.client();
-                // A preview that came with the message needs the homeserver only for its picture.
                 if let Some(found) = bundled {
                     return Ok(Some(super::bundled_data(&client, found).await));
                 }
@@ -669,7 +617,6 @@ impl super::TimelineItemObject {
         });
     }
 
-    // `answered` is the link this preview is for.
     async fn show_preview(&self, preview: PreviewData, answered: &str) {
         self.set_preview_url(preview.url.as_str());
         self.set_preview_title(preview.title);
@@ -678,13 +625,11 @@ impl super::TimelineItemObject {
         let Some(bytes) = preview.image_bytes else {
             return;
         };
-        // The card draws this at 72 px. Keep no full-size `og:image`.
         let Some(paintable) = avatar::decode_paintable_capped(bytes, avatar::PREVIEW_EDGE).await
         else {
             return;
         };
-        // The room's links list shows it too, under the URL this answer is for. A newer answer
-        // can change the card's URL during the decode.
+        // A newer answer can change the card's URL during the decode.
         super::remember_preview_image(&preview.url, &paintable);
         let asked = self.imp().preview_for.borrow().clone();
         if super::preview_applies(asked.as_deref(), answered) {
@@ -692,12 +637,10 @@ impl super::TimelineItemObject {
         }
     }
 
-    /// SDK ID for timeline actions (react, edit, redact); `None` if the item isn't an event.
     pub(crate) fn identifier(&self) -> Option<TimelineEventItemId> {
         self.with_event(EventTimelineItem::identifier)
     }
 
-    /// Each reaction key with the user IDs that sent it. The list length is the count.
     pub(crate) fn reactions(&self) -> Vec<(String, Vec<String>)> {
         self.with_event(|event| {
             event
@@ -714,7 +657,6 @@ impl super::TimelineItemObject {
         .unwrap_or_default()
     }
 
-    /// User IDs with a read receipt at this event. The SDK keeps only each user's latest receipt.
     pub(crate) fn read_receipts(&self) -> Vec<String> {
         self.with_event(|event| {
             event
@@ -779,8 +721,7 @@ fn pretty_json(raw: &str) -> String {
         .unwrap_or_else(|| raw.to_owned())
 }
 
-/// Whether a loaded image survives a `Set` diff that refills the object. A sticker keeps it too.
-/// A receipt refills the object without a revision, and nothing would fetch it again.
+/// A receipt refills the object without a revision, so a dropped image would not be fetched again.
 pub(super) const fn retains_inline_image(is_image: bool, is_sticker: bool) -> bool {
     is_image || is_sticker
 }
@@ -791,7 +732,7 @@ fn declared_dims(width: Option<UInt>, height: Option<UInt>) -> Option<(i32, i32)
     (width > 0 && height > 0).then_some((width, height))
 }
 
-// `body` is a shortcode that may hold a path separator. The name ends in the real file type.
+// `body` is a shortcode that may hold a path separator.
 fn sticker_file_name(body: &str, mimetype: Option<&str>) -> String {
     let stem: String = body
         .trim()

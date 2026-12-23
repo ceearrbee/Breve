@@ -1,6 +1,3 @@
-//! A space's page in its own window, for the Classic layout. Its rooms open in their own chat
-//! windows. There is one window per space, and opening the same space again raises it.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -65,7 +62,6 @@ fn find_view(widget: &gtk::Widget) -> Option<SpaceView> {
     toolbar.content().and_downcast::<SpaceView>()
 }
 
-/// Closes the window for a space that is gone.
 pub(crate) fn close(space_id: &str) {
     let held = OPEN.with(|open| open.borrow().get(space_id).cloned());
     if let Some(window) = held {
@@ -73,11 +69,11 @@ pub(crate) fn close(space_id: &str) {
     }
 }
 
-/// At sign-out, closes every space window. Each holds the client of that account.
+/// Closes every space window at sign-out, as each holds that account's client.
 pub(crate) fn close_all() {
     let all: Vec<adw::Window> = OPEN.with(|open| open.borrow().values().cloned().collect());
     for window in all {
-        window.close();
+        crate::support::one_window::close_with_dialogs(&window);
     }
 }
 

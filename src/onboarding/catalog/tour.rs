@@ -1,5 +1,4 @@
-//! The pages of the tour: an overview, then one chapter per part of Breve. Each page has text, an
-//! example and a link to a help page.
+use gettextrs::gettext;
 
 use crate::onboarding::examples;
 
@@ -13,7 +12,7 @@ pub(crate) enum TourSection {
 
 impl TourSection {
     pub(crate) fn title(self) -> String {
-        gettextrs::gettext(match self {
+        gettext(match self {
             Self::Overview => "Overview",
             Self::BuddyListAndHome => "Buddy List and Home",
             Self::Conversations => "Conversations",
@@ -23,13 +22,11 @@ impl TourSection {
 }
 
 pub(crate) struct TourPage {
-    /// Stable identifier that coach marks and tests use to refer to a page.
     pub(crate) id: &'static str,
     pub(crate) section: TourSection,
     pub(crate) example: fn() -> gtk::Widget,
     pub(crate) title: String,
     pub(crate) body: String,
-    /// Related help page, as `page` or `page#section` of the `breve` help document.
     pub(crate) help: &'static str,
     pub(crate) actions: Vec<PageAction>,
 }
@@ -59,16 +56,14 @@ fn page(
     }
 }
 
-/// The overview, then the chapters in the order of [`crate::onboarding::eligibility::CHAPTERS`].
-/// Each chapter says what the part is, what sets it apart, and one thing to try.
 pub(crate) fn pages() -> Vec<TourPage> {
     let mut pages = vec![page(
         "overview",
         TourSection::Overview,
         examples::tour_overview,
         "window-tour",
-        gettextrs::gettext("Window Overview"),
-        gettextrs::gettext(
+        gettext("Window Overview"),
+        gettext(
             "Breve pairs a classic buddy list with tabs or separate windows for each conversation.",
         ),
     )];
@@ -85,8 +80,8 @@ fn list_chapters() -> Vec<TourPage> {
             TourSection::BuddyListAndHome,
             examples::buddy_list,
             "buddy-list#rows",
-            gettextrs::gettext("Your conversations"),
-            gettextrs::gettext(
+            gettext("Your conversations"),
+            gettext(
                 "Each row is a direct message or a room. Bold names and counts mark unread \
                  messages, while quiet chats fade back. Sort by recent activity or by name.",
             ),
@@ -96,8 +91,8 @@ fn list_chapters() -> Vec<TourPage> {
             TourSection::BuddyListAndHome,
             examples::icon_strip,
             "buddy-list#rail",
-            gettextrs::gettext("The icon strip"),
-            gettextrs::gettext(
+            gettext("The icon strip"),
+            gettext(
                 "Use the icon strip to filter conversations. Your spaces appear below the \
                  filters. Select a space to show only its rooms.",
             ),
@@ -107,8 +102,8 @@ fn list_chapters() -> Vec<TourPage> {
             TourSection::BuddyListAndHome,
             examples::collapse,
             "buddy-list#fold",
-            gettextrs::gettext("Resize the buddy list"),
-            gettextrs::gettext(
+            gettext("Resize the buddy list"),
+            gettext(
                 "Drag the edge of the list to step through three widths: full names, avatars \
                  with unread counts, or icons only.",
             ),
@@ -118,8 +113,8 @@ fn list_chapters() -> Vec<TourPage> {
             TourSection::BuddyListAndHome,
             examples::account,
             "buddy-list#you",
-            gettextrs::gettext("Your profile and status"),
-            gettextrs::gettext(
+            gettext("Your profile and status"),
+            gettext(
                 "Set your presence (Available, Away, or Hidden) and status message at the top of \
                  the list. View your signed-in devices on the Devices page in Settings.",
             ),
@@ -129,8 +124,8 @@ fn list_chapters() -> Vec<TourPage> {
             TourSection::BuddyListAndHome,
             examples::home,
             "home",
-            gettextrs::gettext("Home"),
-            gettextrs::gettext(
+            gettext("Home"),
+            gettext(
                 "Home gathers pending requests and unread conversations in one place. Open it \
                  from the top of the icon strip.",
             ),
@@ -140,8 +135,8 @@ fn list_chapters() -> Vec<TourPage> {
             TourSection::BuddyListAndHome,
             examples::start,
             "getting-started#start-chat",
-            gettextrs::gettext("Start a conversation"),
-            gettextrs::gettext(
+            gettext("Start a conversation"),
+            gettext(
                 "Use the plus button at the top of the list to message someone, create a room or \
                  space, or join by address.",
             ),
@@ -156,8 +151,8 @@ fn conversation_chapters() -> Vec<TourPage> {
             TourSection::Conversations,
             examples::tabs,
             "conversations#tabs",
-            gettextrs::gettext("Windows and tabs"),
-            gettextrs::gettext(
+            gettext("Windows and tabs"),
+            gettext(
                 "Each conversation opens in a tab. Drag any tab out to detach it into its own \
                  window.",
             ),
@@ -167,8 +162,8 @@ fn conversation_chapters() -> Vec<TourPage> {
             TourSection::Conversations,
             examples::panels,
             "panels",
-            gettextrs::gettext("Side panel"),
-            gettextrs::gettext(
+            gettext("Side panel"),
+            gettext(
                 "Open the side panel from the header bar to browse members, threads, and pinned \
                  messages alongside the chat.",
             ),
@@ -178,8 +173,8 @@ fn conversation_chapters() -> Vec<TourPage> {
             TourSection::Conversations,
             examples::composer,
             "composer#write",
-            gettextrs::gettext("Write a message"),
-            gettextrs::gettext(
+            gettext("Write a message"),
+            gettext(
                 "Press Enter to send, @ to mention someone, or / for slash commands. Use the \
                  toolbar buttons to format text, attach files, or start a poll.",
             ),
@@ -189,8 +184,8 @@ fn conversation_chapters() -> Vec<TourPage> {
             TourSection::Conversations,
             examples::expression,
             "composer#expression",
-            gettextrs::gettext("Emoji, GIFs, stickers, and search"),
-            gettextrs::gettext(
+            gettext("Emoji, GIFs, stickers, and search"),
+            gettext(
                 "Insert emoji, GIFs, and stickers, or search the web for links and images from \
                  one menu.",
             ),
@@ -200,8 +195,8 @@ fn conversation_chapters() -> Vec<TourPage> {
             TourSection::Conversations,
             examples::attachments,
             "composer#attach",
-            gettextrs::gettext("Send images and files"),
-            gettextrs::gettext(
+            gettext("Send images and files"),
+            gettext(
                 "Drop files, paste images, or use the attach button. You can review and remove \
                  items before sending.",
             ),
@@ -211,8 +206,8 @@ fn conversation_chapters() -> Vec<TourPage> {
             TourSection::Conversations,
             examples::reactions,
             "conversations#answer",
-            gettextrs::gettext("React and reply"),
-            gettextrs::gettext(
+            gettext("React and reply"),
+            gettext(
                 "Hover over a message to react, reply, or open its menu to edit, forward, copy, \
                  pin, or delete.",
             ),
@@ -222,8 +217,8 @@ fn conversation_chapters() -> Vec<TourPage> {
             TourSection::Conversations,
             examples::threads,
             "rooms-spaces-threads#threads",
-            gettextrs::gettext("Threads"),
-            gettextrs::gettext(
+            gettext("Threads"),
+            gettext(
                 "Threads keep replies organized in a side panel. Select the reply count under a \
                  message to open its thread.",
             ),
@@ -233,8 +228,8 @@ fn conversation_chapters() -> Vec<TourPage> {
             TourSection::Conversations,
             examples::find,
             "conversations#find",
-            gettextrs::gettext("Search and History"),
-            gettextrs::gettext(
+            gettext("Search and History"),
+            gettext(
                 "Search within a conversation or across all rooms, or jump to a specific date. \
                  Cached messages remain searchable offline.",
             ),
@@ -249,8 +244,8 @@ fn account_chapters() -> Vec<TourPage> {
             TourSection::AccountAndSettings,
             examples::people,
             "people",
-            gettextrs::gettext("People"),
-            gettextrs::gettext(
+            gettext("People"),
+            gettext(
                 "Select an avatar to open a profile, set private nicknames and notes, or link \
                  multiple accounts for the same contact.",
             ),
@@ -260,8 +255,8 @@ fn account_chapters() -> Vec<TourPage> {
             TourSection::AccountAndSettings,
             examples::room_settings,
             "room-settings",
-            gettextrs::gettext("Room settings"),
-            gettextrs::gettext(
+            gettext("Room settings"),
+            gettext(
                 "Configure each room's details, access rules, notifications, appearance, and \
                  permissions. Moderators can manage bans and log moderation reasons.",
             ),
@@ -270,14 +265,14 @@ fn account_chapters() -> Vec<TourPage> {
             id: "encryption",
             section: TourSection::AccountAndSettings,
             example: examples::encryption,
-            title: gettextrs::gettext("End-to-end encryption"),
-            body: gettextrs::gettext(
+            title: gettext("End-to-end encryption"),
+            body: gettext(
                 "Messages are end-to-end encrypted so only participants can read them. Create and \
                  save a recovery key to unlock message history on new devices.",
             ),
             help: "encryption",
             actions: vec![PageAction {
-                label: gettextrs::gettext("Create a Recovery Key"),
+                label: gettext("Create a Recovery Key"),
                 action_name: "app.security",
                 suggested: false,
             }],
@@ -287,8 +282,8 @@ fn account_chapters() -> Vec<TourPage> {
             TourSection::AccountAndSettings,
             examples::notifications,
             "notifications",
-            gettextrs::gettext("Notifications and sounds"),
-            gettextrs::gettext(
+            gettext("Notifications and sounds"),
+            gettext(
                 "Customize notifications globally or per room, set highlight keywords, and choose \
                  sounds for different events.",
             ),
@@ -297,14 +292,14 @@ fn account_chapters() -> Vec<TourPage> {
             id: "make-it-yours",
             section: TourSection::AccountAndSettings,
             example: examples::make_it_yours,
-            title: gettextrs::gettext("Customize appearance"),
-            body: gettextrs::gettext(
+            title: gettext("Customize appearance"),
+            body: gettext(
                 "Choose a window layout, skin, message style, and interface size in Settings. \
                  Rooms can also use custom colors and backgrounds.",
             ),
             help: "appearance",
             actions: vec![PageAction {
-                label: gettextrs::gettext("Choose a Layout"),
+                label: gettext("Choose a Layout"),
                 action_name: "app.choose-layout",
                 suggested: false,
             }],
@@ -314,21 +309,21 @@ fn account_chapters() -> Vec<TourPage> {
             TourSection::AccountAndSettings,
             examples::words,
             "window-tour#words",
-            gettextrs::gettext("Matrix terms"),
-            gettextrs::gettext("Key terms used on the Matrix network."),
+            gettext("Matrix terms"),
+            gettext("Key terms used on the Matrix network."),
         ),
         TourPage {
             id: "help",
             section: TourSection::AccountAndSettings,
             example: examples::help,
-            title: gettextrs::gettext("Settings and help"),
-            body: gettextrs::gettext(
+            title: gettext("Settings and help"),
+            body: gettext(
                 "Open the main menu for Profiles, Settings, and Help. Use Help to read the manual \
                  or replay tours. Press Ctrl+? for keyboard shortcuts.",
             ),
             help: "index",
             actions: vec![PageAction {
-                label: gettextrs::gettext("Open Settings"),
+                label: gettext("Open Settings"),
                 action_name: "app.preferences",
                 suggested: true,
             }],

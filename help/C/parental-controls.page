@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ceearrbee <hello@breve.im> -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<page xmlns="http://projectmallard.org/1.0/"
+      type="topic" id="parental-controls">
+  <info>
+    <link type="guide" xref="index" group="care"/>
+    <title type="sort">20</title>
+    <desc>Limit who can reach a child's account and what Breve shows, behind a
+    parent password.</desc>
+  </info>
+
+  <title>Parental Controls</title>
+
+  <p>Open <gui>Settings</gui> and choose <gui>Parental Controls</gui>. Set a
+  parent password, and every limit turns on at once. Invites waiting then are
+  declined, and the allowed hours start. After that, the tab and
+  every limit stay locked until you enter the password. It locks again after
+  10 minutes, or when Settings closes. While the tab is unlocked, no limit asks
+  for the password anywhere in Breve, so choose <gui>Lock Now</gui> when you're
+  done. After five wrong tries in a row, the
+  next try waits 30 seconds.</p>
+
+  <section id="limits">
+    <title>The limits</title>
+    <terms>
+      <item>
+        <title><gui>Contact</gui></title>
+        <p>Every invite is blocked through your homeserver, and Breve declines
+        any that still arrive. Joining rooms, public rooms, links to rooms and
+        requests to join are turned off. So are new conversations, the search
+        for people and the list of bridges. Making a room public, listing it in
+        the directory, or letting more people join or read it needs the
+        password. So does accepting a request to join. Accepting an
+        invite that gets through needs no password.</p>
+      </item>
+      <item>
+        <title><gui>Content</gui></title>
+        <p>Pictures and videos show only in private rooms, and invites show no
+        pictures. Link previews, GIF search, web search and adding stickers from
+        a message or another room are off. Links show as text but don't open, and files
+        don't open in other apps. Widgets and integrations don't open. Showing,
+        saving, opening or forwarding a hidden picture or video needs the
+        password. So does exporting a conversation from a public room.</p>
+      </item>
+      <item>
+        <title><gui>Personal Details</gui></title>
+        <p>Sharing a location is off. The account stays hidden: others see it
+        as offline, with no typing notice and only private read receipts. The
+        name, picture, time zone, status, email and phone can't change.</p>
+      </item>
+      <item>
+        <title><gui>Account</gui></title>
+        <p>Signing in, adding an account, opening the homeserver's account
+        page, opening the <gui>Profiles</gui> dialog, signing out, signing out another device,
+        resetting the identity, changing recovery, importing or exporting keys,
+        linking a device, changing the account password, deleting the account
+        and Import Settings all ask for the parent password.</p>
+      </item>
+      <item>
+        <title><gui>Allowed hours</gui></title>
+        <p>The same hour in <gui>From</gui> and <gui>Until</gui> keeps Breve
+        open all day, and an earlier <gui>Until</gui> means the next day.
+        Outside these hours, Breve shows a page in place of the buddy list
+        and the conversations, and sends no notifications. Messages still
+        arrive, so nothing is lost. A reply typed into a notification isn't
+        sent. The hours start at 07:00 to 20:00.
+        <gui>Different hours on weekends</gui> sets other hours for Saturday
+        and Sunday. Breve shows a notice in the last 5 minutes and keeps your
+        drafts. On the page that Breve shows outside the hours, <gui>One More
+        Hour…</gui> asks for the parent password and opens Breve for an
+        hour.</p>
+      </item>
+    </terms>
+    <p>When a limit stops something, choose <gui>Unlock…</gui> and enter the
+    password. That allows one action, and the limit stays on. An action with
+    several steps can ask more than once. Accepting a blocked invite and
+    importing a sticker pack from a room you haven't joined have no
+    <gui>Unlock…</gui>, so turn off their limits first.</p>
+    <p>Blocking a person, leaving a room, reporting a message, a person or a
+    room, and turning notifications off never need the password.</p>
+    <p>Turn off one limit with its switch, or every limit with the
+    <gui>Parental Controls</gui> switch at the top, which keeps the password.
+    <gui>Remove Password and
+    Turn Off</gui> deletes the password and lifts every limit.</p>
+  </section>
+
+  <section id="allowlist">
+    <title>Allowing invites from some people</title>
+    <p>Keep <gui>Block all invites</gui> on. With it off, every invite gets
+    through and the list does nothing. Under <gui>Allowed Invites</gui>,
+    <gui>Allow invites only from these people and servers</gui> takes Matrix IDs, such as <code>@alice:example.org</code>, and
+    server names, where <code>*</code> stands for any text. This list uses an
+    unfinished Matrix feature (MSC4155), and a homeserver may ignore it. Breve
+    then declines other invites itself, but only while it runs. An invite from
+    a person on the list still shows a notification.</p>
+    <p>While invites are blocked, these limits replace any invite rules that
+    another app stored on the account. Breve keeps those rules. After the
+    limit is turned off, it puts them back the next time that account is open
+    in this copy of Breve.</p>
+  </section>
+
+  <section id="protection">
+    <title>Protecting the limits with an administrator password</title>
+    <p>Without protection, the limits live in this computer account's
+    keyring, and anyone who uses the account can delete them. Under
+    <gui>Administrator Protection</gui>, choose <gui>Protect…</gui> and enter
+    an administrator password. Breve then writes the parent key to
+    <file>/etc/breve/parental.json</file>, which only an administrator can
+    change. In the Flatpak, Breve shows a command to paste in a terminal
+    instead.</p>
+    <p>Once it's protected, Breve only accepts limits that the parent password
+    signed. If the keyring item is deleted or changed, every limit turns on.
+    To change or remove the parent password, remove the protection
+    first.</p>
+    <p>The protection covers every user of this computer. For a user whose
+    limits the parent password hasn't set, Breve turns every limit on.</p>
+    <note>
+      <p>The child's computer account must not be an administrator, or the
+      child can delete the file too.</p>
+    </note>
+  </section>
+
+  <section id="limits-of-the-lock">
+    <title>What the lock doesn't stop</title>
+    <p>The lock only stops someone using Breve on this computer. It doesn't stop
+    another Matrix app, another computer, or an administrator. Without
+    protection, it doesn't stop a person who deletes the <em>Breve parental
+    controls</em> item from the keyring. With protection, someone can still
+    put back an older copy of the limits that the parent password once
+    signed. A person who can start Breve with <file>/etc/breve</file> hidden,
+    such as in a container, or in the Flatpak with <cmd>flatpak
+    override</cmd>, and who also deletes the keyring item, turns the
+    limits off. A short parent password can be guessed by trying many on
+    another computer, so use one that's long. The 30-second wait after five
+    wrong tries starts over when Breve is restarted.</p>
+  </section>
+
+  <section id="forgotten">
+    <title>If the password is forgotten or the item is damaged</title>
+    <p>If the parent password is forgotten, or the keyring item is damaged,
+    every limit stays on and no password unlocks it. To start over:</p>
+    <steps>
+      <item><p>If the limits are protected, have an administrator run
+      <cmd>sudo rm /etc/breve/parental.json</cmd> in a terminal.</p></item>
+      <item><p>Delete the <em>Breve parental controls</em> item with a keyring
+      app such as Passwords and Keys.</p></item>
+      <item><p>Start Breve again, then set a new password.</p></item>
+    </steps>
+  </section>
+
+  <section id="what-else">
+    <title>What else applies</title>
+    <p>A new or separate profile starts with the same limits, and signing in
+    to any account asks for the parent password. A change to the limits
+    reaches another open Breve profile within a minute. The allowed hours
+    follow the computer's time zone, whatever <code>TZ</code> says. Outside
+    the allowed hours, every Breve window but Settings hides, and open
+    dialogs close. While the <gui>Parental Controls</gui> switch is on,
+    <gui>Show advanced options</gui> is off and its switch is gone. Settings
+    that a limit overrides say <gui>Set by a parent</gui>.</p>
+    <p>To keep other chat apps off this computer, use GNOME Parental Controls
+    (malcontent).</p>
+  </section>
+
+  <section id="server">
+    <title>On your own homeserver</title>
+    <p>If you run the homeserver, it can enforce more than Breve can:</p>
+    <list>
+      <item><p>Close sign-ups, so only accounts you make exist.</p></item>
+      <item><p>Allow federation only with servers you trust.</p></item>
+      <item><p>On Synapse, set <code>msc4155_enabled</code> so the server itself
+      follows the invite list.</p></item>
+      <item><p>Turn off the user directory search for everyone outside the
+      server.</p></item>
+    </list>
+  </section>
+</page>

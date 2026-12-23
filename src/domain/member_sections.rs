@@ -1,11 +1,10 @@
-//! Member list sections, grouped by who can act. They come from [`Role`], which keeps the list
-//! and each row's role badge in agreement.
+//! They come from [`Role`], so the list and each row's role badge agree.
 
 use gettextrs::gettext;
 
 use crate::matrix::power::Role;
 
-/// Sections in list order, most power first. The discriminants are the sort keys.
+/// The discriminants are the sort keys, most power first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum Bucket {
     Owner = 0,
@@ -26,7 +25,6 @@ pub(crate) fn member_bucket(role: Role) -> Bucket {
 }
 
 impl Bucket {
-    /// Plural, even for a section with one member.
     pub(crate) fn label(self) -> String {
         match self {
             Self::Owner => gettext("Owners"),
@@ -44,11 +42,9 @@ impl Bucket {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum MemberOrder {
-    /// Power level, high first, then name.
     #[default]
     Role,
     Name,
-    /// Latest membership change first (join, invite, ban or leave), within the list shown.
     Newest,
 }
 

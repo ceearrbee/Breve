@@ -1,5 +1,3 @@
-//! Watches for typing notices and send failures in a room.
-
 use std::time::Duration;
 
 use matrix_sdk::ruma::{OwnedMxcUri, OwnedTransactionId};
@@ -10,7 +8,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 use super::finish_upload::{clear_cached, mxc_uri_of, FinishWatch};
 use super::{TypingReceiver, Typist};
 
-/// The SDK already excludes our own user. A task holds the handler guard until the receiver drops.
+/// A task holds the handler guard until the receiver drops.
 pub(crate) async fn watch_typing(room: Room) -> TypingReceiver {
     let (guard, mut typing_rx) = room.subscribe_to_typing_notifications();
     let (tx, rx) = mpsc::unbounded_channel();
@@ -37,7 +35,6 @@ pub(crate) async fn watch_typing(room: Room) -> TypingReceiver {
                         break;
                     }
                 }
-                // Lost updates are harmless. The next event holds the full set.
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => break,
             }
@@ -50,7 +47,6 @@ pub(crate) type SendErrorReceiver = UnboundedReceiver<bool>;
 
 pub(crate) const MAX_RESEND_PAUSE: Duration = Duration::from_mins(5);
 
-/// Backs off with consecutive `failures`. A rate limit supplies its own pause.
 pub(crate) fn resend_pause(retry_after: Option<Duration>, failures: u32) -> Duration {
     let doubled = || {
         let exponent = failures.saturating_sub(1).min(16);
@@ -61,21 +57,18 @@ pub(crate) fn resend_pause(retry_after: Option<Duration>, failures: u32) -> Dura
         .min(MAX_RESEND_PAUSE)
 }
 
-/// Sends one flag per send failure for a toast, while rows read their own send state. A
-/// recoverable error stops the queue until `set_enabled`, which this calls after [`resend_pause`].
+/// A recoverable error stops the queue until `set_enabled`, which this calls after
+/// [`resend_pause`].
 pub(crate) async fn watch_send_errors(room: Room) -> SendErrorReceiver {
     let (tx, rx) = mpsc::unbounded_channel();
-    // The room queue holds the client weakly. This task keeps no client, only the media store,
-    // for repairing a stopped send.
+    // The room queue holds the client weakly. This task must keep no client, only the media store.
     let queue = room.send_queue();
     let media = room.client().media_store().clone();
-    // A send that stopped before this watch, as before a restart.
     if super::finish_upload::repair_stored(&room).await > 0 {
         queue.set_enabled(true);
     }
     drop(room);
     let Ok((_echoes, updates)) = queue.subscribe().await else {
-        // With no subscription (storage error), return an inert receiver.
         return rx;
     };
     crate::support::runtime::spawn_detached(follow_sends(queue, media, updates, tx));
@@ -105,7 +98,6 @@ fn earliest(
     }
 }
 
-// Returns the repairs due at `now` and whether to re-enable the queue.
 fn at_deadline(
     finish: &mut FinishWatch,
     resume_at: &mut Option<std::time::Instant>,
@@ -130,7 +122,7 @@ async fn follow_sends(
     use std::time::Instant;
     let mut failures = 0_u32;
     let mut finish = FinishWatch::default();
-    // When the stopped queue restarts. Tracked as a deadline so repairs still run during the pause.
+    // A deadline, so repairs still run during the pause.
     let mut resume_at: Option<Instant> = None;
     loop {
         let due = earliest(finish.next_due(), resume_at);
@@ -198,7 +190,6 @@ pub(crate) async fn resume_sending(client: matrix_sdk::Client) {
     client.send_queue().set_enabled(true).await;
 }
 
-/// Outcome of a notification reply sent for a room with no open timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Delivery {
     Sent,
@@ -206,26 +197,28 @@ pub(crate) enum Delivery {
     Waiting,
 }
 
-/// Queues `body` and waits up to `limit` for the outcome. A recoverable error stops the room's
-/// queue. With no open timeline to restart it, this restarts it after [`resend_pause`].
-pub(crate) async fn send_text_tracked(room: &Room, body: String, limit: Duration) -> Delivery {
+/// A recoverable error stops the room's queue. With no open timeline to restart it, this restarts
+/// it after [`resend_pause`].
+pub(crate) async fn send_text_tracked(
+    room: &Room,
+    body: String,
+    thread: Option<&crate::matrix::notify_actions::NotifThread>,
+    limit: Duration,
+) -> Delivery {
     let queue = room.send_queue();
-    // Subscribe before the send to keep the answer from being lost.
     let Ok((_, mut updates)) = queue.subscribe().await else {
         return Delivery::Failed;
     };
-    let Ok(handle) = super::send::send_text(room, body.clone()).await else {
+    let Ok(handle) = super::send::send_text(room, body.clone(), thread).await else {
         return Delivery::Failed;
     };
-    // The handle hides its transaction ID. The local echo posts before the send returns, and a
-    // concurrent send can post one too. Ours is the echo with our text among those created at our
-    // handle's time.
+    // The handle hides its transaction ID, and a concurrent send can post an echo too. Ours has our
+    // text, at our handle's time.
     let mut early = Vec::new();
     while let Ok(update) = updates.try_recv() {
         early.push(update);
     }
     let echoes = early.iter().filter_map(|update| echo_of(update, &body));
-    // With no echo made with our handle, the message may still go out.
     let Some(mine) = own_echo(echoes, handle.created_at) else {
         return Delivery::Waiting;
     };
@@ -234,7 +227,6 @@ pub(crate) async fn send_text_tracked(room: &Room, body: String, limit: Duration
         .unwrap_or(Delivery::Waiting)
 }
 
-// An echo that isn't a sent event has no creation time.
 fn echo_of(
     update: &matrix_sdk::send_queue::RoomSendQueueUpdate,
     body: &str,
@@ -262,8 +254,6 @@ fn echo_of(
     })
 }
 
-// Waits for `mine`. A recoverable error re-enables `queue` after `resend_pause`, otherwise
-// `Failed`.
 async fn await_delivery(
     updates: &mut broadcast::Receiver<matrix_sdk::send_queue::RoomSendQueueUpdate>,
     early: Vec<matrix_sdk::send_queue::RoomSendQueueUpdate>,
@@ -333,8 +323,6 @@ fn has_body(event: &matrix_sdk::store::SerializableEventContent, body: &str) -> 
     )
 }
 
-// Our echo's transaction: the newest echo created at `created_at` that holds our text, else the
-// newest created then. Echoes from other times are not ours.
 fn own_echo<T>(
     echoes: impl Iterator<Item = Echo<T>>,
     created_at: matrix_sdk::ruma::MilliSecondsSinceUnixEpoch,
@@ -487,7 +475,8 @@ mod tests {
                 .mock_once()
                 .mount()
                 .await;
-            let delivery = send_text_tracked(&room, "hi".into(), Duration::from_secs(10)).await;
+            let delivery =
+                send_text_tracked(&room, "hi".into(), None, Duration::from_secs(10)).await;
             assert_eq!(delivery, Delivery::Sent);
         }
 
@@ -529,7 +518,8 @@ mod tests {
                 })))
                 .mount()
                 .await;
-            let delivery = send_text_tracked(&room, "hi".into(), Duration::from_secs(10)).await;
+            let delivery =
+                send_text_tracked(&room, "hi".into(), None, Duration::from_secs(10)).await;
             assert_eq!(delivery, Delivery::Failed);
         }
 
@@ -542,7 +532,8 @@ mod tests {
                 .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(5)))
                 .mount()
                 .await;
-            let delivery = send_text_tracked(&room, "hi".into(), Duration::from_millis(200)).await;
+            let delivery =
+                send_text_tracked(&room, "hi".into(), None, Duration::from_millis(200)).await;
             assert_eq!(delivery, Delivery::Waiting);
         }
     }

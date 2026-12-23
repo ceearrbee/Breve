@@ -1,4 +1,4 @@
-//! Mark All as Read and Mark Space as Read: the question, the work and the toasts.
+use gettextrs::gettext;
 
 use super::*;
 
@@ -21,37 +21,25 @@ fn result_notice(total: usize, failed: usize) -> String {
     )
 }
 
-/// Mark All as Read in the sort menu. Asks first, then marks every joined room with unread
-/// messages.
 pub(crate) fn mark_all_read(client: matrix_sdk::Client) {
     let ids = crate::matrix::bulk::unread_room_ids(&client);
     if ids.is_empty() {
-        crate::support::widgets::toast_in_active_window(&gettextrs::gettext(
-            "No unread conversations.",
-        ));
+        crate::support::widgets::toast_in_active_window(&gettext("No unread conversations."));
         return;
     }
-    let dialog = crate::support::widgets::alert(
-        Some(&gettextrs::gettext("Mark All as Read?")),
-        Some(&confirm_body(ids.len())),
-        &[
-            ("cancel", &gettextrs::gettext("Cancel")),
-            ("mark", &gettextrs::gettext("Mark as Read")),
-        ],
+    let dialog = crate::support::widgets::confirm_dialog(
+        &gettext("Mark All as Read?"),
+        &confirm_body(ids.len()),
+        &gettext("Mark as Read"),
+        adw::ResponseAppearance::Suggested,
+        move || mark_rooms_read_each(client, ids),
     );
-    dialog.set_response_appearance("mark", adw::ResponseAppearance::Suggested);
-    dialog.set_default_response(Some("cancel"));
-    dialog.connect_response(Some("mark"), move |_, _| {
-        mark_rooms_read_each(client.clone(), ids.clone());
-    });
     let parent = gtk::gio::Application::default()
         .and_downcast::<gtk::Application>()
         .and_then(|app| app.active_window());
     dialog.present(parent.as_ref());
 }
 
-// Uses each room's read receipt type: public where the account shares receipts, private
-// where the room keeps them private.
 fn mark_rooms_read_each(client: matrix_sdk::Client, ids: Vec<String>) {
     let total = ids.len();
     let (public, private) = crate::settings::split_by_receipts(ids);
@@ -75,9 +63,7 @@ pub(super) fn mark_space_read(space: &RoomObject) {
     };
     let session = crate::matrix::current_session_generation();
     glib::spawn_future_local(async move {
-        // The rooms of the sub-spaces too, less the direct messages.
         let held = sdk_room.clone();
-        // A panic was already reported, so no "No unread" toast follows it.
         let Ok(ids) = crate::support::runtime::spawn_tokio(async move {
             crate::matrix::space_bulk_room_ids(&held).await
         })
@@ -89,13 +75,10 @@ pub(super) fn mark_space_read(space: &RoomObject) {
         if !crate::matrix::session_is(session) {
             return;
         }
-        // Only the rooms with unread messages. The toast counts what changed.
         let client = sdk_room.client();
         let ids = only_unread(ids, &crate::matrix::bulk::unread_room_ids(&client));
         if ids.is_empty() {
-            crate::support::widgets::toast_in_active_window(&gettextrs::gettext(
-                "No unread conversations.",
-            ));
+            crate::support::widgets::toast_in_active_window(&gettext("No unread conversations."));
             return;
         }
         mark_rooms_read_each(client, ids);

@@ -1,6 +1,4 @@
-//! Moderation page of a profile opened in a room.
-//! The page stays open after a level change and shows the updated levels.
-
+use gettextrs::gettext;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
@@ -14,15 +12,10 @@ use crate::matrix::power::{self, Change, Committed, UserLevel};
 use crate::matrix::MemberInfo;
 use crate::moderation::{Action, Target};
 
-/// Adds the page once the permissions load and allow an action. A hidden page has no sidebar row.
 pub(super) fn add_page(shell: &SidebarWindow, room: Room, user_id: &str) {
     let page = adw::PreferencesPage::new();
-    shell.add_page(
-        &page,
-        &gettextrs::gettext("Moderation"),
-        "security-high-symbolic",
-    );
-    // Hide the page itself, which is what `sidebar_window` checks.
+    shell.add_page(&page, &gettext("Moderation"), "security-high-symbolic");
+    // `sidebar_window` checks the page's own visibility.
     page.set_visible(false);
     let Ok(uid) = OwnedUserId::try_from(user_id.to_owned()) else {
         return;
@@ -70,7 +63,7 @@ fn fill(
 ) {
     let target = target(info);
     let actions = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Actions"))
+        .title(gettext("Actions"))
         .build();
     if info.can_change_power {
         let standing = Standing {
@@ -134,7 +127,6 @@ fn fill(
     }
 }
 
-// Target named by nickname, else homeserver name, else user ID.
 fn target(info: &MemberInfo) -> Target {
     Target {
         user_id: info.user_id.clone(),
@@ -147,19 +139,19 @@ fn target(info: &MemberInfo) -> Target {
 
 fn action_title(action: Action) -> String {
     match action {
-        Action::Delete => gettextrs::gettext("Delete Recent Messages…"),
-        Action::Kick => gettextrs::gettext("Remove from Room…"),
-        Action::Ban => gettextrs::gettext("Ban…"),
-        Action::Unban => gettextrs::gettext("Unban…"),
+        Action::Delete => gettext("Delete Recent Messages…"),
+        Action::Kick => gettext("Remove from Room…"),
+        Action::Ban => gettext("Ban…"),
+        Action::Unban => gettext("Unban…"),
     }
 }
 
 fn action_subtitle(action: Action) -> String {
     match action {
-        Action::Delete => gettextrs::gettext("Up to 50 messages that this device has"),
-        Action::Kick => gettextrs::gettext("Remove from the room. They can join again."),
-        Action::Ban => gettextrs::gettext("Remove from the room. They can't join again."),
-        Action::Unban => gettextrs::gettext("Let them join the room again"),
+        Action::Delete => gettext("Up to 50 messages that this device has"),
+        Action::Kick => gettext("Remove from the room. They can join again."),
+        Action::Ban => gettext("Remove from the room. They can't join again."),
+        Action::Unban => gettext("Let them join the room again"),
     }
 }
 
@@ -173,7 +165,6 @@ fn action_row(title: &str, subtitle: &str) -> adw::ActionRow {
     row
 }
 
-// Room bot commands the user can send. `None` if the bot is off or takes none of them.
 fn bot_group(room: &Room, target: &Target, info: &MemberInfo) -> Option<adw::PreferencesGroup> {
     use crate::moderation::bot::{offers, BotAction};
     let room_id = room.room_id().as_str();
@@ -181,18 +172,18 @@ fn bot_group(room: &Room, target: &Target, info: &MemberInfo) -> Option<adw::Pre
         (
             info.can_ban,
             BotAction::Ban,
-            gettextrs::gettext("Send Bot Ban…"),
-            gettextrs::gettext("The bot bans this person in every room it protects"),
+            gettext("Send Bot Ban…"),
+            gettext("The bot bans this person in every room it protects"),
         ),
         (
             info.can_kick,
             BotAction::Kick,
-            gettextrs::gettext("Send Bot Remove…"),
-            gettextrs::gettext("The bot removes this person from every room it protects"),
+            gettext("Send Bot Remove…"),
+            gettext("The bot removes this person from every room it protects"),
         ),
     ];
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Moderation bot"))
+        .title(gettext("Moderation bot"))
         .build();
     let mut any = false;
     for (can, action, title, subtitle) in commands {
@@ -209,8 +200,8 @@ fn bot_group(room: &Room, target: &Target, info: &MemberInfo) -> Option<adw::Pre
     }
     if info.can_ban && crate::moderation::bot::list::has_list(room_id) {
         let row = action_row(
-            &gettextrs::gettext("Add to Ban List…"),
-            &gettextrs::gettext("Adds a ban rule for bots watching this list."),
+            &gettext("Add to Ban List…"),
+            &gettext("Adds a ban rule for bots watching this list."),
         );
         let (room, target) = (room.clone(), target.clone());
         row.connect_activated(move |row| {
@@ -235,8 +226,8 @@ struct PowerControls {
 impl PowerControls {
     fn new(window: &adw::Window, room: &Room, target: &Target, standing: Standing) -> Rc<Self> {
         let mute = adw::SwitchRow::builder()
-            .title(gettextrs::gettext("Mute in this room"))
-            .subtitle(gettextrs::gettext(
+            .title(gettext("Mute in this room"))
+            .subtitle(gettext(
                 "Can read, but can't send messages, reactions or polls. Name changes, typing notices and read receipts still work.",
             ))
             .build();

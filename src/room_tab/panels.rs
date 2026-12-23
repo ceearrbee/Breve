@@ -1,15 +1,9 @@
-//! Side panel of a room tab, which shows members, threads and pins one page at a time.
-//! It reopens at the page it showed last.
-
 use super::*;
 
-/// Panel width, in sp, from which the switcher shows full page names.
-/// Below that width, the switcher shows icons.
 pub(super) const SIDE_LABELS_FIT_SP: f64 = 390.0;
 
 const SIDE_LABEL_SP: f64 = 100.0;
 
-/// Width, in sp, at which the names of `pages` pages fit. [`SIDE_LABELS_FIT_SP`] covers three.
 pub(super) fn side_labels_fit_sp(pages: usize) -> f64 {
     let more = u32::try_from(pages.saturating_sub(3)).unwrap_or(u32::MAX);
     SIDE_LABELS_FIT_SP + SIDE_LABEL_SP * f64::from(more)
@@ -37,7 +31,6 @@ pub(super) fn side_labels_breakpoint_for(
     breakpoint
 }
 
-/// A thread open in the side panel has its own composer, so the main one hides.
 pub(super) fn is_main_composer_visible(
     panel_open: bool,
     page: Option<&str>,
@@ -46,8 +39,6 @@ pub(super) fn is_main_composer_visible(
     !(panel_open && page == Some("thread") && inner == Some("chat"))
 }
 
-/// Tab width, in sp, below which the side panel overlays the chat. It is the narrowest readable
-/// chat plus the narrowest side panel.
 pub(super) const SIDE_BESIDE_SP: f64 = 600.0;
 
 pub(super) fn side_over_breakpoint(split: &adw::OverlaySplitView) -> adw::Breakpoint {
@@ -84,7 +75,6 @@ impl RoomTab {
         )
     }
 
-    /// Runs again when the visible pages change, for example when a docked widget adds one.
     pub(super) fn update_side_labels(&self) {
         let imp = self.imp();
         let pages = imp.side_stack.pages();
@@ -103,7 +93,6 @@ impl RoomTab {
         self.imp().header_overflow.get()
     }
 
-    /// A bottom-pinned timeline is pinned again after the reflow.
     pub(super) fn close_side_panel(&self) {
         let imp = self.imp();
         let pinned = imp.chat_view.is_pinned();
@@ -149,10 +138,6 @@ impl RoomTab {
         if imp.panel_toggle.is_active() != open {
             imp.panel_toggle.set_active(open);
         }
-    }
-
-    pub(super) fn open_members_panel(&self) {
-        self.open_side_panel_at("participants");
     }
 
     pub(super) fn open_threads_panel(&self) {

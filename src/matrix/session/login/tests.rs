@@ -94,8 +94,7 @@ fn run<T>(work: impl std::future::Future<Output = T>) -> T {
 
 #[matrix_sdk_test::async_test]
 async fn test_revoke_asks_homeserver_logout() {
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_logout().ok().mock_once().mount().await;
     super::revoke_on_server(&client)
         .await
@@ -104,8 +103,7 @@ async fn test_revoke_asks_homeserver_logout() {
 
 #[matrix_sdk_test::async_test]
 async fn test_other_account_logged_out() {
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_logout().ok().mock_once().mount().await;
     let stored = matrix_sdk::ruma::user_id!("@stored:localhost");
     let device = client.device_id().expect("a device").to_owned();
@@ -121,8 +119,7 @@ async fn test_other_account_logged_out() {
 // The store holds the keys of the old device. The new token goes.
 #[matrix_sdk_test::async_test]
 async fn test_new_device_logged_out() {
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_logout().ok().mock_once().mount().await;
     let owner = client.user_id().expect("signed in").to_owned();
     let stored = matrix_sdk::ruma::device_id!("STOREDDEVICE");
@@ -132,8 +129,7 @@ async fn test_new_device_logged_out() {
 // An unknown session is already gone, and any other refusal is a failure the user must hear.
 #[matrix_sdk_test::async_test]
 async fn test_unknown_token_revoke_no_failure() {
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server
         .mock_logout()
         .error_unknown_token(false)
@@ -142,8 +138,7 @@ async fn test_unknown_token_revoke_no_failure() {
         .await;
     assert!(super::revoke_on_server(&client).await.is_ok());
 
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server
         .mock_logout()
         .respond_with(

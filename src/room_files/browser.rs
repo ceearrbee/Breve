@@ -1,6 +1,4 @@
-//! Files and Widgets is one browser dialog per room, with a Files and a Widgets tab. Escape and
-//! Ctrl+W close it. A tab reads the room the first time it shows.
-
+use gettextrs::gettext;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -31,7 +29,7 @@ impl Tab {
     }
 }
 
-// A tab reads once, on its first show. The Widgets tab then doesn't scan the files.
+// A tab reads on its first show, so the Widgets tab doesn't scan the files.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Loaded {
     files: bool,
@@ -48,7 +46,6 @@ impl Loaded {
     }
 }
 
-/// `on_action` runs for a request to go back to the conversation from a file.
 pub(crate) fn present(
     parent: &impl IsA<gtk::Widget>,
     room: matrix_sdk::Room,
@@ -79,29 +76,28 @@ fn build(
     stack.add_titled_with_icon(
         &files,
         Some(Tab::Files.name()),
-        &gettextrs::gettext("Files"),
+        &gettext("Files"),
         "folder-symbolic",
     );
     stack.add_titled_with_icon(
         &widgets,
         Some(Tab::Widgets.name()),
-        &gettextrs::gettext("Widgets"),
+        &gettext("Widgets"),
         "view-grid-symbolic",
     );
     let switcher = adw::InlineViewSwitcher::builder().stack(&stack).build();
     switcher
         .upcast_ref::<gtk::Widget>()
-        .update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        .update_property(&[gtk::accessible::Property::Label(&gettext(
             "Files or widgets",
         ))]);
-    let title = gettextrs::gettext("Files and Widgets");
+    let title = gettext("Files and Widgets");
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&adw::WindowTitle::new(&title, room_name)));
     header.pack_start(&switcher);
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
     toolbar.set_content(Some(&stack));
-    // A toast shows over the dialog instead of behind it on the chat window.
     let overlay = adw::ToastOverlay::new();
     overlay.set_child(Some(&toolbar));
     let dialog = adw::Dialog::builder()
@@ -118,7 +114,7 @@ fn build(
         .imp()
         .on_action
         .replace(Some(Rc::new(closing(&dialog, on_action))));
-    // Select the tab first, so that only the requested tab reads its room.
+    // Select the tab before connecting, so only the requested tab reads its room.
     stack.set_visible_child_name(tab.name());
     connect_tabs(&stack, &files, &widgets, room, room_name);
     connect_tips(&stack, &switcher);
@@ -129,8 +125,7 @@ fn build(
     dialog
 }
 
-// Each conversation action goes back to the chat and closes the dialog. The view lives inside the
-// dialog, so a strong dialog reference here would be a cycle.
+// The view lives inside the dialog, so a strong dialog reference here would be a cycle.
 fn closing(
     dialog: &adw::Dialog,
     on_action: impl Fn(Action, FileTarget) + 'static,
@@ -210,7 +205,6 @@ fn connect_tips(stack: &adw::ViewStack, switcher: &adw::InlineViewSwitcher) {
     stack.connect_visible_child_name_notify(shown);
 }
 
-// Below 500 sp the tabs show icons. The title keeps its room name.
 fn icons_breakpoint(switcher: &adw::InlineViewSwitcher) -> adw::Breakpoint {
     let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,

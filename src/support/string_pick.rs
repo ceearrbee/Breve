@@ -1,5 +1,4 @@
-//! Hooks of the string editor (`just strings-edit`), built only with feature `string-pick`.
-//! Ctrl+Shift+click on a widget sends its texts to `BREVE_STRING_PICK`. No text goes to the log.
+//! No picked text goes to the log.
 
 use std::io::Write;
 use std::os::unix::net::UnixStream;
@@ -10,12 +9,10 @@ use gtk::{gdk, gio, glib};
 
 const LOCALE_ENV: &str = "BREVE_DEV_LOCALEDIR";
 const PICK_ENV: &str = "BREVE_STRING_PICK";
-// Maximum texts one pick sends, from the widget up.
 const TEXTS: usize = 3;
 const DEPTH: usize = 6;
 const PICKED: &str = "string-picked";
 
-/// The preview's catalog directory (`BREVE_DEV_LOCALEDIR`), in place of the installed one.
 pub(crate) fn locale_dir() -> Option<PathBuf> {
     std::env::var_os(LOCALE_ENV).map(PathBuf::from)
 }
@@ -47,8 +44,6 @@ pub(crate) fn install() {
     windows.connect_items_changed(move |model, position, _, added| hook(model, position, added));
 }
 
-// Puts the picker on `window`. The window list names each new window once, where
-// it was added.
 fn watch(window: &gtk::Window, socket: PathBuf) {
     let click = gtk::GestureClick::new();
     click.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -94,7 +89,6 @@ fn pick_line(texts: &[String]) -> String {
     line
 }
 
-// Texts of `widget` and its ancestors, nearest first.
 fn texts_from(widget: &gtk::Widget) -> Vec<String> {
     let mut texts: Vec<String> = Vec::new();
     let mut at = Some(widget.clone());

@@ -1,4 +1,3 @@
-//! Tests for opening rooms and threads.
 //! A test application is never registered, so `windows()` is empty. Each test passes its own list.
 
 use super::*;
@@ -13,10 +12,7 @@ const LAYOUTS: [Placement; 4] = [
 ];
 
 fn application() -> (MatrixClientApplication, Vec<gtk::Window>) {
-    let app = MatrixClientApplication::new(
-        "io.github.ceearrbee.Breve.Test",
-        gio::ApplicationFlags::NON_UNIQUE,
-    );
+    let app = crate::test_support::breve_app();
     let main = MatrixClientWindow::new(&app);
     (app, vec![main.upcast()])
 }
@@ -309,7 +305,7 @@ fn thread_hit_opens_panel() {
     let tab = tabs(&windows, "!a:example.org").remove(0);
 
     let thread =
-        |room: &str, root: &str| crate::chat_window::thread_in_room_tab(&windows, room, root);
+        |room: &str, root: &str| crate::chat_window::thread_in_room_tab(&windows, room, root, None);
     assert_eq!(
         thread("!b:example.org", "$root:example.org"),
         Attempt::Missing
@@ -342,12 +338,9 @@ fn joined_room() -> (
     matrix_sdk::Room,
 ) {
     glib::MainContext::new().block_on(crate::test_support::on_runtime(async {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!open:localhost"),
-        )
-        .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!open:localhost"))
+                .await;
         (server, room)
     }))
 }
@@ -472,12 +465,15 @@ fn roster_open_ends_lookup_if_opened() {
     skip_without_gtk!();
     let (app, _windows) = application();
     let before = crate::support::generation::start_open();
-    app.open_from_roster(&room("!a:example.org", ""));
+    assert!(
+        !app.open_from_roster(&room("!a:example.org", "")),
+        "no session refuses"
+    );
     assert!(crate::support::generation::is_latest_open(before));
 
     let (_server, joined) = joined_room();
     let app = signed_in(&joined);
-    app.open_from_roster(&RoomObject::new(&joined));
+    assert!(app.open_from_roster(&RoomObject::new(&joined)));
     assert!(!crate::support::generation::is_latest_open(before));
 }
 
@@ -782,7 +778,67 @@ fn stale_alias_stamp_is_ignored() {
         crate::matrix::AliasOpens::Room(room.room_id().to_owned()),
         alias,
         Vec::new(),
-        crate::application::route::Asked::Link,
         stale,
     ));
+}
+
+#[test]
+fn message_open_starts_new_open() {
+    skip_without_gtk!();
+    let (app, _windows) = application();
+    let opened = Opened::default();
+    let before = crate::support::generation::start_open();
+
+    app.open_message_with("!a:example.org", "$m:example.org", keep(&opened));
+
+    assert!(!crate::support::generation::is_latest_open(before));
+    assert_eq!(
+        *opened.borrow(),
+        [("timeline", "$m:example.org".to_owned())]
+    );
+}
+
+#[test]
+fn refused_message_open_ends() {
+    skip_without_gtk!();
+    let (server, room) = joined_room();
+    let left = glib::MainContext::new().block_on(crate::test_support::on_runtime(async move {
+        let gone = matrix_sdk_test::LeftRoomBuilder::new(room.room_id());
+        server.sync_room(&room.client(), gone).await
+    }));
+    let app = signed_in(&left);
+    let opened = Opened::default();
+
+    app.open_message_with("!open:localhost", "$m:localhost", keep(&opened));
+
+    assert_eq!(std::rc::Rc::strong_count(&opened), 1, "no lookup waits");
+    assert!(opened.borrow().is_empty());
+}
+
+#[test]
+fn message_open_finds_its_thread() {
+    use matrix_sdk::ruma::{event_id, user_id};
+    skip_without_gtk!();
+    let (server, room) = joined_room();
+    let (_server, room) =
+        glib::MainContext::new().block_on(crate::test_support::on_runtime(async move {
+            let reply = matrix_sdk_test::event_factory::EventFactory::new()
+                .room(room.room_id())
+                .sender(user_id!("@bob:localhost"))
+                .text_msg("in the thread")
+                .in_thread(event_id!("$root:localhost"), event_id!("$root:localhost"))
+                .event_id(event_id!("$m:localhost"))
+                .into_event();
+            server.mock_room_event().ok(reply).mount().await;
+            (server, room)
+        }));
+    let app = signed_in(&room);
+    let opened = Opened::default();
+
+    app.open_message_with("!open:localhost", "$m:localhost", keep(&opened));
+
+    assert!(crate::test_support::pump_until(|| !opened
+        .borrow()
+        .is_empty()));
+    assert_eq!(*opened.borrow(), [("thread", "$root:localhost".to_owned())]);
 }

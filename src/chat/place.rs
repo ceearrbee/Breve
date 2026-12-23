@@ -1,6 +1,3 @@
-//! Per-room scroll position for this run. A reopened timeline (after a thread open or a room
-//! reopen) scrolls to the message at the top, at the same offset. At the bottom it stays there.
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -13,19 +10,13 @@ use crate::support::session_scope::{LocalScoped, LocalScopedKey};
 
 pub(super) mod return_place;
 
-/// How long an open looks for the saved message before it goes to the bottom.
 pub(super) const FIND_FOR: Duration = Duration::from_millis(600);
-// Frames a restore waits for its message's row.
 const SETTLE_TICKS: u32 = 5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Place {
     Bottom,
-    /// The message `event_id` had its top `offset` px under the top of the view.
-    At {
-        event_id: String,
-        offset: f64,
-    },
+    At { event_id: String, offset: f64 },
 }
 
 thread_local! {
@@ -37,7 +28,6 @@ pub(super) fn remember(room_id: &str, place: Place) {
     PLACES.with_borrow_mut(|places| places.insert(room_id.to_owned(), place));
 }
 
-/// The saved place of `room_id`, if the user wasn't at the bottom.
 pub(super) fn recall(room_id: &str) -> Option<(String, f64)> {
     PLACES.with_borrow(|places| match places.get(room_id) {
         Some(Place::At { event_id, offset }) => Some((event_id.clone(), *offset)),
@@ -45,8 +35,7 @@ pub(super) fn recall(room_id: &str) -> Option<(String, f64)> {
     })
 }
 
-/// `Bottom` while the timeline follows the newest message, else the first row whose bottom is below
-/// the top of the view. `rows` are (event ID, top, height) of each realized row, in any order.
+/// `rows` are (event ID, top, height) of each realized row, in any order.
 pub(super) fn place_of(pinned: bool, rows: &[(String, f64, f64)]) -> Option<Place> {
     if pinned {
         return Some(Place::Bottom);
@@ -61,11 +50,10 @@ pub(super) fn place_of(pinned: bool, rows: &[(String, f64, f64)]) -> Option<Plac
 }
 
 impl ChatView {
-    /// Threads, a timeline that didn't open and a view with no layout save nothing.
     pub(super) fn save_place(&self) {
         let imp = self.imp();
-        // A view at a message isn't a position in the live timeline. A walk back to a place
-        // hasn't reached it yet, so the saved place stays.
+        // A view at a message isn't a live position, and a walk back hasn't reached its place yet,
+        // so keep the saved one.
         if imp.is_thread.get()
             || imp.read.pending_place.borrow().is_some()
             || self.is_focused()
@@ -109,19 +97,13 @@ impl ChatView {
         place_of(imp.scroll.stick_bottom.get(), &rows)
     }
 
-    /// Returns whether a saved position of `room_id` is pending.
-    pub(super) fn arm_saved_place(&self, room_id: &str) -> bool {
-        self.imp().read.arm_place(recall(room_id))
-    }
-
-    /// Scrolls to the saved message once a batch contains it, then offsets it to its old height.
     pub(super) fn try_restore_place(&self) {
         let Some((event_id, offset)) = self.imp().read.pending_place.borrow().clone() else {
             return;
         };
         let list = self.imp().timeline_list.get();
-        // A collapsed anchor expands its run again, as it was when the place was saved. A
-        // collapsed leader shows at its place and its run stays collapsed.
+        // A collapsed anchor expands its run again, as when saved. A collapsed leader stays
+        // collapsed.
         let Some((position, _)) = self.loaded_or_revealed(&event_id, false) else {
             return;
         };
@@ -140,7 +122,6 @@ impl ChatView {
         });
     }
 
-    // `false` while the row isn't realized.
     fn settle_on(&self, event_id: &str, offset: f64) -> bool {
         let scrolled = self.imp().scrolled.get();
         let row = super::unread_jump::realized_rows(self.imp().timeline_list.upcast_ref())
@@ -160,11 +141,9 @@ impl ChatView {
         true
     }
 
-    /// After [`FIND_FOR`], an open that didn't find its saved message goes to the bottom. An
-    /// open after a trim walks back to the message instead.
     pub(super) fn arm_place_fallback(&self) {
         let weak = self.downgrade();
-        let round = self.imp().read.place_round();
+        let round = self.imp().read.place_round.get();
         glib::timeout_add_local_once(FIND_FOR, move || {
             if let Some(view) = weak.upgrade() {
                 view.place_missed(round);

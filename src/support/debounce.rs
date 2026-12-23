@@ -1,12 +1,7 @@
-//! Coalesces bursts of calls into one deferred run on the main loop. One sync tick can fire
-//! `items_changed` once per room, and an O(rooms) handler must not run per diff.
-
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-/// Wraps `f` so a burst of calls runs it once, `ms` milliseconds after the first
-/// call. A call after the run schedules a new one. Main context only.
 pub(crate) fn coalesce(ms: u64, f: impl Fn() + 'static) -> impl Fn() + 'static {
     let pending = Rc::new(Cell::new(false));
     let f = Rc::new(f);
@@ -23,8 +18,7 @@ pub(crate) fn coalesce(ms: u64, f: impl Fn() + 'static) -> impl Fn() + 'static {
     }
 }
 
-/// Runs `f` `ms` ms after the last call of a burst. Drags need it: `Gtk.Paned` reports
-/// every motion event, and the quiet after them is the release. Main context only.
+/// Drags need it: `Gtk.Paned` reports every motion event, and the quiet after them is the release.
 pub(crate) fn settle(ms: u64, f: impl Fn() + 'static) -> impl Fn() + 'static {
     let generation = Rc::new(crate::support::generation::Generation::default());
     let f = Rc::new(f);
@@ -33,7 +27,6 @@ pub(crate) fn settle(ms: u64, f: impl Fn() + 'static) -> impl Fn() + 'static {
         let generation = Rc::clone(&generation);
         let f = Rc::clone(&f);
         glib::timeout_add_local_once(Duration::from_millis(ms), move || {
-            // A later call already put the run off again.
             if generation.is_current(current) {
                 f();
             }
@@ -77,19 +70,15 @@ fn kept<T: Fn() + 'static>(
     }
 }
 
-/// [`settle`] for a save. [`flush_kept`] runs a pending save at quit, and the timer then
-/// does nothing.
 pub(crate) fn settle_kept(ms: u64, f: impl Fn() + 'static) -> impl Fn() + 'static {
     kept(f, move |run| settle(ms, run))
 }
 
-/// [`coalesce`] for a save, like [`settle_kept`].
 pub(crate) fn coalesce_kept(ms: u64, f: impl Fn() + 'static) -> impl Fn() + 'static {
     kept(f, move |run| coalesce(ms, run))
 }
 
-/// Runs each pending kept save at quit, when the main loop stops and its timer
-/// never fires.
+/// A kept save's timer never fires once the main loop stops at quit.
 pub(crate) fn flush_kept() {
     let runs: Vec<Rc<dyn Fn()>> =
         KEPT.with(|kept| kept.borrow().iter().filter_map(Weak::upgrade).collect());

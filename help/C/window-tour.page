@@ -13,23 +13,24 @@
 
   <p>Breve is laid out like a classic desktop messenger: your people and rooms
   sit in a list at the side, while each conversation opens in its own tab or
-  window. Here is how the pieces fit together.</p>
+  window.</p>
 
   <p>The first time you sign in, a welcome setup opens over the window (see
   <link xref="window-tour#setup"/>). Afterward, a card of first steps appears on
   Home, or above the buddy list if your layout doesn't use Home:</p>
 
   <list>
-    <item><p>Send a message.</p></item>
-    <item><p>Make a recovery key.</p></item>
-    <item><p>Verify this device.</p></item>
     <item><p>Start or join a conversation.</p></item>
-    <item><p>Select a layout.</p></item>
-    <item><p>Add your picture.</p></item>
+    <item><p>Send a message.</p></item>
+    <item><p>Add a profile picture.</p></item>
+    <item><p>Create a recovery key.</p></item>
+    <item><p>Verify this device, if it isn't verified yet.</p></item>
+    <item><p>Choose a layout.</p></item>
   </list>
 
-  <p>Each item checks itself off as you complete it. Click any item to jump right
-  to it, or select <gui>Close</gui> to hide the card.</p>
+  <p>Each item checks itself off as you complete it, except the one about
+  verifying this device, which disappears. Click an item with an arrow to open
+  it, or select <gui>Close</gui> to hide the card.</p>
 
   <media type="image" src="figures/first-steps.png">
     <p>The first steps card with two items completed.</p>
@@ -45,19 +46,21 @@
     <list>
       <item><p><gui>Words</gui> selects the vocabulary used for rooms, spaces,
       direct messages, and homeservers. Changing it offers <gui>Restart and
-      Continue</gui> so Breve restarts and resumes at <gui>Layout</gui>. See
+      Continue</gui> so Breve restarts and resumes at the next step. See
       <link xref="appearance#words"/>.</p></item>
+      <item><p><gui>Encryption</gui> verifies this device and turns on recovery.
+      It appears until both are done. Select <gui>Skip for Now</gui> if you want
+      to handle it later.</p></item>
+      <item><p><gui>Start a Conversation</gui> shows any pending invites and
+      offers <gui>New Direct Message</gui> and <gui>Join a Room</gui>. Each one
+      opens over the setup, which stays open.</p></item>
       <item><p><gui>Layout</gui> selects between Home and Classic, where each
       conversation opens in its own window.</p></item>
       <item><p><gui>Appearance</gui> selects your message style beside a live
       preview.</p></item>
-      <item><p><gui>Encryption</gui> appears only if this device isn't verified
-      yet. Select <gui>Skip for Now</gui> if you want to handle it later.</p></item>
-      <item><p><gui>Tour</gui> highlights the main parts of the window
+      <item><p><gui>Overview</gui> highlights the main parts of the window
       interactively.</p></item>
       <item><p><gui>Features</gui> summarizes what Breve can do by area.</p></item>
-      <item><p><gui>Start a Conversation</gui> shows any pending invites and
-      offers <gui>New Direct Message</gui> and <gui>Join a Room</gui>.</p></item>
     </list>
 
     <p>You can reopen this from <gui>Help</gui> in the main menu by
@@ -66,8 +69,9 @@
 
   <section id="walks">
     <title>Guided walkthroughs</title>
-    <p>The first time you open Home, a conversation, Room Settings, Settings, or
-    Requests, a card offers a quick walkthrough. Select <gui>Show Me</gui> to
+    <p>The first time you open Home, Room Settings, Settings, or Requests, a card
+    offers a walkthrough. The one for conversations waits until you have
+    sent a message. Select <gui>Show Me</gui> to
     take it or <gui>Not Now</gui> to dismiss it.</p>
 
     <p>To replay any walkthrough later, open <gui>Help</gui> in the main menu,

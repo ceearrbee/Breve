@@ -21,8 +21,7 @@ const LINES: usize = 250;
 fn rooms_with_history() -> (MatrixMockServer, Vec<matrix_sdk::Room>) {
     let context = glib::MainContext::new();
     context.block_on(crate::test_support::on_runtime(async {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server.mock_room_state_encryption().plain().mount().await;
         server
             .mock_room_messages()

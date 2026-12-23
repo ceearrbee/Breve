@@ -1,8 +1,6 @@
-//! Message box note for a changed identity in an encrypted room, one user at a time.
-//! The button asks first, then accepts or opens the profile. The link opens it to verify.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::ChatView;
 use crate::domain::identity_change::ChangeList;
@@ -43,7 +41,7 @@ impl ChatView {
             note.set_icon_name(Some("security-medium-symbolic"));
             note.set_title(&change.title());
             note.set_button_label(Some(&change.button()));
-            note.set_link_label(Some(&gettextrs::gettext("View Profile")));
+            note.set_link_label(Some(&gettext("View Profile")));
         }
         note.set_revealed(first.is_some());
     }
@@ -61,7 +59,6 @@ impl ChatView {
         }
     }
 
-    /// Explains what the change can mean and offers the profile, to verify the user.
     pub(super) fn accept_identity_change(&self) {
         let changed_at = self.imp().notices.identity_changed_at.get();
         if !crate::domain::identity_change::click_is_safe(changed_at, std::time::Instant::now()) {
@@ -81,8 +78,8 @@ impl ChatView {
             Some(&change.title()),
             Some(&change.consequence()),
             &[
-                ("cancel", &gettextrs::gettext("Cancel")),
-                ("profile", &gettextrs::gettext("View Profile")),
+                ("cancel", &gettext("Cancel")),
+                ("profile", &gettext("View Profile")),
                 ("accept", &change.button()),
             ],
         );
@@ -140,7 +137,7 @@ impl ChatView {
                         tracing::warn!(%error, "failed to accept new identity");
                         crate::support::widgets::toast_near(
                             view,
-                            &gettextrs::gettext("Breve couldn't accept the new identity"),
+                            &gettext("Breve couldn't accept the new identity"),
                         );
                     }
                 }

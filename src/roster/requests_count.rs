@@ -1,6 +1,3 @@
-//! Count on the Requests button and icon strip. It adds invites to you and knocks you can answer.
-//! An invite or knock change in the sync recounts from the store.
-
 use super::*;
 
 const RECOUNT_AFTER_MS: u64 = 500;
@@ -51,7 +48,6 @@ impl RosterView {
         }
     }
 
-    // Debounced by [`RECOUNT_AFTER_MS`], and a pending count covers this change too.
     fn recount_requests(&self) {
         let recount = self.imp().counts.requests_recount.get_or_init(|| {
             let view = self.downgrade();
@@ -67,8 +63,6 @@ impl RosterView {
         recount();
     }
 
-    // Counts the requests and tells each Requests window and knock banner to reload. It runs
-    // after the debounce. A burst gives one signal.
     fn count_requests(&self) {
         let imp = self.imp();
         let Some(client) = imp.client.borrow().clone() else {
@@ -80,7 +74,7 @@ impl RosterView {
             self.show_requests_waiting(crate::domain::requests_waiting::waiting(invites, knocks));
             return;
         }
-        // Each joined room is read from the store. Only a knock needs this.
+        // Each joined room is read from the store, which only a knock needs.
         let generation = crate::matrix::current_session_generation();
         crate::support::widgets::on_tokio_ok(
             self,
@@ -95,8 +89,6 @@ impl RosterView {
         }
         self.imp().counts.knocks_counted.set(Some(knocks));
         self.show_requests_waiting(crate::domain::requests_waiting::waiting(invites, knocks));
-        // Home lists the requests to join and reloads the knocks.
-        // An invite doesn't change any knock, and Home follows the invites itself.
         if let Some(home) = self.built_home() {
             home.refresh_requests();
         }

@@ -1,9 +1,7 @@
-//! Async work owned by a widget. The result reaches the widget only while it lives.
-
 use glib::prelude::ObjectExt;
 
-/// Awaits `work`, then gives its value to `then` if `owner` is still there. An async `#[weak]`
-/// capture holds a strong reference for the whole body, so this upgrades after the work.
+/// An async `#[weak]` capture holds a strong reference for the whole body, so this upgrades after
+/// the work.
 pub(crate) fn when_ready<W, T, Fut>(owner: &W, work: Fut, then: impl FnOnce(&W, T) + 'static)
 where
     W: glib::object::ObjectType,
@@ -19,8 +17,7 @@ where
     });
 }
 
-/// [`when_ready`] for a request that must complete even if `owner` goes meanwhile, such as an
-/// irreversible write. `gone` then takes the value and the result reaches the application.
+/// For a request that must complete even if `owner` goes meanwhile, such as an irreversible write.
 pub(crate) fn after_request<W, T, Fut>(
     owner: &W,
     work: Fut,
@@ -41,8 +38,6 @@ pub(crate) fn after_request<W, T, Fut>(
     });
 }
 
-/// Runs `work` on the tokio runtime and, if `owner` is still there when it ends, hands
-/// its value to `then` on the GTK thread, or `Err` if it panicked. See [`when_ready`].
 pub(crate) fn on_tokio<W, T, Fut>(
     owner: &W,
     work: Fut,
@@ -55,8 +50,6 @@ pub(crate) fn on_tokio<W, T, Fut>(
     when_ready(owner, crate::support::runtime::spawn_tokio(work), then);
 }
 
-/// [`on_tokio`] for work that returns a `Result`: a panic reaches `then` as its error and the
-/// error path clears the owner's state.
 pub(crate) fn on_tokio_try<W, T, E, Fut>(
     owner: &W,
     work: Fut,
@@ -70,8 +63,6 @@ pub(crate) fn on_tokio_try<W, T, E, Fut>(
     when_ready(owner, crate::support::runtime::spawn_tokio_try(work), then);
 }
 
-/// [`on_tokio`] for an owner with nothing to undo after a panic: `then` runs only
-/// with a value, and the user was already told.
 pub(crate) fn on_tokio_ok<W, T, Fut>(owner: &W, work: Fut, then: impl FnOnce(&W, T) + 'static)
 where
     W: glib::object::ObjectType,
@@ -85,8 +76,6 @@ where
     });
 }
 
-/// Whether `widget` is in a window on screen. A dialog for a result that arrives
-/// after its window closed has no parent to show over.
 pub(crate) fn shown(widget: &impl gtk::prelude::IsA<gtk::Widget>) -> bool {
     use gtk::prelude::WidgetExt;
     widget.root().is_some_and(|root| root.is_visible())

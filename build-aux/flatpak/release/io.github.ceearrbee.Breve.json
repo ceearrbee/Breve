@@ -15,6 +15,7 @@
     "--talk-name=org.freedesktop.Notifications",
     "--talk-name=org.kde.StatusNotifierWatcher",
     "--talk-name=com.canonical.Unity",
+    "--filesystem=host-etc:ro",
     "--env=RUST_BACKTRACE=1"
   ],
   "build-options": {
@@ -52,8 +53,7 @@
           "//": "`just release-pin` adds the commit of the tag, once the tag is in the public repository.",
           "type": "git",
           "url": "https://github.com/ceearrbee/Breve.git",
-          "tag": "v0.2.4",
-          "commit": "883e2f82a8cf4e99438b5cddd30c81143b65eca0"
+          "tag": "v0.3.0"
         },
         "cargo-sources.json"
       ]

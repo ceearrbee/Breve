@@ -1,5 +1,5 @@
-//! A room message as it reads after its last edit. The raw event has no edit in its content;
-//! surfaces that read it (a pin's line, a forward's text) take the newest edit from here.
+//! The raw event has no edit in its content, so surfaces that read it take the newest edit from
+//! here.
 
 use matrix_sdk::ruma::events::room::message::{
     MessageType, OriginalSyncRoomMessageEvent, Relation, RoomMessageEventContentWithoutRelation,
@@ -17,8 +17,8 @@ pub(super) fn room_message(
     }
 }
 
-/// `None` if `sender` sent an edit this device can't decrypt. The earlier text is out of date
-/// then. A sealed event from another user isn't an edit of it.
+/// `None` if `sender` sent an edit this device can't decrypt, as the earlier text is out of date. A
+/// sealed event from another user isn't an edit of it.
 pub(super) fn readable_edits(
     sender: &matrix_sdk::ruma::UserId,
     events: &[matrix_sdk::ruma::serde::Raw<AnySyncTimelineEvent>],
@@ -46,9 +46,8 @@ fn is_sealed_from(
     )
 }
 
-// New content of the newest edit of `original` that counts: only the sender can edit, and an edit
-// names the message it replaces. The new content may change the message type (an action into
-// text). Newest is the latest time, with the larger event ID breaking a tie.
+// Only the sender can edit. The new content may change the message type. The latest time wins, with
+// the larger event ID breaking a tie.
 fn latest_edit<'a>(
     original: &OriginalSyncRoomMessageEvent,
     edits: impl Iterator<Item = &'a OriginalSyncRoomMessageEvent>,
@@ -67,8 +66,6 @@ fn latest_edit<'a>(
         .map(|(_, new_content)| new_content)
 }
 
-/// The type of `original` after its last edit, from `edits` that can replace it and the edit the
-/// homeserver bundles with it, or its own type if unedited.
 pub(super) fn current_msgtype(
     original: &OriginalSyncRoomMessageEvent,
     edits: &[OriginalSyncRoomMessageEvent],

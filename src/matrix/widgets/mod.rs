@@ -1,6 +1,3 @@
-//! Matrix widgets are web pages attached to a room as state or kept in `m.widgets` account data.
-//! The code writes `io.element.widgets.layout` only with the required power level.
-
 mod account;
 pub(super) mod cache;
 mod kind;

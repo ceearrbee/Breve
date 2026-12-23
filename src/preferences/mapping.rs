@@ -1,19 +1,12 @@
-//! Combo rows with string values, such as skins, accents and search providers. Choice rows with a
-//! [`crate::settings::StoredChoice`] use [`crate::support::widgets::connect_combo_row`].
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use crate::settings::{row_of, value_at};
 
-/// Skins, in the order of the strings in `preferences.blp`.
 pub(super) const SKINS: [&str; 3] = ["breve", "gnome", "aero"];
 
-/// Accents, in the order of the strings in `preferences.blp`. A stored `#hex` isn't in the list and
-/// selects the first row.
 pub(super) const ACCENTS: [&str; 7] = ["auto", "blue", "teal", "green", "orange", "pink", "purple"];
 
-/// Seeds `row` from `current` and passes each string the user selects to `store`. `rows` holds the
-/// stored strings in row order, and a string it doesn't hold selects the first row.
 pub(super) fn setup_string_combo(
     row: &adw::ComboRow,
     rows: &'static [&'static str],
@@ -28,7 +21,6 @@ pub(super) fn setup_string_combo(
     });
 }
 
-/// Seeds `row` from `providers`, selecting `current`. `set` gets the chosen provider's ID.
 pub(super) fn setup_provider_combo(
     row: &adw::ComboRow,
     providers: &'static [crate::search::Provider],
@@ -53,11 +45,11 @@ pub(super) const TEXT_PRESETS: [f64; 5] = [75.0, 100.0, 150.0, 200.0, 300.0];
 
 pub(super) fn text_preset_labels() -> [String; 5] {
     [
-        gettextrs::gettext("Smaller (75%)"),
-        gettextrs::gettext("Default (100%)"),
-        gettextrs::gettext("Large (150%)"),
-        gettextrs::gettext("Larger (200%)"),
-        gettextrs::gettext("Huge (300%)"),
+        gettext("Smaller (75%)"),
+        gettext("Default (100%)"),
+        gettext("Large (150%)"),
+        gettext("Larger (200%)"),
+        gettext("Huge (300%)"),
     ]
 }
 

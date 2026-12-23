@@ -1,5 +1,4 @@
-//! Profiles: one account each, several open at once, each its own process.
-//! The default profile keeps every path and attribute from before profiles.
+//! The default profile keeps every path and keyring attribute from before profiles existed.
 
 pub(crate) mod account;
 pub(crate) mod keyring;
@@ -8,6 +7,7 @@ mod name;
 mod select;
 pub(crate) mod store;
 
+use gettextrs::gettext;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -46,19 +46,16 @@ impl Profile {
         self.isolated
     }
 
-    /// The D-Bus name. A Flatpak can own each name under its application ID.
     pub(crate) fn bus_id(&self) -> String {
         bus_id_of(self.name.as_ref())
     }
 
-    /// Desktop file ID and Wayland application ID. The shell matches each window to its profile's
-    /// launcher by it.
     pub(crate) fn desktop_id(&self) -> String {
         self.bus_id()
     }
 
-    /// The GLib program name, which GTK puts in `WM_CLASS` on X11. It equals the launcher's
-    /// `StartupWMClass`, and Cinnamon matches a Flatpak window to a launcher by it.
+    /// GTK puts the program name in `WM_CLASS` on X11. It must equal the launcher's
+    /// `StartupWMClass`, which Cinnamon uses to match a Flatpak window.
     pub(crate) fn program_name(&self) -> String {
         self.desktop_id()
     }
@@ -67,8 +64,6 @@ impl Profile {
         storage_key_of(self.name.as_ref())
     }
 
-    /// Directory under each root that the profiles share. An isolated profile shares nothing and
-    /// gets its own directory.
     pub(crate) fn shared_key(&self) -> PathBuf {
         if self.isolated {
             self.storage_key()
@@ -105,7 +100,7 @@ impl Profile {
 pub(crate) fn shown_name() -> String {
     let profile = current();
     if profile.is_default() {
-        gettextrs::gettext("Breve")
+        gettext("Breve")
     } else {
         profile.display_name()
     }
@@ -126,8 +121,6 @@ pub(crate) fn storage_key_of(name: Option<&ProfileName>) -> PathBuf {
     }
 }
 
-/// A label with control characters and outer spaces removed, at most
-/// [`LABEL_MAX`] characters long. `None` if nothing remains.
 pub(crate) fn clean_label(label: &str) -> Option<String> {
     let kept: String = label
         .chars()
@@ -151,8 +144,8 @@ pub(crate) fn note_launcher(present: bool) {
     HAS_LAUNCHER.store(present, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The desktop entry that a notification names. A profile without a launcher
-/// names the application's launcher, which the notification server can find.
+/// A profile without a launcher names the application's launcher, which the notification server can
+/// find.
 pub(crate) fn desktop_entry() -> String {
     entry_for(
         current(),
@@ -173,7 +166,7 @@ pub(crate) fn apply_program_name(profile: &Profile) {
     glib::set_prgname(Some(profile.program_name().as_str()));
 }
 
-/// The profile [`start`] picked, once per process. A read before `start` fixes the default.
+/// A read before `start` fixes the default profile.
 pub(crate) fn current() -> &'static Profile {
     CURRENT.get_or_init(Profile::default)
 }
@@ -185,7 +178,6 @@ pub(crate) const EXIT_BUSY: u8 = 3;
 pub(crate) enum OpenOutcome {
     Started,
     NoProfile,
-    /// Another process holds the profile, such as a delete in progress.
     Busy,
     Failed,
 }
@@ -193,7 +185,7 @@ pub(crate) enum OpenOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Watch {
     Running,
-    /// It stopped, with its exit code. `None` means a signal stopped it.
+    /// Exit code. `None` means a signal stopped it.
     Exited(Option<i32>),
 }
 
@@ -211,9 +203,8 @@ pub(crate) struct StartOptions {
     pub(crate) picker: bool,
 }
 
-/// Picks this process's profile from the command line and
-/// `BREVE_PROFILE`, before any directory or bus name is in use.
-/// An error stops the start without touching any file or bus.
+/// Runs before any directory or bus name is in use. An error stops the start without touching any
+/// file or bus.
 pub(crate) fn start(
     args: &[std::ffi::OsString],
     env: Option<&std::ffi::OsStr>,
@@ -233,7 +224,6 @@ pub(crate) fn start(
     })
 }
 
-// The profile a request names, or the starred one. `None` is the unnamed profile.
 fn named_by(asked: Option<Parsed>, roots: &store::Roots) -> Option<ProfileName> {
     match asked {
         None => store::default_name(roots),

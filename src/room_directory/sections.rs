@@ -1,6 +1,3 @@
-//! An empty field shows rooms of joined spaces that the user hasn't joined, and rooms the user
-//! looked at, in two sections. Each loads once per dialog, with a limit on requests.
-
 use adw::subclass::prelude::*;
 use futures_util::StreamExt;
 use matrix_sdk::ruma::{OwnedRoomOrAliasId, OwnedServerName, RoomOrAliasId};
@@ -9,10 +6,8 @@ use matrix_sdk::Client;
 use super::RoomDirectoryDialog;
 use crate::domain::directory::PublicRoom;
 
-// Maximum number of joined spaces whose rooms the section reads, and of rooms it shows.
 const SPACES_READ: usize = 3;
 const RUNG_ROOMS: usize = 8;
-// How many requests a section runs at once.
 const AT_ONCE: usize = 3;
 
 impl RoomDirectoryDialog {
@@ -34,7 +29,6 @@ impl RoomDirectoryDialog {
         self.refill();
     }
 
-    /// Both sections, once.
     pub(super) fn load_sections(&self) {
         if self.imp().sections_asked.replace(true) {
             return;
@@ -61,10 +55,8 @@ impl RoomDirectoryDialog {
     }
 }
 
-// A room with the servers a join of it goes through.
 type Routed = (PublicRoom, Vec<OwnedServerName>);
 
-// Each takes the route of its space, which the joined space's store knows.
 async fn space_rooms(client: &Client) -> Vec<Routed> {
     let spaces: Vec<matrix_sdk::Room> = client
         .joined_rooms()
@@ -118,8 +110,6 @@ async fn space_rooms(client: &Client) -> Vec<Routed> {
     out
 }
 
-// In the kept order. Each goes through its alias and the routes its entry keeps. A room that
-// doesn't answer is dropped.
 async fn looked_at(client: &Client, kept: Vec<String>) -> Vec<Routed> {
     let entries = crate::domain::directory::looked_at::entries(&kept);
     let rooms: Vec<Option<Routed>> =
@@ -127,7 +117,7 @@ async fn looked_at(client: &Client, kept: Vec<String>) -> Vec<Routed> {
             .map(|entry| {
                 let client = client.clone();
                 async move {
-                    // The ID first. An alias can move to another room or disappear.
+                    // The ID goes first. An alias can move to another room or disappear.
                     let target = OwnedRoomOrAliasId::try_from(entry.room_id.as_str()).ok()?;
                     let mut via: Vec<OwnedServerName> = entry
                         .via
@@ -143,7 +133,6 @@ async fn looked_at(client: &Client, kept: Vec<String>) -> Vec<Routed> {
                         }
                     }
                     let mut room = room_at(&client, &target, via.clone()).await?;
-                    // A room that no summary described keeps the alias it had.
                     if room.display_name == entry.room_id {
                         if let Some(alias) = entry.alias.as_deref().and_then(|alias| {
                             matrix_sdk::ruma::OwnedRoomAliasId::try_from(alias).ok()
@@ -161,7 +150,6 @@ async fn looked_at(client: &Client, kept: Vec<String>) -> Vec<Routed> {
     rooms.into_iter().flatten().collect()
 }
 
-/// Its room summary. An alias resolves to its room ID. An ID gives a row with only the ID.
 pub(super) async fn room_at(
     client: &Client,
     target: &RoomOrAliasId,

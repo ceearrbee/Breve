@@ -1,6 +1,3 @@
-//! Resets the account's cryptographic identity after losing the recovery key and every verified
-//! device. The SDK removes the backup and recovery and creates new cross-signing keys on a proof.
-
 use std::sync::Arc;
 
 use matrix_sdk::encryption::recovery::IdentityResetHandle;
@@ -22,7 +19,7 @@ impl std::fmt::Debug for IdentityReset {
     }
 }
 
-/// `None` with [`Confirm::Done`] means the homeserver asked for no proof and the reset is complete.
+/// `None` with [`Confirm::Done`] means no proof was asked and the reset is complete.
 pub(crate) async fn begin_identity_reset(
     client: &Client,
 ) -> Result<(Option<IdentityReset>, Confirm), EncryptionError> {
@@ -47,7 +44,6 @@ pub(crate) async fn begin_identity_reset(
     Ok((Some(IdentityReset(Arc::new(handle), approval)), confirm))
 }
 
-/// Without a proof (approval on the authorization server) the SDK polls until the approval arrives.
 pub(crate) async fn finish_identity_reset(
     client: &Client,
     reset: IdentityReset,
@@ -58,7 +54,7 @@ pub(crate) async fn finish_identity_reset(
     reset.0.reset(auth).await.map_err(EncryptionError::new)
 }
 
-/// An unknown answer (no sliding sync, slow homeserver) counts as yes.
+/// An unknown answer counts as yes.
 pub(crate) async fn has_encrypted_rooms(client: &Client) -> bool {
     left_encrypted_room(client)
         || client
@@ -68,7 +64,6 @@ pub(crate) async fn has_encrypted_rooms(client: &Client) -> bool {
             .unwrap_or(true)
 }
 
-// Left or banned encrypted rooms count. Their history is in the backup.
 fn left_encrypted_room(client: &Client) -> bool {
     client
         .rooms_filtered(RoomStateFilter::LEFT | RoomStateFilter::BANNED)
@@ -116,16 +111,14 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_unknown_answer_counts_as_encrypted() {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         // No joined room and no sliding-sync mock. The SDK can't answer.
         assert!(super::has_encrypted_rooms(&client).await);
     }
 
     #[matrix_sdk_test::async_test]
     async fn test_joined_room_encryption_found() {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_room_state_encryption()
             .encrypted()
@@ -141,8 +134,7 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_left_room_encryption_found() {
         use matrix_sdk_test::{event_factory::EventFactory, LeftRoomBuilder};
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let encryption = EventFactory::new()
             .sender(*crate::support::test_users::ALICE)
             .room_encryption();
@@ -159,8 +151,7 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_banned_room_counts_as_left() {
         use matrix_sdk_test::{event_factory::EventFactory, LeftRoomBuilder};
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let encryption = EventFactory::new()
             .sender(*crate::support::test_users::ALICE)
             .room_encryption();

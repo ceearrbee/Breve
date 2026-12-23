@@ -1,5 +1,4 @@
-//! Pages older history from `/messages` straight to the caller, bypassing the event cache so an
-//! open timeline doesn't grow. The SDK decrypts each event this device has a key for.
+//! Bypasses the event cache so an open timeline doesn't grow.
 
 use std::collections::HashMap;
 
@@ -14,12 +13,10 @@ use matrix_sdk::Room;
 #[derive(Debug)]
 pub(crate) struct HistoryPage {
     pub chunk: Vec<TimelineEvent>,
-    /// Member events a lazy-loading filter sends with the page.
     pub state: Vec<Raw<AnyStateEvent>>,
     pub next: Option<String>,
 }
 
-/// Pages back `limit` events from token `from` through `filter`. `None` starts at the newest.
 pub(crate) async fn page_back(
     room: &Room,
     from: Option<String>,
@@ -37,7 +34,7 @@ pub(crate) async fn page_back(
     })
 }
 
-/// A homeserver that echoes the given token would make a load ask forever, so that answer ends the
+/// A homeserver that echoes the given token would make a load ask forever, so that ends the
 /// history.
 pub(crate) fn next_token(previous: Option<&str>, end: Option<String>) -> Option<String> {
     end.filter(|end| previous != Some(end.as_str()))
@@ -46,7 +43,6 @@ pub(crate) fn next_token(previous: Option<&str>, end: Option<String>) -> Option<
 #[derive(Debug, Default)]
 pub(crate) struct SenderNames {
     known: HashMap<OwnedUserId, String>,
-    // Names from page member events, for members missing from the store.
     sent: HashMap<OwnedUserId, String>,
 }
 
@@ -61,8 +57,8 @@ impl SenderNames {
         }
     }
 
-    /// Resolves via the store, then a page member event, then the user ID. A name another member
-    /// also holds gets the user ID appended. Two senders never look the same.
+    /// A name another member also holds gets the user ID appended, so two senders never look the
+    /// same.
     pub(crate) async fn name(&mut self, room: &Room, user: &UserId) -> String {
         if let Some(name) = self.known.get(user) {
             return name.clone();
@@ -97,7 +93,7 @@ impl SenderNames {
 #[cfg(test)]
 mod tests {
     use matrix_sdk::ruma::{room_id, user_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use matrix_sdk_test::event_factory::EventFactory;
 
@@ -120,8 +116,7 @@ mod tests {
     #[async_test]
     async fn test_sender_name_page_or_id() {
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (_server, room) = crate::test_support::mock_server_room(room_id).await;
         let bob = user_id!("@bob:localhost");
         let member = EventFactory::new()
             .room(room_id)
@@ -139,8 +134,7 @@ mod tests {
     #[async_test]
     async fn test_page_senders_same_name_differ() {
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (_server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id);
         let (a, b) = (user_id!("@alice:localhost"), user_id!("@dave:localhost"));
         let mut names = SenderNames::default();
@@ -155,8 +149,7 @@ mod tests {
     #[async_test]
     async fn test_stored_members_same_name_differ() {
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let f = EventFactory::new().room(room_id);
         let (a, b) = (user_id!("@alice:localhost"), user_id!("@dave:localhost"));
         let room = server

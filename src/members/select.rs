@@ -1,5 +1,4 @@
-//! Selection in the member list: several people for one kick, ban or mute.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,15 +19,12 @@ pub(crate) struct Selection {
     on: Cell<bool>,
     // User IDs, which survive a reload.
     picked: RefCell<BTreeSet<String>>,
-    // Where a Shift range starts: the last person picked or dropped.
     anchor: RefCell<Option<String>>,
-    // The newest load has someone the user can remove, ban or mute.
     offered: Cell<bool>,
-    // Kicks or bans are on their way, so the action buttons wait. The flag stops the rest.
     running: RefCell<Option<Arc<AtomicBool>>>,
 }
 
-/// A grouped person has no single account, and the user ID under a name is what a ban acts on.
+/// `None` for a person with no single account. A ban acts on the user ID under a name.
 pub(super) fn account_of(item: &glib::Object) -> Option<MemberObject> {
     if let Some(person) = item.downcast_ref::<IdentityObject>() {
         return (!person.has_multiple_accounts())
@@ -38,8 +34,6 @@ pub(super) fn account_of(item: &glib::Object) -> Option<MemberObject> {
     item.downcast_ref::<MemberObject>().cloned()
 }
 
-/// False for the user's own account, over which they have none of these powers, and for a banned
-/// person, whom no button takes.
 pub(super) fn selectable(member: &MemberObject) -> bool {
     member.can_kick() || member.can_ban() || can_mute(member) || can_unmute(member)
 }
@@ -71,7 +65,6 @@ impl MembersView {
         imp.select_button
             .connect_clicked(weak!(self as view, move |_| {
                 view.start_selection(None);
-                // The button hides with the keyboard focus on it.
                 view.imp().members_list.grab_focus();
             }));
         imp.select_cancel
@@ -119,7 +112,6 @@ impl MembersView {
         self.show_selection();
     }
 
-    // Ends the selection, or a running kick or ban after the current person.
     fn cancel(&self) {
         let running = &self.imp().selection.running;
         if let Some(stop) = &*running.borrow() {
@@ -151,8 +143,7 @@ impl MembersView {
         }
     }
 
-    /// A press on the row of `member`. Returns false where it opens the profile, as without a
-    /// selection. `None` is a grouped person.
+    /// Returns false where the press opens the profile. A `member` of `None` is a grouped person.
     pub(super) fn row_pressed(&self, member: Option<&MemberObject>, state: ModifierType) -> bool {
         let extend = state.contains(ModifierType::SHIFT_MASK);
         let add = state.contains(ModifierType::CONTROL_MASK);
@@ -181,8 +172,6 @@ impl MembersView {
         selection.anchor.replace(Some(user_id));
     }
 
-    // Picks every account from the anchor to `member`, in the order on screen. Returns false where
-    // the anchor isn't on screen.
     fn pick_range(&self, member: &MemberObject) -> bool {
         let selection = &self.imp().selection;
         let Some(anchor) = selection.anchor.borrow().clone() else {
@@ -220,7 +209,7 @@ impl MembersView {
         true
     }
 
-    // Reads the store, so a person that the search hides stays in the count and in the action.
+    // Reads the store, so a person the search hides stays in the count and in the action.
     fn accounts(&self) -> Vec<MemberObject> {
         self.imp()
             .store
@@ -239,7 +228,6 @@ impl MembersView {
             .collect()
     }
 
-    /// After a load: drops the people who left or whom the user has no power over now.
     pub(super) fn refresh_selection(&self) {
         let accounts = self.accounts();
         let here: BTreeSet<String> = accounts
@@ -275,36 +263,36 @@ impl MembersView {
             .as_ref()
             .is_some_and(|stop| stop.load(Ordering::Relaxed));
         imp.select_count.set_label(&if idle {
-            gettextrs::gettext("{count} selected").replace("{count}", &people.len().to_string())
+            gettext("{count} selected").replace("{count}", &people.len().to_string())
         } else if stopping {
-            gettextrs::gettext("Stopping…")
+            gettext("Stopping…")
         } else {
-            gettextrs::gettext("Working…")
+            gettext("Working…")
         });
         imp.select_cancel.set_label(&if idle {
-            gettextrs::gettext("Cancel")
+            gettext("Cancel")
         } else {
-            gettextrs::gettext("Stop")
+            gettext("Stop")
         });
         for (button, label, takes) in [
             (
                 &imp.select_remove,
-                gettextrs::gettext("Remove ({count})…"),
+                gettext("Remove ({count})…"),
                 MemberObject::can_kick as fn(&MemberObject) -> bool,
             ),
             (
                 &imp.select_ban,
-                gettextrs::gettext("Ban ({count})…"),
+                gettext("Ban ({count})…"),
                 MemberObject::can_ban,
             ),
             (
                 &imp.select_mute,
-                gettextrs::gettext("Mute in Room ({count})…"),
+                gettext("Mute in Room ({count})…"),
                 can_mute,
             ),
             (
                 &imp.select_unmute,
-                gettextrs::gettext("Unmute in Room ({count})"),
+                gettext("Unmute in Room ({count})"),
                 can_unmute,
             ),
         ] {
@@ -326,7 +314,6 @@ impl MembersView {
         }
     }
 
-    /// Sets the check mark of `row`, also after a recycled row binds another person.
     pub(super) fn mark_row(&self, row: &MemberRow) {
         let account = row.account().filter(selectable);
         let picked = account.as_ref().is_some_and(|member| {
@@ -401,14 +388,13 @@ impl MembersView {
         })
     }
 
-    // `None` while another kick or ban runs.
     fn begin(&self) -> Option<Arc<AtomicBool>> {
         if self.imp().selection.running.borrow().is_some() {
             return None;
         }
         let stop = Arc::new(AtomicBool::new(false));
-        // A reload behind the dialog can end the selection, or make the pressed button insensitive
-        // so that the dialog can't give it the focus back.
+        // A reload behind the dialog can end the selection or make the pressed button insensitive,
+        // so the dialog can't return the focus to it.
         self.imp().selection.on.set(true);
         self.set_running(Some(stop.clone()));
         self.imp().select_cancel.grab_focus();
@@ -418,7 +404,6 @@ impl MembersView {
     fn finish(&self, room_id: &matrix_sdk::ruma::RoomId, done: &[OwnedUserId]) {
         self.set_running(None);
         self.drop_done(room_id, done);
-        // The list can have nobody left to pick from since the run began.
         if !self.imp().selection.offered.get() {
             self.end_selection();
         }
@@ -429,7 +414,6 @@ impl MembersView {
         self.show_selection();
     }
 
-    // The people it failed for stay selected.
     fn drop_done(&self, room_id: &matrix_sdk::ruma::RoomId, done: &[OwnedUserId]) {
         if done.is_empty() || !self.is_showing_room(room_id) {
             return;

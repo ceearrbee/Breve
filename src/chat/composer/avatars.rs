@@ -1,6 +1,3 @@
-//! Avatars for user mentions in the composer, drawn on the text view overlay over the space
-//! the Markdown link's `[` reserves (`mention_pill`). The buffer text stays unchanged.
-
 use adw::subclass::prelude::*;
 use gtk::prelude::*;
 
@@ -24,7 +21,6 @@ pub(in crate::chat) fn mention_user_id(text: &str, mention: &Mention) -> Option<
 }
 
 impl ChatView {
-    /// Waits for the composer to settle (edit, wrap, font change), with one wait at a time.
     pub(in crate::chat) fn queue_composer_avatars(&self) {
         if self.imp().composer.avatars_idle.borrow().is_some() {
             return;

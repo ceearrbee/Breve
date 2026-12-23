@@ -163,7 +163,7 @@ mod tests {
 
 #[cfg(test)]
 mod sdk_tests {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use serde_json::json;
     use wiremock::matchers::{method, path};
@@ -175,8 +175,7 @@ mod sdk_tests {
     async fn answer(
         template: ResponseTemplate,
     ) -> Result<super::PublicRoomsPage, super::DirectoryError> {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("POST"))
             .and(path("/_matrix/client/v3/publicRooms"))
             .respond_with(template)

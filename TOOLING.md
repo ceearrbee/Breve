@@ -9,8 +9,9 @@ Every check is an external, deterministic tool. They run in three places: the
 git hooks, `just check` on demand (plus `just validate` or `meson test` for the
 GNOME data files), and CI.
 
-- Every workflow runs only by hand (`gh workflow run NAME.yml`). Nothing runs
-  on a push or on a schedule.
+- Workflows run only by hand (`gh workflow run NAME.yml`), never on a push or a
+  schedule. `matrix-release-notify.yml` also runs when a release is published,
+  and `release.yml` starts it and `pages.yml` unless the release is a draft.
 - `.github/workflows/ci.yml` runs `just check` and `just validate` under Xvfb
   on Fedora 43. `just ci-local` runs the same steps in a local container.
 - `.github/workflows/nightly.yml` (Extra checks) builds the Flatpak with no
@@ -94,7 +95,7 @@ just hooks                # install the pre-commit, commit-msg and pre-push hook
 just check                # run everything once
 ```
 
-Three more housekeeping recipes:
+Housekeeping recipes:
 
 ```sh
 just release 0.2.0  "One line on what this release is."   # bump the version, open a changelog section
@@ -106,7 +107,7 @@ just prune                                                # delete all build out
 target directory, `target/`, so `just build` and `just check` compile each
 dependency once. The AppImage container keeps its own.
 
-Every build recipe first runs `build-aux/sweep.sh`, which keeps the tree clean.
+Every build recipe first runs `build-aux/sweep.sh`.
 Cargo names this crate's binaries anew for each lock file or toolchain change
 and never deletes the old ones. The sweep deletes:
 
@@ -185,7 +186,7 @@ and leaves that place alone. After applying, run `just ste` and `just check`.
 
 ### The string editor
 
-`just strings-edit` opens the same review in its own window. It writes the same
+`just strings-edit` opens the review in its own window. It writes the same
 `po/review.po`, so you can use it and a PO editor on one review.
 
 - The list on the left shows every string. Search by text, file or note, and

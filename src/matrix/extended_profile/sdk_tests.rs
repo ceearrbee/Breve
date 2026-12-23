@@ -254,7 +254,10 @@ async fn test_error_responses_are_failures() {
     let cases = [
         (coded(404, "M_UNRECOGNIZED"), Some(Reason::Unsupported)),
         (ResponseTemplate::new(404).set_body_string("<html>"), None),
-        (coded(429, "M_LIMIT_EXCEEDED"), Some(Reason::RateLimited)),
+        (
+            coded(429, "M_LIMIT_EXCEEDED"),
+            Some(Reason::RateLimited(None)),
+        ),
         (coded(403, "M_FORBIDDEN"), Some(Reason::ReadRefused)),
     ];
     for (answer, reason) in cases {

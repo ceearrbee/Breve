@@ -1,5 +1,4 @@
-//! How a user who left, was removed or was unbanned can rejoin, derived from the room's join rule.
-
+use gettextrs::gettext;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,27 +21,25 @@ impl Rejoin {
         }
     }
 
-    /// Wording for a user who is out of the room but not banned.
     pub(crate) fn words(self, name: &str) -> String {
         match self {
-            Self::Open => gettextrs::gettext("{name} can join the room again."),
-            Self::Space => gettextrs::gettext(
+            Self::Open => gettext("{name} can join the room again."),
+            Self::Space => gettext(
                 "{name} can join the room again if they're in a space that the room allows.",
             ),
-            Self::Invite => gettextrs::gettext("{name} needs an invite to join the room again."),
-            Self::Ask => gettextrs::gettext("{name} can ask to join the room again."),
+            Self::Invite => gettext("{name} needs an invite to join the room again."),
+            Self::Ask => gettext("{name} can ask to join the room again."),
             Self::Unknown => {
-                gettextrs::gettext("{name} can join the room again if the room's rules allow it.")
+                gettext("{name} can join the room again if the room's rules allow it.")
             }
         }
         .replace("{name}", name)
     }
 
-    /// Wording for several users.
     pub(crate) fn words_for_group(self) -> String {
         match self {
-            Self::Invite => gettextrs::gettext("They need an invite to join the room again."),
-            _ => self.words(&gettextrs::gettext("They")),
+            Self::Invite => gettext("They need an invite to join the room again."),
+            _ => self.words(&gettext("They")),
         }
     }
 }

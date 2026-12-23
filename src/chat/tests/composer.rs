@@ -1,5 +1,3 @@
-//! Composer tests: geometry at the room zoom, the send path, formatting and the typing bar.
-
 use adw::subclass::prelude::*;
 use gtk::prelude::*;
 
@@ -115,6 +113,46 @@ fn assert_lines_up(zoom: f64, family: Option<&str>) {
 }
 
 #[test]
+fn placeholder_clears_the_cursor() {
+    skip_without_gtk!();
+    for zoom in [1.0, 2.0] {
+        let ltr = placeholder_inset(zoom, gtk::TextDirection::Ltr);
+        let rtl = placeholder_inset(zoom, gtk::TextDirection::Rtl);
+        assert!(
+            (ltr - rtl).abs() <= 1.0,
+            "at {zoom}: left {ltr}, right {rtl}"
+        );
+    }
+}
+
+// Distance from the start edge. GTK gives no usable RTL cursor, so only LTR checks the cursor.
+fn placeholder_inset(zoom: f64, direction: gtk::TextDirection) -> f32 {
+    // Each test has its own process, so the global direction stays in this test.
+    gtk::Widget::set_default_direction(direction);
+    let (view, _window) = shown_view(zoom, None);
+    let imp = view.imp();
+    let field = imp.composer_field.get();
+    let natural = || field.measure(gtk::Orientation::Vertical, field.width()).1;
+    crate::test_support::pump_until(|| field.height() >= natural());
+    let frame = imp.composer_box.get().upcast::<gtk::Widget>();
+    let entry = imp.message_entry.get();
+    let area = bounds(&entry, &frame);
+    let label = bounds(&imp.composer_placeholder.get(), &frame);
+    if direction == gtk::TextDirection::Rtl {
+        return area.x() + area.width() - (label.x() + label.width());
+    }
+    let at = entry.iter_location(&entry.buffer().start_iter());
+    let (x, _) = entry.buffer_to_window_coords(gtk::TextWindowType::Widget, at.x(), at.y());
+    // The window coordinates leave out the CSS padding, which GTK adds as a text margin.
+    #[expect(deprecated)] // GTK 4.10 has no other reader of a node's padding
+    let inset = f32::from(entry.style_context().padding().left());
+    let cursor = area.x() + inset + f32::from(i16::try_from(x).expect("on screen"));
+    let gap = label.x() - cursor;
+    assert!(gap >= 3.0, "at {zoom}: cursor at {cursor}, gap {gap}");
+    label.x() - area.x()
+}
+
+#[test]
 fn composer_aligns_at_app_size() {
     skip_without_gtk!();
     assert_lines_up(1.0, None);
@@ -143,7 +181,6 @@ fn composer_aligns_in_bundled_font() {
     assert_lines_up(1.5, Some("Atkinson Hyperlegible"));
 }
 
-// Bounds of the field, attach button and send button in the composer row.
 fn row_bounds(
     view: &crate::chat::ChatView,
 ) -> (
@@ -177,6 +214,9 @@ fn wide_composer_is_one_line() {
 fn narrow_composer_field_over_buttons() {
     skip_without_gtk!();
     let (view, window) = shown_view_at(2.0, None, 360);
+    view.set_encrypted(Some(true), false);
+    let lock = view.imp().lock_button.get();
+    assert!(crate::test_support::pump_until(|| lock.width() > 0));
     assert!(window.width() <= 400, "the window is {}px", window.width());
     let (field, attach, send) = row_bounds(&view);
     for (name, button) in [("attach", attach), ("send", send)] {
@@ -201,6 +241,41 @@ fn composer_aligns_in_tall_font() {
         return;
     }
     assert_lines_up(1.5, Some("Noto Sans"));
+}
+
+#[test]
+fn lock_names_encryption_state() {
+    skip_without_gtk!();
+    let (view, _window) = shown_view(1.0, None);
+    let imp = view.imp();
+    let lock = imp.lock_button.get();
+    assert!(!lock.get_visible(), "unknown state claims nothing");
+    view.set_encrypted(Some(false), true);
+    assert_eq!(lock.tooltip_text().as_deref(), Some("Not encrypted"));
+    assert_eq!(
+        lock.icon_name().as_deref(),
+        Some("channel-insecure-symbolic")
+    );
+    view.set_encrypted(Some(true), false);
+    assert!(lock.get_visible());
+    assert_eq!(lock.tooltip_text().as_deref(), Some("Encrypted"));
+    assert!(
+        crate::test_support::pump_until(|| lock.width() > 0),
+        "the lock takes its place"
+    );
+    let frame = imp.composer_box.get().upcast::<gtk::Widget>();
+    let (field, attach, _) = row_bounds(&view);
+    let place = bounds(&lock, &frame);
+    assert!(
+        attach.x() + attach.width() <= place.x() && place.x() + place.width() <= field.x(),
+        "lock between attach and field"
+    );
+    view.show_verified_line(Some("You verified everyone here.".to_owned()));
+    assert!(imp.lock_verified.get_visible());
+    view.show_verified_line(None);
+    assert!(!imp.lock_verified.get_visible());
+    view.set_encrypted(None, false);
+    assert!(!lock.get_visible());
 }
 
 #[test]
@@ -480,7 +555,6 @@ fn typing_name_matches_word_size() {
     );
 }
 
-// The words around the names must stay whole.
 #[test]
 fn typing_pieces_split_around_names() {
     use crate::chat::timeline::typing_pieces;
@@ -555,7 +629,6 @@ fn wrap_selection_range_and_caret() {
     let (text, cursor) = wrap_selection("ab", 1, 1, "*", "*");
     assert_eq!(text, "a**b");
     assert_eq!(cursor, 2);
-    // Multi-byte characters are handled by character index, not byte.
     let (text, cursor) = wrap_selection("café", 0, 4, "`", "`");
     assert_eq!(text, "`café`");
     assert_eq!(cursor, 6);
@@ -603,12 +676,18 @@ fn extract_code_splits_fenced_blocks() {
 #[test]
 fn composer_prompt_states_encryption() {
     use crate::chat::composer::composer_prompt;
-    assert_eq!(composer_prompt(Some(true)), "Write an encrypted message…");
+    for public in [false, true] {
+        assert_eq!(
+            composer_prompt(Some(true), public),
+            "Write an encrypted message…"
+        );
+        assert_eq!(composer_prompt(None, public), "Write a message…");
+    }
     assert_eq!(
-        composer_prompt(Some(false)),
+        composer_prompt(Some(false), false),
         "Write a message (not encrypted)…"
     );
-    assert_eq!(composer_prompt(None), "Write a message…", "no claim");
+    assert_eq!(composer_prompt(Some(false), true), "Write a message…");
 }
 
 // A swatch needs a word as its name: a screen reader reads a hex value one character at a time.
@@ -851,7 +930,6 @@ fn quote_into_builds_attributed_blockquote() {
     );
 }
 
-// A redaction removes one message, and the dialog must not claim more.
 #[test]
 fn redact_dialog_states_scope() {
     use crate::chat::composer::redact_wording;

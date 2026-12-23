@@ -1,21 +1,19 @@
-//! Saved Messages window (name menu), one row per saved message.
-//! The first line shows only when the event cache has it.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
 use super::Saved;
 use crate::new_conversation::{form_window, set_page};
 
 pub(crate) fn present(parent: &impl IsA<gtk::Widget>, client: &Client) {
-    let window = form_window(&gettextrs::gettext("Saved Messages"));
+    let window = form_window(&gettext("Saved Messages"));
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::new();
     page.add(&group);
     set_page(&window, &page);
     let saved = super::list();
     if saved.is_empty() {
-        group.add(&crate::support::widgets::note_row(&gettextrs::gettext(
+        group.add(&crate::support::widgets::note_row(&gettext(
             "No saved messages. Select Add to Saved Messages in a message's menu.",
         )));
     }
@@ -23,7 +21,6 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>, client: &Client) {
     window.present(Some(parent));
 }
 
-// Rows per page. Each row reads the event cache once, and only opened pages cost reads.
 const PAGE: usize = 50;
 
 fn page_end(from: usize, total: usize) -> usize {
@@ -48,7 +45,7 @@ fn add_page(
         return first;
     }
     let more = adw::ButtonRow::builder()
-        .title(gettextrs::gettext("Show More"))
+        .title(gettext("Show More"))
         .build();
     let client = client.clone();
     more.connect_activated(glib::clone!(
@@ -58,7 +55,6 @@ fn add_page(
         group,
         move |more| {
             group.remove(more);
-            // Focus was on Show More, so move it to the first new row.
             if let Some(first) = add_page(&window, &group, &client, saved.clone(), end) {
                 first.grab_focus();
             }
@@ -68,11 +64,10 @@ fn add_page(
     first
 }
 
-// Cached name, else alias, else a placeholder. A raw room ID means nothing to the user.
 fn room_label(name: Option<String>, alias: Option<String>) -> String {
     name.filter(|name| !name.trim().is_empty())
         .or(alias)
-        .unwrap_or_else(|| gettextrs::gettext("Unknown room"))
+        .unwrap_or_else(|| gettext("Unknown room"))
 }
 
 fn row(window: &adw::Dialog, client: &Client, saved: &Saved) -> adw::ActionRow {
@@ -113,10 +108,7 @@ fn row(window: &adw::Dialog, client: &Client, saved: &Saved) -> adw::ActionRow {
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
-    crate::support::widgets::name_control(
-        &remove,
-        &gettextrs::gettext("Remove from saved messages"),
-    );
+    crate::support::widgets::name_control(&remove, &gettext("Remove from saved messages"));
     let event_id = saved.event_id.clone();
     remove.connect_clicked(weak!(row, move |_| {
         if super::remove(&event_id) {
@@ -128,8 +120,7 @@ fn row(window: &adw::Dialog, client: &Client, saved: &Saved) -> adw::ActionRow {
     row.connect_activated(weak!(window, move |_| {
         window.close();
         if let Some(app) = crate::application::instance() {
-            crate::support::generation::start_open();
-            app.open_room_and_jump(&room_id, &event_id);
+            app.open_message(&room_id, &event_id);
         }
     }));
     row

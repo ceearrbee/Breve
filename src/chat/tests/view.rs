@@ -23,12 +23,12 @@ fn at_bottom_is_exact() {
 // must not start another scroll, which would loop on the main loop.
 #[test]
 fn own_scroll_pushes_to_end() {
-    use crate::chat::timeline::{sticky_next, StickyAction};
+    use crate::chat::timeline::pushes_to_end;
 
-    assert_eq!(sticky_next(true, false), StickyAction::PushToEnd);
-    assert_eq!(sticky_next(true, true), StickyAction::Settle);
-    assert_eq!(sticky_next(false, false), StickyAction::Settle);
-    assert_eq!(sticky_next(false, true), StickyAction::Settle);
+    assert!(pushes_to_end(true, false));
+    assert!(!pushes_to_end(true, true));
+    assert!(!pushes_to_end(false, false));
+    assert!(!pushes_to_end(false, true));
 }
 
 // A scroll that moves nothing emits no `value-changed`. The guard would stay set and

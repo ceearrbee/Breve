@@ -1,4 +1,3 @@
-//! Recent and favorite GIFs in account data, one event per provider, read from an in-memory copy.
 //! GIPHY forbids copying its media URLs, so its event holds IDs and a view looks them up again.
 
 use std::cell::RefCell;
@@ -82,13 +81,11 @@ fn push_recent<T>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> &str) {
     list.truncate(RECENT_CAP);
 }
 
-// Returns true if the list changed.
 fn mark<T>(list: &mut Vec<T>, item: T, on: bool, key: impl Fn(&T) -> &str) -> bool {
     let pos = list.iter().position(|saved| key(saved) == key(&item));
     match (on, pos) {
         (true, None) => {
             list.insert(0, item);
-            // Drop the oldest favorite, or the homeserver rejects the whole event.
             list.truncate(FAVOURITE_CAP);
         }
         (false, Some(pos)) => {
@@ -112,7 +109,7 @@ fn is_giphy(provider: &Provider) -> bool {
     provider.id == GIPHY.id
 }
 
-/// Drops the client and every list on logout, so no recent GIF leaks to the next account.
+/// Clears on logout so no recent GIF leaks to the next account.
 pub(crate) fn clear_client() {
     account_data::detach(&KLIPY_STORE);
     account_data::detach(&GIPHY_STORE);

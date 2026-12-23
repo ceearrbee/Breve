@@ -7,7 +7,7 @@ use super::RoomObject;
 const CALL_RECHECK_SECS: u32 = 60;
 
 impl RoomObject {
-    /// Re-reads every minute during a call. An expiring membership sends no sync event.
+    /// Re-reads every minute, as an expiring call membership sends no sync event.
     pub(super) fn read_call(&self, room: &Room) {
         let in_call =
             u32::try_from(crate::matrix::call_participants(room).len()).unwrap_or(u32::MAX);

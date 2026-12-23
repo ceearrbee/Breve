@@ -14,8 +14,7 @@
   <title>The bar and the side panels</title>
 
   <p>Each conversation has a header bar at the top and an optional side panel on
-  the right. Because the side panel sits beside the timeline, you can keep
-  reading and replying while it's open.</p>
+  the right. You can keep reading and replying while the side panel is open.</p>
 
   <section id="bar">
     <title>Bar buttons</title>
@@ -46,7 +45,8 @@
       </item>
     </terms>
 
-    <p>A lock icon next to the room name means end-to-end encryption is active.</p>
+    <p>The lock in the message box says whether the conversation is encrypted.
+    See <link xref="encryption#see"/>.</p>
   </section>
 
   <section id="menu">
@@ -102,7 +102,7 @@
 
   <section id="pinned">
     <title>Pins</title>
-    <p>Pin important messages from any message menu (<gui>Pin</gui>). The
+    <p>Pin messages from any message menu (<gui>Pin</gui>). The
     <gui>Pins</gui> tab shows the count and lists every pinned message with its
     sender, timestamp, preview, and whether it lives in a thread or carries a
     file. Click a pin to jump to it in the timeline, or right-click to open its

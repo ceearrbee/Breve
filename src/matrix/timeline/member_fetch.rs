@@ -1,5 +1,5 @@
-//! Fetches members for senders that lazy loading left nameless, at most once an hour per room.
-//! A full fetch makes the SDK rotate the room key, and a limited sync marks the list missing.
+//! Fetches members for senders lazy loading left nameless, at most once an hour per room: a full
+//! fetch makes the SDK rotate the room key.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -7,14 +7,12 @@ use std::time::{Duration, Instant};
 use matrix_sdk::ruma::{OwnedRoomId, RoomId};
 use matrix_sdk::Room;
 
-// Larger rooms skip the fetch, so their senders keep the names lazy loading brings.
 const LIMIT: u64 = 5_000;
 const GAP: Duration = Duration::from_hours(1);
 
 static FETCHED: crate::support::session_scope::Scoped<HashMap<OwnedRoomId, Instant>> =
     crate::support::session_scope::Scoped::new(HashMap::new);
 
-/// Whether to fetch `room`'s member list on this open. A `true` records the fetch.
 pub(super) fn claim(room: &Room) -> bool {
     let mut fetched = FETCHED.lock();
     claim_in(
@@ -26,9 +24,8 @@ pub(super) fn claim(room: &Room) -> bool {
     )
 }
 
-// On drop, releases the room's claim if no member list arrived (the SDK swallows `sync_members`
-// failures and a close aborts the fetch). The next open then retries. A late drop spares the
-// next session.
+// The SDK swallows `sync_members` failures, so a drop with no member list releases the claim for a
+// retry.
 struct Settle {
     room: Room,
     generation: u64,
@@ -46,7 +43,7 @@ impl Drop for Settle {
     }
 }
 
-/// The guard is created before the first poll. Aborting a task that never ran still settles the
+/// The guard is created before the first poll, so aborting a task that never ran still settles the
 /// claim.
 pub(super) fn settled(
     room: Room,
@@ -68,7 +65,7 @@ fn settle_in(fetched: &mut HashMap<OwnedRoomId, Instant>, room: &RoomId, synced:
     }
 }
 
-// A count of 0 means the room's summary hasn't arrived and the size is unknown.
+// 0 means no room summary yet.
 fn claim_in(
     fetched: &mut HashMap<OwnedRoomId, Instant>,
     room: OwnedRoomId,
@@ -139,8 +136,7 @@ mod tests {
 
     #[async_test]
     async fn test_late_drop_spares_next_claim() {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let id = owned_room_id!("!late:localhost");
         let room = server.sync_joined_room(&client, &id).await;
         let old = settled(room, std::future::pending());
@@ -152,8 +148,7 @@ mod tests {
 
     #[async_test]
     async fn test_unrun_fetch_drop_ends_claim() {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let id = owned_room_id!("!members:localhost");
         let room = server.sync_joined_room(&client, &id).await;
         assert!(!room.are_members_synced());

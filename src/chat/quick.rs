@@ -1,7 +1,5 @@
-//! Composer shortcuts. `s/old/new` replaces the first `old` in your last message. `+:shortcode:` or
-//! `+emoji` reacts to the last message. A repeat keeps the reaction. [`quick_action`] parses them.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 
 use super::ChatView;
@@ -13,7 +11,6 @@ pub(super) enum Quick {
     React(String),
 }
 
-/// `None` for an ordinary message.
 pub(super) fn quick_action(text: &str) -> Option<Quick> {
     let text = text.trim();
     if let Some(rest) = text.strip_prefix("s/") {
@@ -37,16 +34,14 @@ pub(super) fn quick_action(text: &str) -> Option<Quick> {
     emojis::get(rest).map(|emoji| Quick::React(emoji.as_str().to_owned()))
 }
 
-// The message `s/old/new` changes: your newest, which must be editable. Older ones never change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EditTarget {
     At(usize),
-    // The newest own message can't be edited, such as an image or a poll.
     NotEditable,
     None,
 }
 
-// Rows are passed newest first as `(own, editable)`.
+// Rows are `(own, editable)`, newest first.
 fn edit_target(rows: impl IntoIterator<Item = (bool, bool)>) -> EditTarget {
     rows.into_iter()
         .enumerate()
@@ -61,21 +56,19 @@ fn edit_target(rows: impl IntoIterator<Item = (bool, bool)>) -> EditTarget {
 }
 
 impl ChatView {
-    /// `false` if it did nothing, and the toast says why.
     pub(super) fn run_quick(&self, quick: Quick, text: &str) -> bool {
         match quick {
             Quick::Replace { old, new } => self.quick_replace(&old, &new, text),
             Quick::React(emoji) => {
                 let Some(item) = self.newest_messages().next() else {
-                    self.toast(&gettextrs::gettext("No message to react to"));
+                    self.toast(&gettext("No message to react to"));
                     return false;
                 };
                 let Some(id) = item.identifier() else {
                     return false;
                 };
-                // A short form only adds, so a second `+emoji` keeps the reaction.
                 if self.reacted_with(&item, &emoji) {
-                    self.toast(&gettextrs::gettext(
+                    self.toast(&gettext(
                         "You already reacted to the last message with this",
                     ));
                     return true;
@@ -86,7 +79,6 @@ impl ChatView {
         }
     }
 
-    // When the replace can't apply, the toast offers to send `text` as a message.
     fn quick_replace(&self, old: &str, new: &str, text: &str) -> bool {
         let items: Vec<TimelineItemObject> = self.newest_messages().collect();
         let why = match edit_target(items.iter().map(|item| (item.is_own(), item.can_edit()))) {
@@ -101,11 +93,11 @@ impl ChatView {
                         ));
                         return true;
                     }
-                    _ => gettextrs::gettext("Your last message doesn't contain that text"),
+                    _ => gettext("Your last message doesn't contain that text"),
                 }
             }
-            EditTarget::NotEditable => gettextrs::gettext("You can't change your last message"),
-            EditTarget::None => gettextrs::gettext("No message to edit"),
+            EditTarget::NotEditable => gettext("You can't change your last message"),
+            EditTarget::None => gettext("No message to edit"),
         };
         self.offer_as_message(&why, text);
         false
@@ -113,13 +105,12 @@ impl ChatView {
 
     fn offer_as_message(&self, why: &str, text: &str) {
         let toast = crate::support::widgets::plain_toast(why);
-        toast.set_button_label(Some(&gettextrs::gettext("Send as Message")));
+        toast.set_button_label(Some(&gettext("Send as Message")));
         let text = text.to_owned();
         toast.connect_button_clicked(weak!(self as view, move |_| view.send_literal(&text)));
         self.imp().toasts.add_toast(toast);
     }
 
-    // Sends `text` as an ordinary message. The composer empties if it still contains that text.
     fn send_literal(&self, text: &str) {
         if !self.timeline_open() {
             self.toast_not_open();

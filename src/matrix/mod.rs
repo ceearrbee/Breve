@@ -1,5 +1,5 @@
-//! Service layer over matrix-sdk. All homeserver traffic runs on the tokio runtime
-//! ([`crate::support::runtime`]), and nothing here depends on widgets.
+//! All homeserver traffic runs on the tokio runtime ([`crate::support::runtime`]), and nothing here
+//! depends on widgets.
 
 mod access;
 mod account;
@@ -31,6 +31,7 @@ mod image_pack_edit;
 mod image_packs;
 pub(crate) mod integrations;
 mod invite_bulk;
+pub(crate) mod invite_permission;
 pub(crate) mod invite_risk;
 pub(crate) mod join_sheet;
 mod jump;
@@ -57,6 +58,7 @@ mod notify_gate;
 mod notify_portal;
 pub(crate) mod notify_toast;
 pub(crate) mod own_removal;
+pub(crate) mod partner_invite;
 mod pinned;
 pub(crate) mod policy;
 pub(crate) mod power;
@@ -118,8 +120,8 @@ pub(crate) use access::{
     SpaceOption, HISTORY_OFFERED,
 };
 pub(crate) use account::{
-    change_password, read_avatar_file, set_avatar as set_account_avatar, set_avatar_mxc,
-    set_display_name, upload_avatar_file,
+    account_name, change_password, read_avatar_file, set_avatar as set_account_avatar,
+    set_avatar_mxc, set_display_name, upload_avatar_file,
 };
 pub(crate) use alias_route::{alias_opens, AliasOpens};
 pub(crate) use aliases::{
@@ -143,19 +145,17 @@ pub(crate) use dehydrated::{
     supported as dehydration_supported,
 };
 pub(crate) use directory::{
-    join as join_public_room, join_failure_message, knock as knock_public_room,
-    networks as directory_networks, search as search_public_rooms, via_for, DirectoryError,
-    JoinFailure, Network as DirectoryNetwork, PublicRoomsPage, Query as DirectoryQuery,
+    join as join_public_room, knock as knock_public_room, networks as directory_networks,
+    search as search_public_rooms, via_for, DirectoryError, JoinFailure,
+    Network as DirectoryNetwork, PublicRoomsPage, Query as DirectoryQuery,
 };
 pub(crate) use edit_thread::{message_thread, needs_lookup as needs_thread_lookup, Reach};
-#[cfg(test)]
-pub(crate) use encryption::BackupBlock;
 pub(crate) use encryption::{
     change_recovery_key, device_verified, disable_recovery, enable_recovery, export_keys,
     import_keys, keys_in_backup, recover, recovery_banner_copy, recovery_status, recovery_subtitle,
     replace_recovery, sign_out_facts, status as encryption_status, watch_recovery,
-    watch_setup_done, watch_status as watch_encryption_status, EncryptionError, EncryptionStatus,
-    RecoveryAffordance, RecoveryStatus, SetupDone,
+    watch_setup_done, watch_status as watch_encryption_status, BackupBlock, EncryptionError,
+    EncryptionStatus, RecoveryAffordance, RecoveryStatus, SetupDone,
 };
 pub(crate) use export::{
     discard as discard_export, output_file_name as export_file_name,
@@ -284,7 +284,7 @@ pub(crate) use session::{
 };
 pub(crate) use sessions::{
     account_page_url, begin_deactivate, begin_delete, devices, finish_deactivate, finish_delete,
-    rename_device, uses_oauth, AccountPage, Confirm, DeviceInfo, Proof,
+    may_have_other_device, rename_device, uses_oauth, AccountPage, Confirm, DeviceInfo, Proof,
 };
 pub(crate) use spaces::{
     add_room_to_space, add_rooms_to_space, add_to_space_synced, ancestor_ids as space_ancestor_ids,
@@ -324,10 +324,12 @@ pub(crate) use timeline::{
 };
 pub(crate) use upgrade::{
     follow_predecessor, follow_successor, predecessor_above, predecessor_facts, room_of_row,
-    successor_facts, verified_predecessor, watch_successor,
+    successor_facts, verified_predecessor, watch_successor, LinkFacts,
 };
 pub(crate) use user_messages::{load as load_user_messages, UserEvents, UserMessagePage};
-pub(crate) use user_trust::{user_trust, UserTrust};
+pub(crate) use user_trust::{
+    trust_state, user_trust, verified_people, watch_identities, UserTrust,
+};
 pub(crate) use verification::{
     accept_incoming, listen_incoming, start_device_verification, start_self_verification,
     start_user_verification, IncomingVerification, VerificationControl, VerificationControlSender,

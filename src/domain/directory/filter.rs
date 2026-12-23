@@ -1,20 +1,16 @@
-//! Filters menu of Join a Room. The homeserver can't apply these. The list applies them to the
-//! rooms Breve has loaded.
+//! The homeserver can't apply these, so they cover only the rooms Breve has loaded.
 
 use super::sort::Sort;
 use super::{Context, Kind, PublicRoom};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Filters {
-    /// Keep only rooms whose history a user can read before joining.
     pub readable: bool,
     pub guests: bool,
-    /// Drop rooms that Breve saw were replaced.
     pub hide_replaced: bool,
 }
 
 impl Filters {
-    /// The menu button shows a dot while this is true.
     pub(crate) fn any(self) -> bool {
         self.readable || self.guests || self.hide_replaced
     }
@@ -37,8 +33,6 @@ pub(crate) fn apply(kind: Kind, filters: Filters, rooms: &[(PublicRoom, Context)
         .collect()
 }
 
-/// Whether the list differs from the homeserver's order and set. The count line then says
-/// the filters apply only to the rooms Breve has loaded.
 pub(crate) fn is_local(filters: Filters, sort: Sort) -> bool {
     filters.any() || sort != Sort::MostMembers
 }

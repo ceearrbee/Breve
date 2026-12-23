@@ -1,15 +1,13 @@
-//! Switches the browser between files and links, and filters links like files, as a plain list.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use crate::matrix::FileSort;
 use crate::room_files::{Chip, RoomFilesView};
 
-/// For links, the name sort is labeled "Address".
 pub(in crate::room_files) fn sort_label(sort: FileSort, links: bool) -> String {
     match sort {
-        FileSort::Name if links => gettextrs::gettext("Address"),
+        FileSort::Name if links => gettext("Address"),
         other => other.label(),
     }
 }
@@ -53,16 +51,16 @@ impl RoomFilesView {
             return;
         }
         let (title, description) = if links.is_empty() {
-            (gettextrs::gettext("No links yet"), String::new())
+            (gettext("No links yet"), String::new())
         } else if empty_query {
             (
-                gettextrs::gettext("No matching links"),
-                gettextrs::gettext("No links from this person."),
+                gettext("No matching links"),
+                gettext("No links from this person."),
             )
         } else {
             (
-                gettextrs::gettext("No matching links"),
-                gettextrs::gettext("Try a different search."),
+                gettext("No matching links"),
+                gettext("Try a different search."),
             )
         };
         imp.empty_page.set_icon_name(Some("web-browser-symbolic"));

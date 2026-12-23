@@ -1,12 +1,9 @@
-//! Manage tab of a space. It covers who needs a check, each room's risks, screen reader text
-//! for a grid cell, and where a ban can apply.
-
+use gettextrs::gettext;
 use std::collections::BTreeMap;
 
 use crate::domain::directory::JoinRule;
 use crate::support::i18n::ngettext;
 
-/// State of one user in one room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Mark {
     Power,
@@ -17,7 +14,7 @@ pub(crate) enum Mark {
 }
 
 impl Mark {
-    /// Each state has its own shape. Color is never the only cue.
+    /// Color is never the only cue.
     pub(crate) fn shape(self) -> &'static str {
         match self {
             Self::Power => "◆",
@@ -30,11 +27,11 @@ impl Mark {
 
     pub(crate) fn words(self) -> String {
         match self {
-            Self::Power => gettextrs::gettext("power"),
-            Self::Member => gettextrs::gettext("member"),
-            Self::Muted => gettextrs::gettext("muted"),
-            Self::Invited => gettextrs::gettext("invited"),
-            Self::Banned => gettextrs::gettext("banned"),
+            Self::Power => gettext("power"),
+            Self::Member => gettext("member"),
+            Self::Muted => gettext("muted"),
+            Self::Invited => gettext("invited"),
+            Self::Banned => gettext("banned"),
         }
     }
 
@@ -60,24 +57,25 @@ pub(crate) struct RoomFacts {
     pub encrypted: Option<bool>,
     pub version: Option<String>,
     pub can_ban: bool,
-    /// When false, the member list did not load and `marks` and `bans` are empty.
+    /// When false, `marks` and `bans` are empty.
     pub members_read: bool,
-    /// Users at or above the user's own power level. The user cannot ban them.
+    /// At or above the user's own power level.
     pub outranks: std::collections::BTreeSet<String>,
-    /// Marked users by user ID, with their display name.
+    /// By user ID, with the display name.
     pub marks: BTreeMap<String, (String, Mark)>,
     pub bans: Vec<BanFact>,
 }
 
-/// Why a user is on the To check list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Why {
     BannedAndIn {
         banned: Vec<String>,
         member: Vec<String>,
     },
-    /// Named on a ban list that the user follows.
-    OnList { list: String, member: Vec<String> },
+    OnList {
+        list: String,
+        member: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,8 +85,7 @@ pub(crate) struct Check {
     pub why: Why,
 }
 
-/// In name order: users banned in one room and a member of another, or named on a ban list
-/// and a member of a room in the space. `list_of` returns the list that names a user.
+/// `list_of` returns the list that names a user.
 pub(crate) fn to_check(
     rooms: &[RoomFacts],
     list_of: impl Fn(&str) -> Option<String>,
@@ -132,24 +129,19 @@ pub(crate) fn why_line(why: &Why) -> String {
         if list.len() == 1 {
             list[0].clone()
         } else {
-            gettextrs::gettext("{count} rooms").replace("{count}", &list.len().to_string())
+            gettext("{count} rooms").replace("{count}", &list.len().to_string())
         }
     };
     match why {
-        Why::BannedAndIn { banned, member } => {
-            gettextrs::gettext("Banned in {banned}. Member of {member}.")
-                .replace("{banned}", &rooms(banned))
-                .replace("{member}", &rooms(member))
-        }
-        Why::OnList { list, member } => {
-            gettextrs::gettext("On the ban list {list}. Member of {member}.")
-                .replace("{list}", list)
-                .replace("{member}", &rooms(member))
-        }
+        Why::BannedAndIn { banned, member } => gettext("Banned in {banned}. Member of {member}.")
+            .replace("{banned}", &rooms(banned))
+            .replace("{member}", &rooms(member)),
+        Why::OnList { list, member } => gettext("On the ban list {list}. Member of {member}.")
+            .replace("{list}", list)
+            .replace("{member}", &rooms(member)),
     }
 }
 
-/// Stated absolutely, never relative to other rooms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Risk {
     NotEncrypted,
@@ -159,8 +151,8 @@ pub(crate) enum Risk {
 impl Risk {
     pub(crate) fn words(self) -> String {
         match self {
-            Self::NotEncrypted => gettextrs::gettext("Not encrypted"),
-            Self::AnyoneCanJoin => gettextrs::gettext("Anyone can join"),
+            Self::NotEncrypted => gettext("Not encrypted"),
+            Self::AnyoneCanJoin => gettext("Anyone can join"),
         }
     }
 }
@@ -176,21 +168,18 @@ pub(crate) fn risks(room: &RoomFacts) -> Vec<Risk> {
     out
 }
 
-/// Accessible label of a grid cell.
 pub(crate) fn cell_name(person: &str, room: &str, mark: Option<Mark>) -> String {
-    let state = mark.map_or_else(|| gettextrs::gettext("not in the room"), Mark::words);
+    let state = mark.map_or_else(|| gettext("not in the room"), Mark::words);
     format!("{person}, {room}: {state}")
 }
 
-/// Rooms where Ban in All Rooms can apply to the target: those where the target is not banned
-/// yet.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct BanTargets {
-    /// Room IDs where the user can ban.
+    /// Room IDs.
     pub can: Vec<String>,
-    /// Room names where the user lacks the power to ban.
+    /// Room names.
     pub cannot: Vec<String>,
-    /// Room names whose member list did not load, which leaves the power unknown.
+    /// Names of rooms whose member list did not load.
     pub unread: Vec<String>,
 }
 
@@ -231,8 +220,7 @@ pub(crate) fn ban_body(name: &str, to: &BanTargets) -> String {
     if !to.cannot.is_empty() {
         body.push(' ');
         body.push_str(
-            &gettextrs::gettext("You can't ban in: {rooms}.")
-                .replace("{rooms}", &to.cannot.join(", ")),
+            &gettext("You can't ban in: {rooms}.").replace("{rooms}", &to.cannot.join(", ")),
         );
     }
     if !to.unread.is_empty() {
@@ -249,8 +237,7 @@ pub(crate) fn ban_body(name: &str, to: &BanTargets) -> String {
     body
 }
 
-/// "Checked 11 of 14 rooms", plus why the others are not. `failed` rooms count toward
-/// `total` but not `checked`. The user is in them, but their members did not load.
+/// `failed` rooms count toward `total` but not `checked`.
 pub(crate) fn checked_line(checked: usize, total: usize, failed: usize) -> String {
     if failed > 0 {
         let mut line = ngettext(
@@ -265,10 +252,8 @@ pub(crate) fn checked_line(checked: usize, total: usize, failed: usize) -> Strin
         if not_in > 0 {
             line.push(' ');
             line.push_str(
-                &gettextrs::gettext(
-                    "You are not in {count} of them, so their members aren't visible.",
-                )
-                .replace("{count}", &not_in.to_string()),
+                &gettext("You are not in {count} of them, so their members aren't visible.")
+                    .replace("{count}", &not_in.to_string()),
             );
         }
         return line;

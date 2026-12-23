@@ -1,3 +1,5 @@
+use gettextrs::gettext;
+
 use super::JoinRule;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,47 +15,41 @@ fn fact(title: String, value: String) -> Fact {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct JoiningFacts {
     pub join_rule: JoinRule,
-    /// Names of the allowed spaces that Breve knows. A space the user isn't in appears as its
-    /// ID.
+    /// A space the user isn't in appears as its ID.
     pub allowed_spaces: Vec<String>,
     pub in_allowed: bool,
-    /// `None` if the room summary didn't say.
     pub encrypted: Option<bool>,
     pub world_readable: bool,
     pub guest_can_join: bool,
-    /// Retention policy text (MSC1763), if the room is readable.
     pub retention: Option<String>,
 }
 
 const SPACES_NAMED: usize = 3;
 
 pub(crate) fn joining(facts: &JoiningFacts) -> Vec<Fact> {
-    let mut out = vec![fact(
-        gettextrs::gettext("Who can join"),
-        who_can_join(facts),
-    )];
+    let mut out = vec![fact(gettext("Who can join"), who_can_join(facts))];
     if let Some(encrypted) = facts.encrypted {
         let value = if encrypted {
-            gettextrs::gettext("Messages are encrypted")
+            gettext("Messages are encrypted")
         } else {
-            gettextrs::gettext("Messages are not encrypted")
+            gettext("Messages are not encrypted")
         };
-        out.push(fact(gettextrs::gettext("Encryption"), value));
+        out.push(fact(gettext("Encryption"), value));
     }
     let history = if facts.world_readable {
-        gettextrs::gettext("Anyone can read the history before they join")
+        gettext("Anyone can read the history before they join")
     } else {
-        gettextrs::gettext("Only members can read the history")
+        gettext("Only members can read the history")
     };
-    out.push(fact(gettextrs::gettext("History"), history));
+    out.push(fact(gettext("History"), history));
     let guests = if facts.guest_can_join {
-        gettextrs::gettext("A guest account can join")
+        gettext("A guest account can join")
     } else {
-        gettextrs::gettext("A guest account can't join")
+        gettext("A guest account can't join")
     };
-    out.push(fact(gettextrs::gettext("Guests"), guests));
+    out.push(fact(gettext("Guests"), guests));
     if let Some(retention) = facts.retention.as_ref().filter(|line| !line.is_empty()) {
-        out.push(fact(gettextrs::gettext("Messages kept"), retention.clone()));
+        out.push(fact(gettext("Messages kept"), retention.clone()));
     }
     out
 }
@@ -75,13 +71,13 @@ fn who_can_join(facts: &JoiningFacts) -> String {
     }
     let list = names.join(", ");
     let base = if facts.join_rule == JoinRule::KnockRestricted {
-        gettextrs::gettext("Members of {spaces} can join. Other people can ask to join")
+        gettext("Members of {spaces} can join. Other people can ask to join")
     } else {
-        gettextrs::gettext("Members of {spaces} can join")
+        gettext("Members of {spaces} can join")
     };
     let line = base.replace("{spaces}", &list);
     if facts.in_allowed {
-        format!("{line}. {}", gettextrs::gettext("You are in one of them"))
+        format!("{line}. {}", gettext("You are in one of them"))
     } else {
         line
     }
@@ -90,15 +86,12 @@ fn who_can_join(facts: &JoiningFacts) -> String {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct LivesFacts {
     pub room_id: String,
-    /// The sender of `m.room.create`, if the room is readable (MSC4291).
     pub creator: Option<String>,
     pub alias: Option<String>,
-    /// Alternative aliases in `m.room.canonical_alias` (MSC2432).
     pub alt_aliases: Vec<String>,
     pub listed_by: String,
     pub join_via: Vec<String>,
     pub room_version: Option<String>,
-    /// The networks named in each `m.bridge` event (MSC2346).
     pub bridges: Vec<String>,
     pub policy_server: bool,
 }
@@ -108,10 +101,10 @@ const MAX_ALT_ALIASES: usize = 5;
 pub(crate) fn lives(facts: &LivesFacts) -> Vec<Fact> {
     let mut out = Vec::new();
     if let Some(server) = made_on(&facts.room_id, facts.creator.as_deref()) {
-        out.push(fact(gettextrs::gettext("Made on"), server));
+        out.push(fact(gettext("Made on"), server));
     }
     if let Some(owner) = facts.alias.as_deref().and_then(server_of) {
-        out.push(fact(gettextrs::gettext("Address owner"), owner.to_owned()));
+        out.push(fact(gettext("Address owner"), owner.to_owned()));
     }
     let others: Vec<&str> = facts
         .alt_aliases
@@ -121,42 +114,30 @@ pub(crate) fn lives(facts: &LivesFacts) -> Vec<Fact> {
         .map(String::as_str)
         .collect();
     if !others.is_empty() {
-        out.push(fact(
-            gettextrs::gettext("Other addresses"),
-            others.join(", "),
-        ));
+        out.push(fact(gettext("Other addresses"), others.join(", ")));
     }
     if !facts.listed_by.is_empty() {
-        out.push(fact(
-            gettextrs::gettext("Listed by"),
-            facts.listed_by.clone(),
-        ));
+        out.push(fact(gettext("Listed by"), facts.listed_by.clone()));
     }
     if !facts.join_via.is_empty() {
-        out.push(fact(
-            gettextrs::gettext("Joins through"),
-            facts.join_via.join(", "),
-        ));
+        out.push(fact(gettext("Joins through"), facts.join_via.join(", ")));
     }
     if let Some(version) = facts.room_version.as_ref().filter(|v| !v.is_empty()) {
-        out.push(fact(gettextrs::gettext("Room version"), version.clone()));
+        out.push(fact(gettext("Room version"), version.clone()));
     }
     if !facts.bridges.is_empty() {
-        out.push(fact(
-            gettextrs::gettext("Bridged to"),
-            facts.bridges.join(", "),
-        ));
+        out.push(fact(gettext("Bridged to"), facts.bridges.join(", ")));
     }
     if facts.policy_server {
         out.push(fact(
-            gettextrs::gettext("Policy server"),
-            gettextrs::gettext("A policy server checks each message"),
+            gettext("Policy server"),
+            gettext("A policy server checks each message"),
         ));
     }
     out
 }
 
-/// The server name in the room ID (before version 12), else the creator's server.
+/// A version 12 room ID has no server name.
 pub(crate) fn made_on(room_id: &str, creator: Option<&str>) -> Option<String> {
     server_of(room_id)
         .or_else(|| creator.and_then(server_of))

@@ -1,8 +1,6 @@
-//! A room's chat page in the tabbed `ChatWindow`, with a header and a side panel for members,
-//! threads and pins.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 use matrix_sdk::ruma::OwnedEventId;
 
@@ -57,8 +55,6 @@ mod imp {
         #[template_child]
         pub header_avatar: TemplateChild<adw::Avatar>,
         #[template_child]
-        pub header_lock: TemplateChild<gtk::Image>,
-        #[template_child]
         pub chat_view: TemplateChild<ChatView>,
         #[template_child]
         pub thread_chat: TemplateChild<ChatView>,
@@ -70,11 +66,8 @@ mod imp {
         pub thread_menu: TemplateChild<gtk::MenuButton>,
         #[template_child]
         pub thread_follow: TemplateChild<gtk::ToggleButton>,
-        // The `thread_follow` handler skips changes made while this is set.
         pub(crate) follow_syncing: std::cell::Cell<bool>,
-        // An answer to an older follow request leaves the button alone.
         pub(crate) follow_load: crate::support::generation::Generation,
-        // Thread with a follow write in flight. A refresh of it waits for the write.
         pub(crate) follow_writing: RefCell<Option<matrix_sdk::ruma::OwnedEventId>>,
         #[template_child]
         pub main_thread_back: TemplateChild<gtk::Button>,
@@ -129,26 +122,22 @@ mod imp {
         #[template_child]
         pub call_users: TemplateChild<gtk::Box>,
         pub(crate) call_section: std::cell::OnceCell<gtk::Box>,
-        // Start of the running widget read for the call mark. A reopen starts no second read
-        // while one runs, and a read that never answers expires.
+        // Start of the running widget read for the call mark. A read that never answers expires.
         pub(crate) call_widgets_loading: std::cell::Cell<Option<std::time::Instant>>,
         #[template_child]
         pub header_overflow: TemplateChild<gtk::MenuButton>,
         pub(crate) room: RefCell<Option<RoomObject>>,
         pub(crate) thread_list_loaded: std::cell::Cell<bool>,
-        // Loads on first show, as a restore opens many tabs.
         pub(crate) members_loaded: std::cell::Cell<bool>,
         pub(crate) invite_action: std::cell::OnceCell<gio::SimpleAction>,
         pub(crate) panel_thread_root: RefCell<Option<OwnedEventId>>,
         pub(crate) thread_root: RefCell<Option<OwnedEventId>>,
-        // True from opening as a thread until the tab goes back to the room.
         pub(crate) thread_tab: std::cell::Cell<bool>,
-        // 0 for the room's own tab, n for view n added by Open in New Tab.
         pub(crate) view: std::cell::Cell<u32>,
-        // Pending zoom, 0.0 for none. The style applies on idle, the `GSettings` write waits.
+        // Pending zoom, 0.0 for none.
         pub(crate) pending_zoom: std::cell::Cell<f64>,
         pub(crate) zoom_timer: RefCell<Option<glib::SourceId>>,
-        // Reset count when the pending step began. A reset in another view makes it stale.
+        // Reset count when the pending zoom step began. A reset in another view makes it stale.
         pub(crate) zoom_epoch: std::cell::Cell<u64>,
         pub(crate) zoom_persist: std::cell::OnceCell<Box<dyn Fn()>>,
         pub(crate) room_actions: std::cell::OnceCell<gio::SimpleActionGroup>,
@@ -156,7 +145,6 @@ mod imp {
         // Handlers on the session-long `RoomObject`. `shutdown` disconnects them.
         pub(crate) badge_handlers: RefCell<Vec<glib::SignalHandlerId>>,
         pub(crate) facts_watch: RefCell<Option<glib::JoinHandle<()>>>,
-        // Counts of this tab's thread only. The badge ignores the room's other threads.
         pub(super) thread_counts: std::cell::Cell<crate::matrix::thread_counts::ThreadCounts>,
         pub(super) thread_counts_watch: RefCell<Option<tokio::task::AbortHandle>>,
         pub(super) pins: std::cell::OnceCell<std::rc::Rc<super::pins::Pins>>,
@@ -205,9 +193,8 @@ mod imp {
             crate::application::route_label_links(&self.header_topic);
             crate::application::route_label_links(&self.header_topic_full);
             let size =
-                || crate::appearance::avatar_sizes(crate::settings::avatar_size_choice()).header;
+                || crate::appearance::avatar_sizes(crate::settings::AVATAR_SIZE_KEY.get()).header;
             self.header_avatar.set_size(size());
-            crate::appearance::follow_scale(&*self.header_lock, 12, gtk::Image::set_pixel_size);
             let avatar = self.header_avatar.get();
             crate::support::widgets::settings_listener_for(
                 &avatar,
@@ -273,8 +260,6 @@ mod imp {
             self.side_split
                 .connect_show_sidebar_notify(weak!(obj, move |_| obj.sync_main_composer()));
 
-            // An off-screen timeline releases its history. The thread list holds the room's
-            // thread caches, which are released too and reload on the next show.
             self.chat_view.set_parked_handler(weak!(obj, move || {
                 obj.imp().thread_list_view.close();
                 obj.imp().thread_list_loaded.set(false);
@@ -291,19 +276,20 @@ mod imp {
         }
 
         fn install_tab_actions(obj: &super::RoomTab) {
+            use crate::search_history::Start;
             let actions = gio::SimpleActionGroup::new();
             let names: [TabTool; 20] = [
                 ("side-panel", super::RoomTab::toggle_side_panel),
-                ("search", super::RoomTab::present_search),
-                ("members", super::RoomTab::open_members_panel),
+                ("search", |tab| tab.present_search_history(Start::Search)),
+                ("members", |tab| tab.open_side_panel_at("participants")),
                 ("another-view", super::RoomTab::open_another_view),
                 ("settings", super::RoomTab::present_room_settings),
                 ("threads", super::RoomTab::open_threads_panel),
-                ("files", super::RoomTab::present_files),
-                ("widgets", super::RoomTab::present_widgets),
-                ("pinned", super::RoomTab::open_pins_panel),
-                ("jump-date", super::RoomTab::present_date_picker),
-                ("archive", super::RoomTab::present_archive),
+                ("files", |tab| tab.present_files_and_widgets(false)),
+                ("widgets", |tab| tab.present_files_and_widgets(true)),
+                ("pinned", |tab| tab.open_side_panel_at(super::pins::PAGE)),
+                ("jump-date", |tab| tab.present_search_history(Start::Date)),
+                ("archive", |tab| tab.present_search_history(Start::History)),
                 ("invite", super::RoomTab::present_invite),
                 ("copy-invite-link", super::RoomTab::copy_invite_link),
                 ("thread-window", super::RoomTab::send_thread_to_window),
@@ -321,22 +307,17 @@ mod imp {
                     action.set_enabled(false);
                     let _ = obj.imp().invite_action.set(action.clone());
                 }
-                if name == "thread-window" {
-                    action.set_enabled(true);
-                }
                 actions.add_action(&action);
             }
             super::RoomTab::add_priority_actions(&actions, obj);
             obj.insert_action_group("room", Some(&actions));
             let _ = obj.imp().room_actions.set(actions.clone());
-            // The tools move to the pane's bar, which needs the action group too.
             obj.imp()
                 .room_tools
                 .insert_action_group("room", Some(&actions));
         }
 
         fn setup_search_button(&self, obj: &super::RoomTab) {
-            // Local keys make each tab act on its own room.
             let keys = crate::application::accels::room_keys();
             obj.add_controller(keys.clone());
             let menu = self.header_overflow.menu_model();
@@ -372,18 +353,15 @@ impl Default for RoomTab {
 
 impl RoomTab {
     pub(crate) fn present_room_settings(&self) {
-        let room = self.imp().room.borrow().clone();
-        if let Some(room) = room {
-            self.open_settings(&room);
-        }
-    }
-
-    fn present_files(&self) {
-        self.present_files_and_widgets(false);
-    }
-
-    fn present_widgets(&self) {
-        self.present_files_and_widgets(true);
+        let Some(room) = self.room_object() else {
+            return;
+        };
+        let Some(window) = self.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let dialog = RoomSettingsWindow::default();
+        dialog.set_room_events_from(&self.imp().chat_view);
+        dialog.present(&window, &room);
     }
 
     fn present_files_and_widgets(&self, widgets: bool) {
@@ -399,18 +377,6 @@ impl RoomTab {
         } else {
             crate::room_files::present(self, sdk_room, &name, on_action);
         }
-    }
-
-    fn present_search(&self) {
-        self.present_search_history(crate::search_history::Start::Search);
-    }
-
-    fn present_archive(&self) {
-        self.present_search_history(crate::search_history::Start::History);
-    }
-
-    fn present_date_picker(&self) {
-        self.present_search_history(crate::search_history::Start::Date);
     }
 
     pub(crate) fn present_search_history(&self, start: crate::search_history::Start) {
@@ -451,8 +417,7 @@ impl RoomTab {
     }
 
     fn present_appearance(&self) {
-        let room = self.imp().room.borrow().clone();
-        let Some(room) = room else {
+        let Some(room) = self.room_object() else {
             return;
         };
         let Some(window) = self.root().and_downcast::<gtk::Window>() else {
@@ -485,7 +450,7 @@ impl RoomTab {
             return;
         };
         self.clipboard().set_text(&link);
-        crate::support::widgets::toast_near(self, &gettextrs::gettext("Invite link copied"));
+        crate::support::widgets::toast_near(self, &gettext("Invite link copied"));
     }
 
     pub(crate) fn room_object(&self) -> Option<RoomObject> {
@@ -508,7 +473,6 @@ impl RoomTab {
         self.imp().chat_view.get()
     }
 
-    /// Focuses the visible composer, which is the thread's while a thread fills the side panel.
     pub(crate) fn focus_composer_when_ready(&self) {
         let imp = self.imp();
         if self.main_composer_on() {
@@ -528,7 +492,7 @@ impl RoomTab {
         self.imp().thread_chat.retry_all_media();
     }
 
-    /// Returns whether it was already on screen.
+    /// Returns whether the message was already on screen.
     pub(crate) fn jump_to_event(&self, event_id: &str) -> bool {
         self.imp().chat_view.open_at_message(event_id)
     }
@@ -545,18 +509,7 @@ impl RoomTab {
         chat.focus_composer();
     }
 
-    fn open_settings(&self, room: &RoomObject) {
-        let Some(window) = self.root().and_downcast::<gtk::Window>() else {
-            return;
-        };
-        let dialog = RoomSettingsWindow::default();
-        dialog.set_room_events_from(&self.imp().chat_view);
-        dialog.present(&window, room);
-    }
-
-    /// Re-pins a timeline that was at the bottom, showing messages that arrived while hidden.
     pub(crate) fn on_shown(&self) {
-        // A trim may have released the thread list while the panel showed it.
         let page = self.imp().side_stack.visible_child_name();
         if let Some(page) = page.filter(|_| self.imp().side_split.shows_sidebar()) {
             self.ensure_side_page_loaded(&page);
@@ -571,14 +524,11 @@ impl RoomTab {
         self.imp().chat_view.has_recording() || self.imp().thread_chat.has_recording()
     }
 
-    /// Keeps stopped voice messages of the room and its thread, for a quit that can't ask.
     pub(crate) fn keep_stopped_recordings(&self) {
         self.imp().chat_view.keep_stopped_recording();
         self.imp().thread_chat.keep_stopped_recording();
     }
 
-    /// Runs [`ChatView::keep_recording_across_expiry`] for the room and its thread. Returns the
-    /// files still being written.
     pub(crate) fn keep_recordings_across_expiry(&self) -> Vec<std::path::PathBuf> {
         [&*self.imp().chat_view, &*self.imp().thread_chat]
             .into_iter()
@@ -603,10 +553,8 @@ impl RoomTab {
             pins.stop();
         }
         self.stop_widgets();
-        // The `RoomObject` outlives the tab, so disconnect its handlers.
         let handlers = self.imp().badge_handlers.take();
-        let room = self.imp().room.borrow().clone();
-        if let Some(room) = room {
+        if let Some(room) = self.room_object() {
             for handler in handlers {
                 room.disconnect(handler);
             }
@@ -621,8 +569,7 @@ impl RoomTab {
         if self.imp().thread_list_loaded.replace(true) {
             return;
         }
-        let room = self.imp().room.borrow().clone();
-        if let Some(room) = room {
+        if let Some(room) = self.room_object() {
             self.imp().thread_list_view.open(&room);
         }
     }
@@ -631,8 +578,7 @@ impl RoomTab {
         if self.imp().members_loaded.replace(true) {
             return;
         }
-        let room = self.imp().room.borrow().clone();
-        if let Some(room) = room {
+        if let Some(room) = self.room_object() {
             self.imp().members_view.load(&room);
         }
     }
@@ -665,31 +611,25 @@ impl RoomTab {
             hit.thread_root.as_deref(),
             hit.lone_edit,
             crate::matrix::Reach::Homeserver,
-            Self::open_target,
         );
     }
 
-    /// Reads the event cache first, as a lone edit has no thread root. Sends no request and works
-    /// offline.
+    /// Reads the event cache first, as a lone edit has no thread root. Sends no request.
     pub(crate) fn open_archive_entry(&self, entry: &crate::matrix::ArchiveEntry) {
         self.open_with_lookup(
             &entry.event_id,
             entry.thread_root.as_deref(),
             entry.lone_edit,
             crate::matrix::Reach::Cache,
-            Self::open_local_target,
         );
     }
 
-    // A lone edit with no thread root first reads its message from `reach` to find the thread.
-    // Each call is a new open, so an older lookup opens nothing.
     fn open_with_lookup(
         &self,
         event_id: &str,
         thread_root: Option<&str>,
         lone_edit: bool,
         reach: crate::matrix::Reach,
-        open: fn(&Self, crate::matrix::HitTarget<'_>),
     ) {
         let stamp = crate::support::generation::start_open();
         let room = self.imp().room.borrow().as_ref().and_then(RoomObject::room);
@@ -699,10 +639,11 @@ impl RoomTab {
             .unwrap_or_default();
         let lookup = crate::matrix::needs_thread_lookup(lone_edit, thread_root);
         let Some(room) = room.filter(|_| lookup) else {
-            open(
-                self,
-                crate::matrix::HitTarget::of(&room_id, event_id, thread_root),
-            );
+            self.open_target(crate::matrix::HitTarget::of(
+                &room_id,
+                event_id,
+                thread_root,
+            ));
             return;
         };
         let asked = event_id.to_owned();
@@ -710,7 +651,7 @@ impl RoomTab {
             crate::matrix::message_thread(&room, &asked, reach).await
         });
         let lookup = async move { lookup.await.unwrap_or_default() };
-        self.open_after_lookup(stamp, &room_id, event_id, lookup, open);
+        self.open_after_lookup(stamp, &room_id, event_id, lookup, Self::open_target);
     }
 
     fn open_after_lookup(
@@ -726,30 +667,32 @@ impl RoomTab {
         );
     }
 
-    /// Opens a thread reply in the side panel, as the room timeline lacks thread replies.
     pub(crate) fn open_target(&self, target: crate::matrix::HitTarget<'_>) {
-        self.open_at(target, |tab, event_id| {
-            tab.jump_to_event(event_id);
-        });
-    }
-
-    /// Loads an unloaded message from the homeserver. Without a network the user sees a notice.
-    pub(crate) fn open_local_target(&self, target: crate::matrix::HitTarget<'_>) {
-        self.open_target(target);
-    }
-
-    fn open_at(&self, target: crate::matrix::HitTarget<'_>, reach: impl FnOnce(&Self, &str)) {
         match target {
-            crate::matrix::HitTarget::Thread { root, .. } => {
+            crate::matrix::HitTarget::Thread { root, event_id, .. } => {
                 if let Ok(root) = OwnedEventId::try_from(root) {
-                    self.open_thread_panel(root);
+                    self.open_thread_panel_at(root, event_id);
                 }
             }
             // A thread that holds the main chat releases it before the walk.
             crate::matrix::HitTarget::Message { event_id, .. } => {
                 self.show_room_timeline();
-                reach(self, event_id);
+                self.jump_to_event(event_id);
             }
+        }
+    }
+
+    pub(crate) fn open_thread_panel_at(&self, root_id: OwnedEventId, event_id: &str) {
+        if self.panel_switch_asks(&root_id) {
+            let event_id = event_id.to_owned();
+            self.after_leaving_panel_recording(move |tab| {
+                tab.open_thread_panel_at(root_id.clone(), &event_id);
+            });
+            return;
+        }
+        self.open_thread_panel(root_id.clone());
+        if root_id != event_id {
+            self.imp().thread_chat.open_at_message(event_id);
         }
     }
 
@@ -781,7 +724,6 @@ impl RoomTab {
 }
 
 impl RoomTab {
-    // True when opening thread `root` in the panel would delete the shown thread's recording.
     pub(super) fn panel_switch_asks(&self, root: &OwnedEventId) -> bool {
         self.imp()
             .panel_thread_root
@@ -794,9 +736,9 @@ impl RoomTab {
 
 fn back_to_room_label(room: &str) -> String {
     if room.trim().is_empty() {
-        return gettextrs::gettext("Back to room");
+        return gettext("Back to room");
     }
-    gettextrs::gettext("Back to {room}").replace("{room}", room)
+    gettext("Back to {room}").replace("{room}", room)
 }
 
 fn member_prefix(count: u64) -> String {

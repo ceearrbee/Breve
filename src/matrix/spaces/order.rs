@@ -1,5 +1,5 @@
-//! Writes the `order` key of a space's children. Each write reads the event from the homeserver
-//! first and re-sends the whole content. Servers, the suggested mark and other keys stay.
+//! Each `order` key write reads the event from the homeserver first and re-sends the whole content,
+//! so servers, the suggested mark and other keys stay.
 
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::RoomId;
@@ -8,7 +8,6 @@ use serde_json::{Map, Value};
 
 use crate::domain::child_order::Edit;
 
-/// The first refusal stops the rest, and keys already sent stay.
 pub(crate) async fn set_child_orders(space: &Room, edits: &[Edit]) -> Result<(), String> {
     for edit in edits {
         set_child_order(space, edit).await?;
@@ -36,7 +35,7 @@ async fn held_content(space: &Room, child: &RoomId) -> Result<Option<Map<String,
         .map_err(|error| crate::domain::error_text::Failure::from(error).to_string())
 }
 
-// `None` if `held` has no `via` (a removal). A key on it would make the room a child again.
+// `None` for a removal (no `via`): a key would make the room a child again.
 fn with_order(held: &Map<String, Value>, order: &str) -> Option<Map<String, Value>> {
     let linked = held
         .get("via")
@@ -107,8 +106,7 @@ mod tests {
     #[async_test]
     async fn test_order_key_send_retains_fields() {
         let space = room_id!("!space:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room = server
             .sync_room(&client, JoinedRoomBuilder::new(space))
             .await;
@@ -146,8 +144,7 @@ mod tests {
     #[async_test]
     async fn test_unlisted_room_no_order_key() {
         let space = room_id!("!space:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room = server
             .sync_room(&client, JoinedRoomBuilder::new(space))
             .await;
@@ -175,8 +172,7 @@ mod tests {
     #[async_test]
     async fn test_refused_key_stops_rest() {
         let space = room_id!("!space:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room = server
             .sync_room(&client, JoinedRoomBuilder::new(space))
             .await;

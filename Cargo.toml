@@ -3,7 +3,7 @@
 
 [package]
 name = "breve"
-version = "0.2.4"
+version = "0.3.0"
 edition = "2021"
 # The pinned toolchain of rust-toolchain.toml.
 rust-version = "1.98"
@@ -58,6 +58,10 @@ emojis = "0.9"
 futures-util = "0.3"
 mime = "0.3"
 rand = "0.9"
+# The parent key: PBKDF2 (already in the tree through oo7) seeds an Ed25519 key (through vodozemac).
+pbkdf2 = "0.12"
+sha2 = "0.10"
+ed25519-dalek = "3"
 url = "2"
 # A cut of a name or a quote at a grapheme boundary.
 unicode-segmentation = "1.13"

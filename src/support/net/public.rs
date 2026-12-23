@@ -1,5 +1,5 @@
-//! Client for a URL that another user or a third party chose, such as a link's image or
-//! video. It reaches no device on the local network.
+//! For a URL that another user or a third party chose: it must reach no device on the local
+//! network.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
@@ -34,13 +34,11 @@ fn proxy_hosts(read: impl Fn(&str) -> Option<String>) -> Vec<String> {
     hosts
 }
 
-// Resolver that gives only public IP addresses for a name, except the user's chosen proxy host.
 struct PublicOnly {
     proxies: Vec<String>,
 }
 
 impl PublicOnly {
-    // True for a proxy host from the environment or this run's setting.
     fn trusts(&self, name: &str) -> bool {
         self.proxies
             .iter()
@@ -49,7 +47,6 @@ impl PublicOnly {
     }
 }
 
-// The environment proxy hosts, unless this run uses no proxy.
 fn env_trusted(read: impl Fn(&str) -> Option<String>) -> Vec<String> {
     if *super::proxy::choice() == super::proxy::Choice::None {
         Vec::new()
@@ -83,7 +80,6 @@ fn keep_public(found: impl Iterator<Item = SocketAddr>) -> Result<Vec<SocketAddr
     }
 }
 
-// Whether `url` is an IP literal that is not public. Names go through [`PublicOnly`].
 fn is_private_ip_host(url: &url::Url) -> bool {
     match url.host() {
         Some(url::Host::Ipv4(ip)) => !is_public(ip.into()),
@@ -93,9 +89,8 @@ fn is_private_ip_host(url: &url::Url) -> bool {
     }
 }
 
-// Behind a proxy the proxy resolves the name, which is why the app looks first and refuses a
-// name with a private IP address. A name the app can't resolve within [`CONNECT_TIMEOUT`]
-// passes: a proxy often resolves what the local resolver can't.
+// A proxy resolves names itself, so the app looks first and refuses a private address. An
+// unresolved name passes: a proxy often resolves it.
 async fn refused_behind_proxy(url: &url::Url) -> bool {
     let Some(url::Host::Domain(host)) = url.host() else {
         return false;
@@ -103,8 +98,6 @@ async fn refused_behind_proxy(url: &url::Url) -> bool {
     refused_after(tokio::net::lookup_host((host, 0)), CONNECT_TIMEOUT).await
 }
 
-// [`refused_behind_proxy`] with the `lookup` of the name, which can take up to
-// `limit`.
 async fn refused_after<I: Iterator<Item = SocketAddr>>(
     lookup: impl std::future::Future<Output = std::io::Result<I>>,
     limit: std::time::Duration,
@@ -119,9 +112,8 @@ fn all_public(mut found: impl Iterator<Item = SocketAddr>) -> bool {
     found.all(|address| is_public(address.ip()))
 }
 
-// The public client. It follows no redirect. [`get`] checks each hop, and a credentialed
-// request stops at the first (307 and 308 carry it on). Its resolver, used for `NO_PROXY` hosts
-// too, gives only public addresses. For proxied names [`check_first`] looks first.
+// It follows no redirect: [`get`] checks each hop, and a 307 or 308 would carry a credential on.
+// Proxied names need [`check_first`] before the request.
 fn client_without_redirects() -> Result<&'static reqwest::Client, String> {
     static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
 
@@ -144,8 +136,6 @@ fn client_without_redirects() -> Result<&'static reqwest::Client, String> {
         .ok_or_else(|| "could not make the request".to_owned())
 }
 
-/// Checks before the first request to `url`: `https`, no private IP literal, and behind a
-/// proxy no name with a private IP address.
 pub(super) async fn check_first(url: &str) -> Result<(), String> {
     secure(url)?;
     let parsed = url::Url::parse(url).map_err(|_| "the address does not read".to_owned())?;
@@ -169,14 +159,13 @@ pub(super) async fn check_first(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The public client with no redirects, after [`check_first`] of `url`.
-pub(super) async fn client_for(url: &str) -> Result<&'static reqwest::Client, String> {
+pub(crate) async fn client_for(url: &str) -> Result<&'static reqwest::Client, String> {
     check_first(url).await?;
     client_without_redirects()
 }
 
-/// [`super::get`] through the public client. Each redirect goes through [`check_first`], which
-/// refuses a hop to a private name behind a proxy too.
+/// Each redirect must go through [`check_first`], which refuses a hop to a private name behind a
+/// proxy too.
 pub(super) async fn get(
     url: &str,
     shape: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
@@ -204,14 +193,12 @@ pub(super) async fn get(
     Err("too many redirects".to_owned())
 }
 
-// Next URL of a redirect response, or `None` for any other response.
 fn redirect_target(
     at: &url::Url,
     status: reqwest::StatusCode,
     location: Option<&str>,
 ) -> Option<Result<url::Url, String>> {
     use reqwest::StatusCode;
-    // The codes reqwest's own policy follows.
     let follows = [
         StatusCode::MOVED_PERMANENTLY,
         StatusCode::FOUND,
@@ -229,8 +216,6 @@ fn redirect_target(
     )
 }
 
-// IPv4 prefixes that are not public, as (network, prefix length). The broadcast address is
-// inside 240/4.
 const RESERVED_V4: [(Ipv4Addr, u8); 13] = [
     (Ipv4Addr::UNSPECIFIED, 8),           // this network
     (Ipv4Addr::new(10, 0, 0, 0), 8),      // private
@@ -247,8 +232,6 @@ const RESERVED_V4: [(Ipv4Addr, u8); 13] = [
     (Ipv4Addr::new(240, 0, 0, 0), 4),     // future use and broadcast
 ];
 
-// IPv6 prefixes that are not public, as (network, prefix length). The IPv4-mapped and
-// `64:ff9b::/96` forms are not listed; [`is_public`] checks the IPv4 address inside them.
 const RESERVED_V6: [(Ipv6Addr, u8); 14] = [
     (Ipv6Addr::UNSPECIFIED, 96), // IPv4-compatible, unspecified, loopback
     (Ipv6Addr::new(0, 0, 0, 0, 0xffff, 0, 0, 0), 96), // IPv4-translated
@@ -266,9 +249,7 @@ const RESERVED_V6: [(Ipv6Addr, u8); 14] = [
     (Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0), 8), // multicast
 ];
 
-// Whether `ip` is on the public internet: not loopback, private, link-local, shared, multicast,
-// reserved or unspecified. The benchmark block 198.18/15 passes: a TUN proxy gives it for
-// every name.
+// The benchmark block 198.18/15 passes: a TUN proxy gives it for every name.
 fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {

@@ -1,16 +1,11 @@
-//! Open conversations, saved so the next start can reopen them. The device-local record holds room
-//! IDs and thread roots, never message content. Tabs write it, and session restore reads it once.
+//! The open-conversation record holds room IDs and thread roots, never message content.
 
 use super::keys::{OPEN_LAYOUT, OPEN_ROOMS, OPEN_ROOM_CURRENT};
 use super::SETTINGS;
 
-/// Each reopened conversation builds a timeline and subscribes its room to sync, which is why the
-/// record is bounded.
+/// Each reopened conversation builds a timeline and subscribes its room to sync, so the record is
+/// bounded.
 pub(crate) const REOPEN_CAP: usize = 12;
-
-pub(crate) fn open_rooms() -> Vec<String> {
-    SETTINGS.with(|s| s.strv_or_empty(OPEN_ROOMS))
-}
 
 pub(crate) fn current_open_room() -> Option<String> {
     Some(OPEN_ROOM_CURRENT.get()).filter(|id| !id.is_empty())
@@ -20,17 +15,15 @@ pub(crate) fn open_layout() -> Option<String> {
     Some(OPEN_LAYOUT.get()).filter(|text| !text.is_empty())
 }
 
-/// No `layout` means one pane. Every tab or focus change calls this and most change one key
-/// or none. Only changed keys are written: each write hits the disk and, with the keyfile
-/// backend, syncs.
+/// Only changed keys are written, as each write hits the disk and, with the keyfile backend, syncs.
 pub(crate) fn set_open_rooms(rooms: &[String], current: Option<&str>, layout: Option<&str>) {
     let (current, layout) = (current.unwrap_or_default(), layout.unwrap_or_default());
-    let rooms_changed = open_rooms() != rooms;
+    let rooms_changed = OPEN_ROOMS.get() != rooms;
     let current_changed = OPEN_ROOM_CURRENT.get() != current;
     let layout_changed = OPEN_LAYOUT.get() != layout;
     SETTINGS.with(|s| {
         if rooms_changed {
-            s.set_strv(OPEN_ROOMS, rooms);
+            s.set_strv(OPEN_ROOMS.name, rooms);
         }
         if current_changed {
             s.set_string(OPEN_ROOM_CURRENT.name, current);
@@ -41,19 +34,11 @@ pub(crate) fn set_open_rooms(rooms: &[String], current: Option<&str>, layout: Op
     });
 }
 
-/// Sign-out calls this to keep the next account from opening the previous account's rooms.
-pub(crate) fn clear_open_rooms() {
-    set_open_rooms(&[], None, None);
-}
-
-/// The record for `open` rooms, ordered by `mru` and cut to `cap`. Rooms not in `mru` go last.
 #[cfg(test)]
 pub(crate) fn to_persist(open: &[String], mru: &[&str], cap: usize) -> Vec<String> {
     to_persist_by(open, mru, cap, str::to_owned)
 }
 
-/// [`to_persist`] where `room_of` gives the room an entry ranks as. A thread or view
-/// entry then ranks with its room.
 pub(crate) fn to_persist_by(
     open: &[String],
     mru: &[&str],

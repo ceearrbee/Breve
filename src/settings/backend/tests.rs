@@ -133,6 +133,22 @@ fn earlier_install_gets_plain_layout() {
 }
 
 #[test]
+fn view_source_keeps_advanced_options() {
+    let Some((settings, inner, _dir)) = schema_settings() else {
+        return;
+    };
+    let key = ADVANCED_OPTIONS.name;
+    settings.keep_view_source();
+    assert!(!inner.boolean(key), "View Source was off");
+    settings.write(SHOW_MESSAGE_SOURCE.name, &true.to_variant());
+    settings.keep_view_source();
+    assert!(inner.boolean(key));
+    settings.write(key, &false.to_variant());
+    settings.keep_view_source();
+    assert!(!inner.boolean(key), "user choice kept");
+}
+
+#[test]
 fn resize_writes_once_it_stops() {
     skip_without_gtk!();
     let Some((settings, inner, _dir)) = schema_settings() else {
@@ -178,13 +194,13 @@ fn repeat_write_wakes_once() {
     settings.set_string(super::PRESENCE.name, "away");
     assert_eq!(presence.get(), 1);
 
-    let skins = wakes_of(&inner, super::ROOM_SKIN);
+    let skins = wakes_of(&inner, super::ROOM_SKIN.0);
     for index in 0..8 {
         let room = format!("!r{index}:example.org");
-        settings.set_room_dict_entry(super::ROOM_SKIN, &room, Some("aero"));
+        settings.set_room_dict_entry(super::ROOM_SKIN.0, &room, Some("aero"));
     }
-    settings.set_room_dict_entry(super::ROOM_SKIN, "!r3:example.org", Some("aero"));
-    settings.set_room_dict_entry(super::ROOM_SKIN, "!r9:example.org", None);
+    settings.set_room_dict_entry(super::ROOM_SKIN.0, "!r3:example.org", Some("aero"));
+    settings.set_room_dict_entry(super::ROOM_SKIN.0, "!r9:example.org", None);
     assert_eq!(skins.get(), 8, "a room dictionary");
 }
 
@@ -384,6 +400,7 @@ const BOOLS: &[Key<bool>] = &[
     ANIMATION_HOVER,
     IMAGE_REACTIONS_ENABLED,
     SHOW_MESSAGE_SOURCE,
+    ADVANCED_OPTIONS,
     SEND_READ_RECEIPTS,
     RESTORE_READ_POSITION,
     FOLLOW_NEW_MESSAGES,
@@ -402,6 +419,16 @@ const BOOLS: &[Key<bool>] = &[
     ICON_STRIP_ON_RIGHT,
     TAB_FILTER,
     TAB_ROOM_AVATARS,
+    ROSTER_RECENCY_TINT,
+    ROSTER_FRESH_EDGE,
+    ROSTER_SPACE_DOT,
+    ROSTER_SPACE_NAME,
+    SPACE_RAIL_COLOURS,
+    ROSTER_OPEN_WINDOW_EDGE,
+    ROSTER_TYPING_DOTS,
+    ROSTER_CALL_MARK,
+    ROSTER_LOCK_MARK,
+    ROSTER_UNREAD_COUNT,
     AUTO_SCALE_TO_WINDOW,
     OPEN_AT_LOGIN,
     BACKGROUND_NOTICE_SHOWN,
@@ -448,6 +475,10 @@ const STRINGS: &[Key<&'static str>] = &[
 const INTS: &[Key<i32>] = &[ROSTER_WIDTH, ROOM_DIRECTORY_WIDTH, ROOM_DIRECTORY_HEIGHT];
 const DOUBLES: &[Key<f64>] = &[TEXT_SCALE, VIDEO_VOLUME];
 
+fn choice<C: super::StoredChoice>(key: Key<C>) -> (&'static str, glib::Variant) {
+    (key.name, key.default.as_str().to_variant())
+}
+
 fn defaults() -> Vec<(&'static str, glib::Variant)> {
     BOOLS
         .iter()
@@ -463,6 +494,16 @@ fn defaults() -> Vec<(&'static str, glib::Variant)> {
                 .iter()
                 .map(|key| (key.name, key.default.to_variant())),
         )
+        .chain([
+            choice(AVATAR_SIZE_KEY),
+            choice(CHAT_NAVIGATION),
+            choice(COLOR_SCHEME),
+            choice(PERFORMANCE_MODE),
+            choice(ROSTER_LAYOUT),
+            choice(TAB_GROUPING),
+            choice(TAB_POSITION),
+            choice(WORDING),
+        ])
         .collect()
 }
 

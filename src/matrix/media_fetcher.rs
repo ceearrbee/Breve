@@ -1,6 +1,3 @@
-//! Routes the SDK's media requests through the shared limiter, so each takes the pacing window
-//! and a permit and makes one fetch. The avatar code retries. A store hit never gets here.
-
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -11,7 +8,6 @@ use matrix_sdk::Client;
 
 use super::media_limiter;
 
-// Lets a test prove an SDK-initiated request reached this fetcher.
 #[cfg(test)]
 static FETCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -45,7 +41,7 @@ async fn limited(
     #[cfg(test)]
     FETCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
-    // The SDK has no download timeout, so a stalled download would hold its permit forever.
+    // The SDK has no download timeout, and a stall holds a permit.
     let limit = deadline(&request.format);
     let fetch = || async {
         match config {
@@ -62,8 +58,8 @@ async fn limited(
         }
     };
     if media_limiter::already_limited() {
-        // The caller already holds the permit and window. Taking another would deadlock on its
-        // own caller's permit.
+        // The caller already holds the permit and window. Taking another would deadlock on the
+        // caller's permit.
         return within(limit, fetch()).await;
     }
     media_limiter::under_media_limiter(|| within(limit, fetch())).await
@@ -178,8 +174,7 @@ mod sdk_tests {
     #[async_test]
     async fn test_config_fetch_takes_same_path() {
         use matrix_sdk::config::RequestConfig;
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_authed_media_download()
             .ok_bytes(b"a picture".to_vec())

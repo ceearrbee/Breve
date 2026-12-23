@@ -1,7 +1,5 @@
-//! Marker for strings translated later, and the plural form. [`N_`] marks a literal for
-//! `xgettext`, which reads only literals; `po/meson.build` names it as a keyword.
+//! `xgettext` reads only literals, and `po/meson.build` names [`N_`] as a keyword.
 
-/// Marks `msgid` for extraction and returns it unchanged.
 #[expect(
     non_snake_case,
     reason = "the gettext name of the marker, which xgettext reads"
@@ -10,8 +8,8 @@ pub(crate) const fn N_(msgid: &'static str) -> &'static str {
     msgid
 }
 
-/// `one` or `many` for `count`, with `{n}` replaced by it. The gettext count is a `u32`, so a
-/// larger count takes the plural form. The name stays `ngettext`, a keyword for extractors.
+/// The gettext count is a `u32`, so a larger count takes the plural form. The name stays
+/// `ngettext`, a keyword for extractors.
 pub(crate) fn ngettext(
     one: &str,
     many: &str,
@@ -21,8 +19,7 @@ pub(crate) fn ngettext(
     gettextrs::ngettext(one, many, selector).replace("{n}", &count.to_string())
 }
 
-/// Replaces each `{key}` of `values` in `template`. One pass never rescans a value, so a name
-/// that holds `{name}` stays as it is.
+/// One pass never rescans a value, so a name that holds `{name}` stays as it is.
 pub(crate) fn fill(template: &str, values: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;

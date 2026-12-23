@@ -1,11 +1,9 @@
-//! `app.show-around` runs the walk for one part of Breve, from Learn Breve in Help.
+use gettextrs::gettext;
 
 use super::*;
 use crate::onboarding::walks::{self, WalkId};
 
 impl MatrixClientApplication {
-    /// A part that is already on screen starts its walk at once. Any other part opens first, and
-    /// its walk starts when it appears.
     pub(super) fn setup_show_around_action(&self, window: &MatrixClientWindow) {
         let action = gio::SimpleAction::new("show-around", Some(glib::VariantTy::STRING));
         action.connect_activate(glib::clone!(
@@ -38,7 +36,7 @@ impl MatrixClientApplication {
                 let Some(tab) = self.front_room_tab() else {
                     walks::cancel_request();
                     // The request comes from Help, so show the toast in the window the user is in.
-                    crate::support::widgets::toast_in_active_window(&gettextrs::gettext(
+                    crate::support::widgets::toast_in_active_window(&gettext(
                         "Open a conversation first.",
                     ));
                     return;

@@ -1,5 +1,3 @@
-//! Greeting of the hour on Home. It updates each full hour while the page shows.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 

@@ -1,13 +1,12 @@
-//! Tracks running exports. Quit asks first, as cutting an export off leaves decrypted files behind.
-//! Confirming stops each export, which removes its files, and then waits briefly.
+//! Quit asks first, as cutting an export off leaves decrypted files behind.
 
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use adw::prelude::*;
 
-// Quit waits up to 3 s (`WAIT_STEPS` of `WAIT_STEP`) for exports to stop.
 const WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(50);
 const WAIT_STEPS: u32 = 60;
 
@@ -15,7 +14,6 @@ thread_local! {
     static RUNNING: RefCell<Vec<Arc<AtomicBool>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Removes itself from the list on drop.
 #[derive(Debug)]
 pub(super) struct Running(Arc<AtomicBool>);
 
@@ -48,39 +46,26 @@ fn stop_all() {
     });
 }
 
-/// Runs `quit` at once if no export is running, else asks over `parent`. Confirming stops the
-/// exports, then runs `quit` once they stop or after the wait limit.
 pub(crate) fn before_quit(parent: Option<&gtk::Widget>, quit: impl FnOnce() + 'static) {
     let exports = count();
     if exports == 0 {
         quit();
         return;
     }
-    let dialog = crate::support::widgets::alert(
-        Some(&gettextrs::gettext("Stop Export?")),
-        Some(&crate::support::i18n::ngettext(
+    crate::support::widgets::confirm_dialog(
+        &gettext("Stop Export?"),
+        &crate::support::i18n::ngettext(
             "An export is running. Quitting stops it and removes partial files.",
             "{n} exports are running. Quitting stops them and removes partial files.",
             exports,
-        )),
-        &[
-            ("cancel", &gettextrs::gettext("Cancel")),
-            ("quit", &gettextrs::gettext("Stop and Quit")),
-        ],
-    );
-    dialog.set_response_appearance("quit", adw::ResponseAppearance::Destructive);
-    dialog.set_default_response(Some("cancel"));
-    let quit = std::cell::Cell::new(Some(quit));
-    dialog.connect_response(Some("quit"), move |_, _| {
-        if let Some(quit) = quit.take() {
-            stop_and_wait(quit);
-        }
-    });
-    dialog.present(parent);
+        ),
+        &gettext("Stop and Quit"),
+        adw::ResponseAppearance::Destructive,
+        move || stop_and_wait(quit),
+    )
+    .present(parent);
 }
 
-/// Stops the exports without asking, for example on a termination signal, then runs `quit` like
-/// [`before_quit`].
 pub(crate) fn stop_then(quit: impl FnOnce() + 'static) {
     if count() == 0 {
         quit();

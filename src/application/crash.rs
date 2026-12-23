@@ -1,11 +1,10 @@
-//! Startup dialog after a run that ended in a panic. It shows the log path and offers to copy
-//! the diagnostics for a problem report.
+use gettextrs::gettext;
 
 use super::*;
 
 pub(super) fn crash_copy(log: Option<&std::path::Path>) -> (String, String) {
-    let heading = gettextrs::gettext("Breve stopped because of an error");
-    let mut body = gettextrs::gettext(
+    let heading = gettext("Breve stopped because of an error");
+    let mut body = gettext(
         "To report the problem, copy the diagnostics and send them with a description of what you did. They contain no message content.",
     );
     if let Some(log) = log {
@@ -15,7 +14,6 @@ pub(super) fn crash_copy(log: Option<&std::path::Path>) -> (String, String) {
     (heading, body)
 }
 
-/// Returns true if it showed the dialog.
 pub(super) fn notice_crash(window: &MatrixClientWindow) -> bool {
     if !crate::logging::crash::take() {
         return false;
@@ -26,8 +24,8 @@ pub(super) fn notice_crash(window: &MatrixClientWindow) -> bool {
         Some(&heading),
         Some(&body),
         &[
-            ("close", &gettextrs::gettext("Close")),
-            ("copy", &gettextrs::gettext("Copy Diagnostics")),
+            ("close", &gettext("Close")),
+            ("copy", &gettext("Copy Diagnostics")),
         ],
     );
     dialog.set_response_appearance("copy", adw::ResponseAppearance::Suggested);
@@ -50,7 +48,7 @@ fn copy_diagnostics(window: &MatrixClientWindow, log: Option<std::path::PathBuf>
             return;
         };
         window.clipboard().set_text(&text);
-        window.toast(&gettextrs::gettext("Diagnostics copied to clipboard"));
+        window.toast(&gettext("Diagnostics copied to clipboard"));
     });
 }
 

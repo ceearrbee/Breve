@@ -1,6 +1,4 @@
-//! Servers group of the Access page, with the server ACL editable where power levels allow a write.
-//! Each write reloads the page.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -15,15 +13,15 @@ const SUBTITLE_PATTERNS: usize = 5;
 impl RoomSettingsWindow {
     pub(super) fn servers_group(&self, acl: &ServerAcl) -> adw::PreferencesGroup {
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Servers"))
-            .description(gettextrs::gettext(
+            .title(gettext("Servers"))
+            .description(gettext(
                 "Homeservers allowed in this room. Blocked servers can't send messages or join.",
             ))
             .build();
         if !acl.known {
             group.add(
                 &adw::ActionRow::builder()
-                    .title(gettextrs::gettext(
+                    .title(gettext(
                         "Breve couldn't get the list of servers, so you can't change it now",
                     ))
                     .build(),
@@ -33,7 +31,7 @@ impl RoomSettingsWindow {
         if !acl.present {
             group.add(
                 &adw::ActionRow::builder()
-                    .title(gettextrs::gettext(
+                    .title(gettext(
                         "No server restrictions are set, so all homeservers can join",
                     ))
                     .build(),
@@ -42,33 +40,31 @@ impl RoomSettingsWindow {
         let lists = [
             (
                 Side::Allow,
-                gettextrs::gettext("Allowed"),
-                gettextrs::gettext("Allow a server, such as matrix.org or *.example.org"),
+                gettext("Allowed"),
+                gettext("Allow a server, such as matrix.org or *.example.org"),
             ),
             (
                 Side::Deny,
-                gettextrs::gettext("Refused"),
-                gettextrs::gettext("Block a server, such as example.org or *.example.org"),
+                gettext("Refused"),
+                gettext("Block a server, such as example.org or *.example.org"),
             ),
         ];
         for (side, heading, prompt) in lists {
             group.add(&self.server_list(acl, side, &heading, &prompt));
         }
-        let title = gettextrs::gettext("Servers using IP addresses");
+        let title = gettext("Servers using IP addresses");
         if !acl.can_edit {
             let value = if acl.ip_literals {
-                gettextrs::gettext("Allowed")
+                gettext("Allowed")
             } else {
-                gettextrs::gettext("Not allowed")
+                gettext("Not allowed")
             };
             group.add(&super::access::text_row(&title, &value));
             return group;
         }
         let ip = adw::SwitchRow::builder()
             .title(title)
-            .subtitle(gettextrs::gettext(
-                "Allow servers that have an IP address and no name",
-            ))
+            .subtitle(gettext("Allow servers that have an IP address and no name"))
             .active(acl.ip_literals)
             .build();
         ip.connect_active_notify(weak!(self as window, move |row| window
@@ -84,7 +80,6 @@ impl RoomSettingsWindow {
         heading: &str,
         prompt: &str,
     ) -> adw::ExpanderRow {
-        // The patterns come from room state and aren't markup.
         let patterns = side.patterns(acl);
         let expander = adw::ExpanderRow::builder()
             .title(heading)
@@ -92,7 +87,6 @@ impl RoomSettingsWindow {
             .subtitle_lines(2)
             .use_markup(false)
             .build();
-        // The entry comes first, and the rows after it load one page at a time.
         if acl.can_edit {
             let add = adw::EntryRow::builder()
                 .title(prompt)
@@ -110,7 +104,7 @@ impl RoomSettingsWindow {
         crate::support::paged::append_paged(
             &expander,
             Rc::new(patterns.to_vec()),
-            &gettextrs::gettext("Show More Servers"),
+            &gettext("Show More Servers"),
             Rc::new(move |pattern: &String| {
                 let (row, button) = removable_row(pattern, can_edit);
                 if let Some(button) = button {
@@ -132,32 +126,30 @@ impl RoomSettingsWindow {
         let Some(room) = self.imp_room() else { return };
         self.note_access_focus();
         self.set_access_busy(true);
-        // The write outlives the window, but a refusal still shows in the focused window.
         crate::support::widgets::after_request(
             self,
             crate::support::runtime::spawn_tokio_try(
                 async move { acl_edit::write(&room, &edit).await },
             ),
             |window, result| {
-                // Built again after every write, which also clears the entry of a name already there.
                 window.imp().access_built.borrow_mut().servers.forget();
                 match result {
                     Ok(()) => {}
                     Err(AclWriteError::Refused(refusal)) => crate::moderation::report_refusal(
                         window,
-                        &gettextrs::gettext("Breve won't send this change."),
+                        &gettext("Breve won't send this change."),
                         &refusal_words(&refusal),
                     ),
                     Err(AclWriteError::Unreadable) => crate::moderation::report_refusal(
                         window,
-                        &gettextrs::gettext("Breve won't send this change."),
-                        &gettextrs::gettext(
+                        &gettext("Breve won't send this change."),
+                        &gettext(
                             "Breve couldn't get the list of servers, so you can't change it now",
                         ),
                     ),
                     Err(AclWriteError::Failed(error)) => crate::moderation::report_failure(
                         window,
-                        &gettextrs::gettext("Breve can't change this room setting."),
+                        &gettext("Breve can't change this room setting."),
                         &error.to_string(),
                     ),
                 }
@@ -166,7 +158,7 @@ impl RoomSettingsWindow {
             |result| {
                 if result.is_err() {
                     tracing::warn!("server list change failed after its window closed");
-                    crate::support::toast::toast_in_active_window(&gettextrs::gettext(
+                    crate::support::toast::toast_in_active_window(&gettext(
                         "Breve can't change this room setting.",
                     ));
                 }
@@ -180,7 +172,7 @@ fn subtitle_of(patterns: &[String]) -> String {
     let list = shown.map(String::as_str).collect::<Vec<_>>().join(", ");
     match patterns.len().saturating_sub(SUBTITLE_PATTERNS) {
         0 => list,
-        more => gettextrs::gettext("{list}, and {count} more")
+        more => gettext("{list}, and {count} more")
             .replace("{list}", &list)
             .replace("{count}", &more.to_string()),
     }
@@ -188,10 +180,10 @@ fn subtitle_of(patterns: &[String]) -> String {
 
 fn refusal_words(refusal: &AclRefusal) -> String {
     match refusal {
-        AclRefusal::BadPattern => gettextrs::gettext(
+        AclRefusal::BadPattern => gettext(
             "A server name looks like matrix.org. It can use * or ? as wildcards, and it can't contain spaces.",
         ),
-        AclRefusal::LocksYouOut => gettextrs::gettext(
+        AclRefusal::LocksYouOut => gettext(
             "Blocking your own homeserver would lock you out of the room.",
         ),
     }
@@ -211,11 +203,9 @@ fn removable_row(text: &str, can_edit: bool) -> (adw::ActionRow, Option<gtk::But
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
-    button.set_tooltip_text(Some(&gettextrs::gettext("Remove")));
-    // Name the item in the label, or every button in the list reads the same to a screen reader.
+    button.set_tooltip_text(Some(&gettext("Remove")));
     button.update_property(&[gtk::accessible::Property::Label(
-        &gettextrs::gettext("Remove {item}")
-            .replace("{item}", crate::support::chars::prefix(text, 80)),
+        &gettext("Remove {item}").replace("{item}", crate::support::chars::prefix(text, 80)),
     )]);
     row.add_suffix(&button);
     (row, Some(button))

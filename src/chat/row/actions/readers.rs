@@ -1,12 +1,7 @@
-//! Popover for the readers past the avatars of a seen-by cluster. A row opens the user's profile.
-
 use gtk::prelude::*;
 
-/// Each row fetches an avatar, so the list is capped.
 pub(super) const MAX_ROWS: usize = 50;
 
-/// Each entry of `readers` is a group of user IDs, and the first one read the event.
-/// With no `room`, a row opens no profile.
 pub(super) fn readers_popover(
     readers: &[Vec<String>],
     room: Option<&matrix_sdk::Room>,
@@ -29,7 +24,6 @@ pub(super) fn readers_popover(
                 .build(),
         );
     }
-    // Propagate the rows' natural width, or each name ellipsizes to "…".
     let scroller = gtk::ScrolledWindow::builder()
         .child(&list)
         .hscrollbar_policy(gtk::PolicyType::Never)

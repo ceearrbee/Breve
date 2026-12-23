@@ -1,6 +1,3 @@
-//! A short walk through one part of Breve, offered on first open. Either answer ends the offer,
-//! and Show Me Around in the main menu replays each walk. It is pure and [`run`] draws the cards.
-
 use std::collections::BTreeSet;
 
 use crate::onboarding::state::Surface;
@@ -44,7 +41,6 @@ impl WalkId {
     }
 }
 
-/// The steps of the full tour's copy for `steps`, each pointing at what `target` finds.
 pub(crate) fn steps_with_copy(
     steps: &[crate::onboarding::eligibility::CoachStep],
     target: impl Fn(crate::onboarding::eligibility::CoachStep) -> Option<gtk::Widget> + Clone + 'static,
@@ -66,13 +62,14 @@ pub(crate) fn steps_with_copy(
         .collect()
 }
 
-/// Whether to offer walk `id` now: once only, and never over another onboarding card.
-pub(crate) fn should_offer(id: WalkId, seen: &BTreeSet<String>, running: Option<Surface>) -> bool {
-    running.is_none() && !seen.contains(id.as_key())
-}
-
-fn next_on_screen(on_screen: &[bool], from: usize) -> Option<usize> {
-    (from..on_screen.len()).find(|index| on_screen[*index])
+pub(crate) fn should_offer(
+    id: WalkId,
+    seen: &BTreeSet<String>,
+    message_sent: bool,
+    running: Option<Surface>,
+) -> bool {
+    // The conversation walk waits, so a first message is written with no card in the way.
+    running.is_none() && !seen.contains(id.as_key()) && (message_sent || id != WalkId::Conversation)
 }
 
 #[cfg(test)]
@@ -108,17 +105,27 @@ mod tests {
 
     #[test]
     fn walk_is_offered_once() {
-        assert!(should_offer(WalkId::RoomSettings, &set(&[]), None));
+        assert!(should_offer(WalkId::RoomSettings, &set(&[]), false, None));
         assert!(!should_offer(
             WalkId::RoomSettings,
             &set(&["room-settings"]),
+            false,
             None
         ));
         assert!(should_offer(
             WalkId::Settings,
             &set(&["room-settings"]),
+            false,
             None
         ));
+    }
+
+    #[test]
+    fn conversation_walk_waits_for_message() {
+        let offer = |seen, sent| should_offer(WalkId::Conversation, &seen, sent, None);
+        assert!(!offer(set(&[]), false));
+        assert!(offer(set(&[]), true));
+        assert!(!offer(set(&["conversation"]), true));
     }
 
     #[test]
@@ -130,7 +137,7 @@ mod tests {
             Surface::Tour,
             Surface::Walk,
         ] {
-            assert!(!should_offer(WalkId::Home, &set(&[]), Some(running)));
+            assert!(!should_offer(WalkId::Home, &set(&[]), true, Some(running)));
         }
     }
 
@@ -142,14 +149,5 @@ mod tests {
         assert!(next.contains("walk-from-a-later-version"));
         assert!(next.contains("requests"));
         assert!(crate::onboarding::state::mark(&next, WalkId::Requests.as_key()).is_none());
-    }
-
-    #[test]
-    fn off_screen_steps_are_skipped() {
-        let on_screen = [false, true, false, true];
-        assert_eq!(next_on_screen(&on_screen, 0), Some(1));
-        assert_eq!(next_on_screen(&on_screen, 2), Some(3));
-        assert_eq!(next_on_screen(&on_screen, 4), None);
-        assert_eq!(next_on_screen(&[], 0), None);
     }
 }

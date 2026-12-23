@@ -1,5 +1,5 @@
-//! Messages this device holds, read from the SDK event cache with no request. Works offline.
-//! The SDK trims the cache, so this isn't the full history. Back-pagination extends it online.
+//! Reads the SDK event cache with no request. The SDK trims the cache, so this isn't the full
+//! history.
 
 use std::collections::hash_map::Entry as Slot;
 use std::collections::HashMap;
@@ -22,11 +22,10 @@ use crate::domain::message_kind::{self, Kind};
 pub(crate) enum BodyState {
     #[default]
     Readable,
-    /// Still encrypted, and the key never arrived on this device.
     Unreadable,
     Deleted,
-    /// Deleted while still `m.room.encrypted`. Its type is unknown. A copy decrypted before
-    /// the deletion is [`Self::Deleted`].
+    /// Deleted while still `m.room.encrypted`, so its type is unknown. A copy decrypted before the
+    /// deletion is [`Self::Deleted`].
     DeletedEncrypted,
 }
 
@@ -38,31 +37,23 @@ impl BodyState {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ArchiveEntry {
-    /// An edit row carries the ID of the message it edits, which lets a jump find it.
+    /// An edit row carries the edited message's ID, so a jump can find it.
     pub event_id: String,
-    /// User ID. The widget resolves the name through the timeline's name cache.
     pub sender: String,
     pub body: String,
-    /// The message's time, or the edit's own when the message isn't in the batch.
     pub timestamp_ms: u64,
     pub edited_ms: Option<u64>,
     pub body_state: BodyState,
-    /// Who deleted the event and when; `None` if not deleted or the homeserver named no redaction.
+    /// `None` if not deleted or the homeserver named no redaction.
     pub redaction: Option<Redaction>,
-    /// The message a deleted edit replaced, where the event still names it. See
-    /// [`Deleted::edit_of`].
     pub edit_of: Option<String>,
-    /// Deleted events this row stands for; 1 unless [`group_deleted`] built the row from a group.
     pub group_size: usize,
-    /// An `m.emote` (`/me`), shown as "* name action".
     pub action: bool,
-    /// Root of the thread, for a reply in a thread. The room timeline doesn't hold those.
     pub thread_root: Option<String>,
     pub lone_edit: bool,
     pub kind: Kind,
 }
 
-/// Reads the store only and returns entries oldest first.
 pub(crate) async fn read(room: &Room) -> Vec<ArchiveEntry> {
     entries_of(cached_events(room).await.iter().map(TimelineEvent::raw))
 }
@@ -74,7 +65,6 @@ pub(super) async fn read_redactable(room: &Room, sender: &str) -> Vec<Vec<String
     )
 }
 
-// Empty if the event cache isn't open.
 async fn cached_events(room: &Room) -> Vec<TimelineEvent> {
     let Some((cache, _drop_handles)) = super::room_cache::of(room).await else {
         return Vec::new();
@@ -82,8 +72,8 @@ async fn cached_events(room: &Room) -> Vec<TimelineEvent> {
     cache.events().await.unwrap_or_default()
 }
 
-/// Asks the homeserver for older history. The archive's only network access, run only on user
-/// request. `false` only if the request failed. Reaching the start of history isn't a failure.
+/// The archive's only network access. Run only on user request. `false` only if the request failed,
+/// and reaching the start of history isn't a failure.
 pub(crate) async fn paginate_back(room: &Room, target_total: usize) -> bool {
     use matrix_sdk_ui::timeline::RoomExt;
 
@@ -140,7 +130,6 @@ impl Listed {
 }
 
 impl Edit {
-    // Row for an edit whose message isn't in the batch, under the message's ID.
     fn into_entry(self) -> ArchiveEntry {
         ArchiveEntry {
             event_id: self.target,
@@ -166,9 +155,8 @@ fn entries_of<'a>(
     collapse(events.into_iter().filter_map(listed_of))
 }
 
-/// One row per message with the original's ID, sender, time and thread and the newest edit's text,
-/// even over an unreadable original. Edits by others, of a redacted message or of an edit are
-/// dropped. An edit whose message predates `listed` keeps one row per sender under that ID.
+/// Edits by others, of a redacted message or of an edit are dropped. An edit whose message predates
+/// `listed` keeps one row per sender under the message's ID.
 pub(super) fn collapse(listed: impl IntoIterator<Item = Listed>) -> Vec<ArchiveEntry> {
     let mut placed = Vec::new();
     let mut newest: HashMap<(String, String), Edit> = HashMap::new();
@@ -180,8 +168,8 @@ pub(super) fn collapse(listed: impl IntoIterator<Item = Listed>) -> Vec<ArchiveE
                 edit_ids.insert(edit.event_id.clone());
                 let key = (edit.target.clone(), edit.sender.clone());
                 placed.push(Placed::Edit(key.clone(), edit.event_id.clone()));
-                // Event order is unknown. The newest edit wins. A tie within a millisecond goes to
-                // the greater event ID, per the spec.
+                // Event order is unknown. The newest edit wins, and a timestamp tie goes to the
+                // greater event ID, per the spec.
                 match newest.entry(key) {
                     Slot::Occupied(mut kept)
                         if (edit.timestamp_ms, &edit.event_id)
@@ -217,7 +205,6 @@ pub(super) fn collapse(listed: impl IntoIterator<Item = Listed>) -> Vec<ArchiveE
         .collect()
 }
 
-// Returns the keys of edits that need no row (applied, forged, or on a redacted message).
 fn apply_edits(
     placed: &mut [Placed],
     newest: &HashMap<(String, String), Edit>,
@@ -238,9 +225,7 @@ fn apply_edits(
         let Placed::Entry(entry) = &mut placed[at] else {
             continue;
         };
-        // A forged edit, or one of a deleted message, settles without a change.
         if entry.sender == key.1 && !entry.body_state.is_deleted() {
-            // The edit can be readable where its message is not.
             entry.body.clone_from(&edit.body);
             entry.action = edit.action;
             entry.kind = edit.kind;
@@ -252,9 +237,9 @@ fn apply_edits(
     settled
 }
 
-/// `sender`'s removable events, one group per message (with its edits, and edits of edits) in
-/// `events` order. Edits of an absent message form one group. Redacted messages are left out but
-/// their edits stay. [`entries_of`] collapses edits. A purge can't use it.
+/// `sender`'s removable events, one group per message with its edits, and edits of edits. Edits of
+/// an absent message form one group. Redacted messages are left out but their edits stay. A purge
+/// can't use [`entries_of`], which collapses edits.
 pub(super) fn redactable_messages<'a>(
     events: impl IntoIterator<Item = &'a matrix_sdk::ruma::serde::Raw<AnySyncTimelineEvent>>,
     sender: &str,
@@ -286,7 +271,7 @@ pub(super) fn redactable_messages<'a>(
         });
         groups[group].push(id.to_owned());
     }
-    // Stickers and polls are the user's messages too, though the archive doesn't list them.
+    // Stickers and polls are the user's messages too.
     groups.extend(
         events
             .iter()
@@ -296,7 +281,6 @@ pub(super) fn redactable_messages<'a>(
     groups
 }
 
-// Event ID of a sticker or poll start from `sender` that isn't deleted yet.
 fn other_message_of(
     raw: &matrix_sdk::ruma::serde::Raw<AnySyncTimelineEvent>,
     sender: &str,
@@ -313,7 +297,7 @@ fn other_message_of(
     (other && message.sender() == sender).then(|| message.event_id().to_string())
 }
 
-// Follows edit chains from `id` to the message. A loop ends after `targets.len()` steps.
+// The `targets.len()` bound ends an edit loop.
 fn message_of<'a>(targets: &HashMap<&'a str, &'a str>, mut id: &'a str) -> &'a str {
     for _ in 0..targets.len() {
         match targets.get(id) {
@@ -339,7 +323,7 @@ pub(super) fn listed_of(
     let entry = match message {
         AnySyncMessageLikeEvent::RoomMessage(SyncMessageLikeEvent::Original(original)) => {
             // An edit holds its text in `m.new_content`. The top level only has the "* new text"
-            // fallback for clients without edit support.
+            // fallback.
             let thread_root = match &original.content.relates_to {
                 Some(Relation::Replacement(edit)) => {
                     return Some(Listed::Edit(Edit {
@@ -377,8 +361,8 @@ pub(super) fn listed_of(
         AnySyncMessageLikeEvent::RoomMessage(SyncMessageLikeEvent::Redacted(_)) => {
             deleted_entry(event_id, sender, timestamp_ms, raw, false)
         }
-        // A deleted encrypted event arrives pruned and the cache has no decrypted copy. The row
-        // can't say what it was.
+        // A deleted encrypted event arrives pruned and the cache has no decrypted copy, so its type
+        // is unknown.
         AnySyncMessageLikeEvent::RoomEncrypted(SyncMessageLikeEvent::Redacted(_)) => {
             deleted_entry(event_id, sender, timestamp_ms, raw, true)
         }
@@ -402,7 +386,6 @@ pub(super) fn listed_of(
     Some(Listed::Entry(entry))
 }
 
-// `encrypted` marks an event the cache holds as a deleted `m.room.encrypted`.
 fn deleted_entry(
     event_id: String,
     sender: String,
@@ -441,8 +424,8 @@ pub(crate) fn kind_of(msgtype: &MessageType) -> Kind {
 }
 
 impl ArchiveEntry {
-    // A deleted row that names its redaction. A deleted encrypted row can be a deleted reaction. It
-    // joins only as an edit that names its message (see `Deleted::encrypted`).
+    // A deleted encrypted row can be a deleted reaction, so it joins only as an edit that names its
+    // message (see `Deleted::encrypted`).
     fn deletion(&self) -> Option<Deleted> {
         if !self.body_state.is_deleted() {
             return None;
@@ -451,7 +434,7 @@ impl ArchiveEntry {
             id: self.event_id.clone(),
             sender: self.sender.clone(),
             redaction: self.redaction.clone()?,
-            // This is the local day, and a group stays under one day heading.
+            // The local day, which keeps a group under one day heading.
             day: crate::support::time::day_key(self.timestamp_ms),
             edit_of: self.edit_of.clone(),
             encrypted: self.body_state == BodyState::DeletedEncrypted,
@@ -459,8 +442,6 @@ impl ArchiveEntry {
     }
 }
 
-/// Joins the deleted rows of one deletion (a message with two edits leaves three), oldest first,
-/// per [`deletion::group_deleted`]. The first row stands for the group; `group_size` counts it.
 pub(crate) fn group_deleted(
     mut entries: Vec<ArchiveEntry>,
     relations_kept: bool,

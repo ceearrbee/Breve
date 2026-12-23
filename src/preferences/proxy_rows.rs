@@ -1,12 +1,11 @@
-//! The Proxy group on the Privacy and Network page.
 //! "manual" is stored only with a valid proxy URL, so a start never has a manual proxy with no URL.
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use crate::support::net::{check_manual, ProxyFault};
 
-// Stored mode of each combo row, in order.
 const MODES: [&str; 3] = ["system", "none", "manual"];
 
 fn index_of(mode: &str) -> u32 {
@@ -17,7 +16,6 @@ fn index_of(mode: &str) -> u32 {
         .unwrap_or(0)
 }
 
-// The mode to store for combo row `index`, plus the validated URL from `address` for "manual".
 fn stored_for(index: u32, address: &str) -> Result<(&'static str, Option<String>), ProxyFault> {
     match MODES.get(usize::try_from(index).unwrap_or(0)).copied() {
         Some("manual") => check_manual(address).map(|url| ("manual", Some(url.to_string()))),
@@ -36,20 +34,19 @@ fn store(mode: &str, address: Option<String>) {
 impl super::imp::Preferences {
     fn build_proxy_group(&self) {
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Proxy"))
-            .description(gettextrs::gettext(
+            .title(gettext("Proxy"))
+            .description(gettext(
                 "The change takes effect the next time Breve starts.",
             ))
             .build();
-        self.proxy_mode_row.set_title(&gettextrs::gettext("Proxy"));
+        self.proxy_mode_row.set_title(&gettext("Proxy"));
         self.proxy_mode_row.set_model(Some(&gtk::StringList::new(&[
-            &gettextrs::gettext("System proxy"),
-            &gettextrs::gettext("No proxy"),
-            &gettextrs::gettext("This proxy"),
+            &gettext("System proxy"),
+            &gettext("No proxy"),
+            &gettext("This proxy"),
         ])));
-        self.proxy_address_row.set_title(&gettextrs::gettext(
-            "Proxy address, such as http://proxy.example:3128",
-        ));
+        self.proxy_address_row
+            .set_title(&gettext("Proxy address, such as http://proxy.example:3128"));
         self.proxy_address_row.set_show_apply_button(true);
         self.proxy_address_row
             .set_input_purpose(gtk::InputPurpose::Url);
@@ -69,7 +66,6 @@ impl super::imp::Preferences {
         self.proxy_mode_row.connect_selected_notify(move |row| {
             let manual = MODES.get(row.selected() as usize) == Some(&"manual");
             address_row.set_visible(manual);
-            // "manual" waits for a URL that checks, and the entry stores it.
             if !manual {
                 if let Ok((mode, address)) = stored_for(row.selected(), "") {
                     store(mode, address);
@@ -77,12 +73,10 @@ impl super::imp::Preferences {
             } else if let Ok((mode, address)) = stored_for(row.selected(), &address_row.text()) {
                 store(mode, address);
             } else {
-                // Nothing changes until a valid URL is applied.
                 address_row.add_css_class("error");
                 address_row.grab_focus();
             }
         });
-        // An edit makes the last rejection stale.
         self.proxy_address_row
             .connect_changed(|row| row.remove_css_class("error"));
         let obj = self.obj().downgrade();

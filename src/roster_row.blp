@@ -5,7 +5,7 @@ using Gtk 4.0;
 using Adw 1;
 
 // One roster entry: avatar (initials), display name, and an unread badge.
-// Bound to a RoomObject by the list factory (see roster.rs).
+// Bound to a RoomObject by the list factory (see roster/mod.rs).
 template $RoomRow: Adw.Bin {
   Gtk.Box {
     spacing: 9;
@@ -80,6 +80,14 @@ template $RoomRow: Adw.Bin {
           xalign: 0;
           ellipsize: end;
           styles ["roster-name"]
+        }
+
+        // Encrypted or not. Hidden while the state is unknown.
+        Gtk.Image lock_mark {
+          visible: false;
+          valign: center;
+          accessible-role: presentation;
+          styles ["dimmed", "roster-lock-mark"]
         }
 
         // The conversation has an unsent draft (chat/drafts).

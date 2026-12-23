@@ -1,6 +1,5 @@
-//! Password change form. Change stays disabled until valid, and a mistake never clears the fields.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::api::error::ErrorCode;
 
 use super::AccountPages;
@@ -8,6 +7,12 @@ use crate::domain::error_text;
 
 impl AccountPages {
     pub(super) fn prompt_change_password(&self) {
+        let this = self.clone();
+        if crate::support::parent_prompt::guard(self.upcast_ref(), move || {
+            this.prompt_change_password();
+        }) {
+            return;
+        }
         let (form, ..) = self.change_password_dialog();
         form.dialog.present(Some(self));
     }
@@ -15,15 +20,15 @@ impl AccountPages {
     fn change_password_dialog(&self) -> (crate::support::dialog::Form, [adw::PasswordEntryRow; 3]) {
         use crate::support::password_dialog as fields_of;
         let fields = [
-            gettextrs::gettext("Current password"),
-            gettextrs::gettext("New password"),
-            gettextrs::gettext("New password again"),
+            gettext("Current password"),
+            gettext("New password"),
+            gettext("New password again"),
         ]
         .map(|title| fields_of::password_row(&title));
         let problem = fields_of::problem_label();
         let hint = gtk::Label::builder()
-            // The SDK sends logout_devices = true and the homeserver signs out the other devices.
-            .label(gettextrs::gettext(
+            // The SDK sends `logout_devices` = true, so the homeserver signs out the other devices.
+            .label(gettext(
                 "Enter the new password twice. Changing your password signs out your other devices.",
             ))
             .wrap(true)
@@ -43,11 +48,8 @@ impl AccountPages {
         ));
         group.append(&problem);
         let [current, new, again] = fields.clone();
-        let form = crate::support::dialog::Form::new(
-            &gettextrs::gettext("Change Password"),
-            "",
-            &gettextrs::gettext("_Change"),
-        );
+        let form =
+            crate::support::dialog::Form::new(&gettext("Change Password"), "", &gettext("_Change"));
         form.set_body(&group);
         let dialog = form.dialog.downgrade();
         form.action.connect_clicked(glib::clone!(
@@ -104,14 +106,16 @@ impl AccountPages {
             }),
             |window, result| {
                 let (title, body) = result_words(&result);
-                let alert = adw::AlertDialog::new(Some(&title), Some(&body));
-                alert.add_response("ok", &gettextrs::gettext("OK"));
-                crate::support::dialog::close_on_ctrl_w(&alert);
-                alert.present(Some(window));
+                crate::support::widgets::alert(
+                    Some(&title),
+                    Some(&body),
+                    &[("ok", &gettext("OK"))],
+                )
+                .present(Some(window));
             },
             |result| {
                 let (title, body) = result_words(&result);
-                crate::security::show_apart(&title, &body, None);
+                crate::security::show_apart(&title, &body);
             },
         );
     }
@@ -124,14 +128,14 @@ fn form_is_ready(current: &str, new: &str, again: &str) -> bool {
 fn result_words<E: std::fmt::Display>(result: &Result<(), E>) -> (String, String) {
     match result {
         Ok(()) => (
-            gettextrs::gettext("Password Changed"),
-            gettextrs::gettext("Your password has been updated."),
+            gettext("Password Changed"),
+            gettext("Your password has been updated."),
         ),
         Err(error) => {
             tracing::warn!(%error, "failed to change password");
             let text = error.to_string();
             (
-                gettextrs::gettext("Breve couldn't change your password"),
+                gettext("Breve couldn't change your password"),
                 failure_words(error_text::code_in(&text).as_ref(), || {
                     error_text::reason(&text)
                 }),
@@ -140,13 +144,12 @@ fn result_words<E: std::fmt::Display>(result: &Result<(), E>) -> (String, String
     }
 }
 
-// Own text for a wrong current password or a weak new one, and `other` supplies the rest.
 fn failure_words(code: Option<&ErrorCode>, other: impl FnOnce() -> String) -> String {
     match code {
-        Some(ErrorCode::Forbidden) => gettextrs::gettext("Incorrect current password. Try again."),
-        Some(ErrorCode::WeakPassword) => gettextrs::gettext(
-            "The homeserver says the new password is too weak. Use a longer password.",
-        ),
+        Some(ErrorCode::Forbidden) => gettext("Incorrect current password. Try again."),
+        Some(ErrorCode::WeakPassword) => {
+            gettext("The homeserver says the new password is too weak. Use a longer password.")
+        }
         _ => other(),
     }
 }

@@ -1,6 +1,7 @@
 //! First steps card, on Home or over the buddy list when the layout has no Home. One card per
 //! place. [`refresh_all`] redraws every live card to check a step off in all windows.
 
+use gettextrs::gettext;
 use std::cell::RefCell;
 
 use adw::prelude::*;
@@ -27,7 +28,6 @@ thread_local! {
     static CARDS: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Empty and hidden until [`refresh_all`] finds a step to show.
 pub(crate) fn new(place: Place) -> gtk::Box {
     let card = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -54,11 +54,10 @@ pub(crate) fn new(place: Place) -> gtk::Box {
     card
 }
 
-/// Records `item` as done and checks it off on each card. Writes settings only for a new step.
 pub(crate) fn record(item: Item) {
-    let done = decode_seen(&crate::settings::checklist_done());
+    let done = decode_seen(&crate::settings::ONBOARDING_CHECKLIST.get());
     if let Some(next) = super::state::mark(&done, item.as_key()) {
-        crate::settings::set_checklist_done(&encode_seen(&next));
+        crate::settings::ONBOARDING_CHECKLIST.set(&encode_seen(&next));
         refresh_all();
     }
 }
@@ -85,7 +84,6 @@ pub(crate) fn refresh_all() {
 
 type Row = (Item, bool);
 
-// Records the steps that `card` draws. Returns whether they differ from the last draw.
 fn record_drawn(card: &gtk::Box, steps: Option<&[Row]>) -> bool {
     CARDS.with(|cards| {
         let mut cards = cards.borrow_mut();
@@ -119,8 +117,17 @@ fn refresh(card: &gtk::Box, place: Place) {
     }
 }
 
+/// The next sign-in is a new device, which has to be verified again.
+pub(crate) fn forget_verified() {
+    crate::settings::ONBOARDING_CHECKLIST.set(&encode_seen(&checklist::without_verify(done())));
+}
+
+pub(crate) fn message_sent() -> bool {
+    done().contains(Item::Message.as_key())
+}
+
 fn done() -> std::collections::BTreeSet<String> {
-    decode_seen(&crate::settings::checklist_done())
+    decode_seen(&crate::settings::ONBOARDING_CHECKLIST.get())
 }
 
 thread_local! {
@@ -145,8 +152,10 @@ pub(crate) fn set_account_has_avatar(has: bool) {
 fn facts() -> Facts {
     Facts {
         layout_chosen: crate::settings::ONBOARDING_LAYOUT_SEEN.get(),
-        // With an unknown profile, the avatar step isn't shown yet.
         account_has_avatar: ACCOUNT_HAS_AVATAR.with_borrow(|known| *known),
+        conversations_blocked: crate::support::parent_lock::blocks(
+            crate::domain::parental::Limit::NewConversations,
+        ),
     }
 }
 
@@ -155,17 +164,18 @@ fn place_is_live(place: Place) -> bool {
     (place == Place::Home) == home
 }
 
-// Steps the card at `place` shows now, from the settings, or `None` if it is hidden.
+// `None` while the card is hidden.
 fn wanted(place: Place) -> Option<Vec<Row>> {
     let facts = facts();
-    let left = checklist::items_left(&done(), facts);
+    let done = done();
+    let left = checklist::items_left(&done, facts);
     let open = crate::settings::ONBOARDING_CHECKLIST_OPEN.get();
     if open && left.is_empty() {
         crate::settings::ONBOARDING_CHECKLIST_OPEN.set(false);
     }
     let show = checklist::should_show(open, &left, crate::onboarding::running().is_some())
         && place_is_live(place);
-    show.then(|| rows(&checklist::steps(facts), &left))
+    show.then(|| rows(&checklist::steps(&done, facts), &left))
 }
 
 fn rows(steps: &[Item], left: &[Item]) -> Vec<Row> {
@@ -195,7 +205,7 @@ fn draw(card: &gtk::Box, rows: &[Row]) {
         card.append(&step_row(*item, *done));
     }
     let close = gtk::Button::builder()
-        .label(gettextrs::gettext("Close"))
+        .label(gettext("Close"))
         .halign(gtk::Align::End)
         .css_classes(["flat"])
         .build();
@@ -311,14 +321,14 @@ mod tests {
         assert_eq!(words, vec![catalog::checklist_label(Item::Recovery)]);
     }
 
-    // Three of six steps done, at Home width. `BREVE_FIGURE_DIR` selects where it is written.
+    // Two of six steps done, at Home width. `BREVE_FIGURE_DIR` selects where it is written.
     #[test]
     #[ignore = "writes PNG files; run it to see the card"]
     fn render_checklist_figure() {
         skip_without_gtk!();
         crate::home::figures::load_style();
         let directory = std::env::var("BREVE_FIGURE_DIR").unwrap_or_else(|_| ".".to_owned());
-        let card = sample(&[Item::Recovery, Item::Verify, Item::Conversation]);
+        let card = sample(&[Item::SetAvatar, Item::Recovery, Item::Verify, Item::Layout]);
         crate::home::figures::render(&card, 420, 300, &format!("{directory}/first-steps.png"));
     }
 

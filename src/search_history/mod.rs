@@ -1,6 +1,4 @@
-//! Search and History is a browser dialog for a room's messages. All history asks the homeserver.
-//! This device reads the event cache offline. The entry point is [`present`].
-
+use gettextrs::gettext;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -69,7 +67,7 @@ fn begin(session: &Rc<Session>, dialog: &adw::Dialog, start: Start) {
         Start::Date => {
             let button = ui.filters.goto_date.button.clone();
             dialog.set_focus(Some(&button));
-            // The calendar opens at the first map only. A dialog shown again keeps it shut.
+            // The calendar opens at the first map only, so a dialog shown again keeps it shut.
             let handler = Rc::new(Cell::new(None));
             let first = handler.clone();
             handler.set(Some(dialog.connect_map(move |dialog| {
@@ -146,7 +144,7 @@ fn connect_state_links(session: &Rc<Session>) {
         note.set_revealed(false);
     });
     ui.clear.connect_clicked(weak!(session, move |_| {
-        session.clear_filters();
+        session.ui.filters.reset();
     }));
     ui.retry.connect_clicked(weak!(session, move |_| {
         session.run(true);
@@ -158,7 +156,6 @@ fn connect_state_links(session: &Rc<Session>) {
     }
 }
 
-// Get Older Messages asks the homeserver and follows the connection state live.
 fn connect_connection_state(session: &Rc<Session>) {
     let weak = Rc::downgrade(session);
     crate::application::listen(
@@ -184,20 +181,14 @@ fn connect_goto(session: &Rc<Session>) {
                 return;
             };
             let Some(time) = model::parse_time(&filters.goto_time.text()) else {
-                crate::support::widgets::toast_near(
-                    button,
-                    &gettextrs::gettext("Enter time as HH:MM"),
-                );
+                crate::support::widgets::toast_near(button, &gettext("Enter time as HH:MM"));
                 return;
             };
             let Some(moment) = model::moment_ms(day, time, &glib::TimeZone::local()) else {
                 return;
             };
             if moment > crate::support::time::now_ms() {
-                crate::support::widgets::toast_near(
-                    button,
-                    &gettextrs::gettext("That date is in the future"),
-                );
+                crate::support::widgets::toast_near(button, &gettext("That date is in the future"));
                 return;
             }
             let shown = format!("{} {:02}:{:02}", date_button::shown(day), time.0, time.1);
@@ -215,24 +206,16 @@ fn connect_goto(session: &Rc<Session>) {
     });
 }
 
-// Down in the search field goes to the first result.
 fn connect_dialog_shortcuts(session: &Rc<Session>, dialog: &adw::Dialog) {
     let ui = &session.ui;
-    let close = gtk::ShortcutController::new();
-    close.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let weak = dialog.downgrade();
-    close.add_shortcut(gtk::Shortcut::new(
-        gtk::ShortcutTrigger::parse_string("<Control>w"),
-        Some(gtk::CallbackAction::new(move |_, _| {
-            if let Some(dialog) = weak.upgrade() {
-                dialog.close();
-            }
-            glib::Propagation::Stop
-        })),
-    ));
-    dialog.add_controller(close);
+    crate::support::dialog::close_on_ctrl_w(dialog);
+    down_to_first_row(&ui.entry, &ui.list);
+}
+
+// Down in `entry` goes to the first row of `list`.
+fn down_to_first_row(entry: &gtk::SearchEntry, list: &gtk::ListBox) {
     let keys = gtk::EventControllerKey::new();
-    let list = ui.list.downgrade();
+    let list = list.downgrade();
     keys.connect_key_pressed(move |_, key, _, _| {
         if key != gtk::gdk::Key::Down {
             return glib::Propagation::Proceed;
@@ -245,16 +228,14 @@ fn connect_dialog_shortcuts(session: &Rc<Session>, dialog: &adw::Dialog) {
             None => glib::Propagation::Proceed,
         }
     });
-    ui.entry.add_controller(keys);
+    entry.add_controller(keys);
 }
 
-// Users who could have written in the history: joined, left, invited or banned.
 const FILTER_MEMBERSHIPS: matrix_sdk::RoomMemberships = matrix_sdk::RoomMemberships::JOIN
     .union(matrix_sdk::RoomMemberships::LEAVE)
     .union(matrix_sdk::RoomMemberships::INVITE)
     .union(matrix_sdk::RoomMemberships::BAN);
 
-// The store can lack users who left long ago. The first focus asks the homeserver once.
 fn load_filter_members(session: &Rc<Session>) {
     read_members(session, false);
     let asked = std::cell::Cell::new(false);
@@ -271,7 +252,6 @@ fn load_filter_members(session: &Rc<Session>) {
     session.ui.filters.user_field.entry.add_controller(focus);
 }
 
-// `sync` asks for a sync of the members first.
 fn read_members(session: &Rc<Session>, sync: bool) {
     let room = session.room().clone();
     let weak = Rc::downgrade(session);
@@ -309,7 +289,6 @@ fn read_members(session: &Rc<Session>, sync: bool) {
     });
 }
 
-// At the end of the status line, if the room states one (MSC1763).
 fn load_retention(session: &Rc<Session>) {
     let room = session.room().clone();
     let label = session.ui.retention.downgrade();
@@ -354,10 +333,7 @@ mod tests {
     fn older_messages_follow_connection() {
         use crate::matrix::connection::Connection;
         skip_without_gtk!();
-        let app = crate::application::MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gtk::gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         app.set_default();
         let (_runtime, _server, room) = room();
         let (ui, _dialog) = super::view::Ui::new("Room");

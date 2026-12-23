@@ -1,5 +1,4 @@
-//! Detects that someone else removed or banned the user from a room, with who and the reason.
-//! It reads stored member events only and never fetches the member list.
+//! Reads stored member events only and never fetches the member list.
 
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::{OwnedEventId, UserId};
@@ -15,7 +14,6 @@ pub(crate) struct OwnRemoval {
     pub banned: bool,
     pub by: Option<String>,
     pub reason: Option<String>,
-    /// ID of the member event, which tells one removal from the next.
     pub event_id: Option<OwnedEventId>,
     pub timestamp_ms: u64,
 }
@@ -99,12 +97,10 @@ pub(crate) fn watch_removal(room: Room) -> mpsc::UnboundedReceiver<Option<OwnRem
     rx
 }
 
-/// False for a removal before `start_ms` (a restart can sync it again) or with an unknown time.
 pub(crate) fn is_news(timestamp_ms: u64, start_ms: u64) -> bool {
     timestamp_ms > 0 && !super::notifications::before_start(timestamp_ms, start_ms)
 }
 
-/// Rooms in `before` but not in `now`, for a lagged receiver that lost updates.
 pub(crate) fn rooms_gone<T: Clone + Eq + std::hash::Hash>(
     before: &std::collections::HashSet<T>,
     now: &std::collections::HashSet<T>,
@@ -127,8 +123,7 @@ pub(super) fn start_notices(
     let client = client.clone();
     crate::support::runtime::spawn_detached(async move {
         let mut told = std::collections::HashSet::new();
-        // Only a joined room can remove the user. A canceled invite or declined knock isn't a
-        // removal.
+        // A canceled invite or declined knock isn't a removal.
         let joined_now = || -> std::collections::HashSet<_> {
             client
                 .joined_rooms()
@@ -138,7 +133,6 @@ pub(super) fn start_notices(
         };
         let mut joined = joined_now();
         loop {
-            // The client lives as long as the session, and a sign-out closes the queue.
             let Some(next) =
                 crate::support::runtime::unless_closed(&notif_tx, updates.recv()).await
             else {
@@ -199,6 +193,7 @@ async fn removal_notification(room: &Room, removal: &OwnRemoval, content: bool) 
         message_image: None,
         room_avatar,
         event_id: removal.event_id.clone(),
+        thread_root: None,
         sender_id: String::new(),
         sender: if content {
             removal.by.clone().unwrap_or_default()

@@ -1,21 +1,17 @@
-//! Reading page of Room Settings: event visibility, recent events and link previews.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::RoomSettingsWindow;
 use crate::models::RoomObject;
 use crate::settings::RoomEventView;
 
-/// Returns the room events from the rows already loaded. Sends no request.
 pub(crate) type RoomEventsSource = std::rc::Rc<dyn Fn(RoomEventView) -> Vec<(String, String)>>;
 
 impl RoomSettingsWindow {
-    /// A second call replaces the first list. An empty list hides the group.
     pub(crate) fn set_room_events(&self, events: Vec<(String, String)>) {
         let imp = self.imp();
         imp.room_events_group.set_visible(!events.is_empty());
-        // Keep a copy for a window that takes over a second open.
         imp.room_events.replace(events.clone());
         self.refresh_sidebar();
         if let Some(old) = imp.room_events_list.take() {
@@ -27,12 +23,11 @@ impl RoomSettingsWindow {
         list.add_css_class("boxed-list");
         imp.room_events_group.add(&list);
         imp.room_events_list.replace(Some(list.clone()));
-        // Paged: a large room can hold thousands of events.
         let newest_first: Vec<(String, String)> = events.into_iter().rev().collect();
         crate::support::paged::append_paged(
             &list,
             std::rc::Rc::new(newest_first),
-            &gettextrs::gettext("Show Older Room Events"),
+            &gettext("Show Older Room Events"),
             std::rc::Rc::new(|(text, time): &(String, String)| room_event_row(text, time)),
         );
     }
@@ -42,7 +37,6 @@ impl RoomSettingsWindow {
         self.refresh_room_events();
     }
 
-    /// Holds `chat` only weakly.
     pub(crate) fn set_room_events_from(&self, chat: &crate::chat::ChatView) {
         let chat = chat.downgrade();
         self.set_room_events_source(std::rc::Rc::new(move |view: RoomEventView| {

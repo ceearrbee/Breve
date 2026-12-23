@@ -1,6 +1,3 @@
-//! The split panes of the main window. The pure tree in `panes` holds the structure and the focus.
-//! This module builds nested `Gtk.Paned` widgets from it, with one tab view per pane.
-
 mod actions;
 mod drop;
 mod pane;
@@ -27,6 +24,8 @@ pub(crate) struct Panes {
     parts: RefCell<HashMap<PaneId, Rc<PaneParts>>>,
     dividers: RefCell<Vec<gtk::Paned>>,
 }
+
+const DOCKED_MIN_WIDTH: i32 = 640;
 
 impl MatrixClientWindow {
     fn panes(&self) -> Option<Rc<Panes>> {
@@ -69,7 +68,6 @@ impl MatrixClientWindow {
             .collect()
     }
 
-    /// The pane in the window's corner, which has the title buttons.
     pub(super) fn corner_pane(&self, at_start: bool) -> Option<PaneId> {
         let panes = self.panes()?;
         let layout = panes.layout.borrow();
@@ -111,8 +109,7 @@ impl MatrixClientWindow {
         let ids: Vec<PaneId> = layout.panes().iter().map(|pane| pane.id).collect();
         let holder = adw::Bin::new();
         holder.set_vexpand(true);
-        // A minimum chat width gives the docked chat more than a sliver.
-        holder.set_size_request(480, -1);
+        self.set_width_request(DOCKED_MIN_WIDTH);
         let panes = Rc::new(Panes {
             holder,
             layout: RefCell::new(layout),
@@ -127,8 +124,6 @@ impl MatrixClientWindow {
         self.place_panes();
         self.install_close_keys();
         self.dock_pane(&panes.holder);
-        // With a conversation beside it, the buddy list can collapse to the icon strip and then
-        // disappear. The divider, the icon strip toggle and Ctrl+Shift+B set the same state.
         self.setup_split_collapse();
         self.mark_active_pane();
         panes
@@ -166,7 +161,6 @@ impl MatrixClientWindow {
                 gtk::Orientation::Horizontal => paned.width(),
                 _ => paned.height(),
             };
-            // A divider with no position yet keeps the tree's ratio.
             if size > 0 && paned.is_position_set() {
                 *ratio = f64::from(paned.position()) / f64::from(size);
             }
@@ -223,7 +217,7 @@ impl MatrixClientWindow {
             return;
         };
         let split = self.pane_count() > 1;
-        let strip = super::strip_names_rooms(crate::settings::chat_navigation());
+        let strip = super::strip_names_rooms(crate::settings::CHAT_NAVIGATION.get());
         for parts in self.all_panes() {
             let is_active = parts.id == active.id;
             parts
@@ -247,10 +241,9 @@ impl MatrixClientWindow {
         let Some(source) = self.pane_parts(from) else {
             return;
         };
-        let Some(target) = self.add_pane(from, side) else {
+        let Some(target) = self.add_pane(from, side.in_layout()) else {
             return;
         };
-        // Moving a tab to a pane doesn't count as selecting another tab.
         crate::support::generation::select_for_open(|| {
             source.view.transfer_page(page, &target.view, 0);
             target.view.set_selected_page(page);
@@ -271,8 +264,6 @@ impl MatrixClientWindow {
         Some(parts)
     }
 
-    /// Closes pane `id` and moves its tabs to the pane that gets the focus, so no conversation
-    /// closes. The last pane doesn't close.
     pub(crate) fn close_pane(&self, id: PaneId) {
         let Some(panes) = self.panes() else {
             return;
@@ -310,10 +301,14 @@ impl MatrixClientWindow {
         crate::chat_window::notify_open_rooms_changed(self);
     }
 
+    fn pane_beside(&self, from: PaneId, side: Side) -> Option<PaneId> {
+        let panes = self.panes()?;
+        let beside = panes.layout.borrow().neighbor(from, side.in_layout());
+        beside
+    }
+
     pub(crate) fn move_page_to(&self, from: PaneId, page: &adw::TabPage, side: Side) -> bool {
-        let neighbor = self
-            .panes()
-            .and_then(|panes| panes.layout.borrow().neighbor(from, side));
+        let neighbor = self.pane_beside(from, side);
         let (Some(source), Some(target)) = (
             self.pane_parts(from),
             neighbor.and_then(|id| self.pane_parts(id)),
@@ -327,12 +322,10 @@ impl MatrixClientWindow {
             target.view.set_selected_page(page);
         });
         self.focus_pane(target.id);
-        // The pane can show Home over its tabs, so the moved tab must show.
         self.show_tabs();
         true
     }
 
-    /// A pane whose tab is in a drag waits for the drop.
     pub(super) fn settle_panes_later(&self) {
         glib::idle_add_local_once(weak!(self as window, move || window.settle_panes()));
     }
@@ -469,7 +462,6 @@ fn place_divider_when_sized(paned: &gtk::Paned, ratio: f64) {
 
 pub(super) fn divider_position(size: i32, ratio: f64) -> i32 {
     let ratio = super::panes::clamp_ratio(ratio);
-    // A window size fits an f64 exactly, and the product is in range.
     #[expect(clippy::cast_possible_truncation, reason = "bounded by size")]
     let position = (f64::from(size) * ratio).round() as i32;
     position.clamp(0, size.max(0))

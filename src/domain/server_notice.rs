@@ -1,6 +1,6 @@
-//! Server notices: the `m.server_notice` room tag and message type. The homeserver writes
-//! there, the user cannot reply, and a usage-limit notice names an administrator contact.
+//! The homeserver writes these, and the user cannot reply.
 
+use gettextrs::gettext;
 use matrix_sdk::ruma::events::room::message::{ServerNoticeMessageEventContent, ServerNoticeType};
 use matrix_sdk::ruma::events::tag::{TagName, Tags};
 
@@ -15,11 +15,9 @@ pub(crate) fn notice_flag<E>(read: Result<Option<Tags>, E>) -> Option<bool> {
 }
 
 pub(crate) fn no_reply_line() -> String {
-    gettextrs::gettext("This room holds notices from your server. You can't reply here.")
+    gettext("This room holds notices from your server. You can't reply here.")
 }
 
-/// HTML for a usage-limit notice, with the server's text and a line for the admin contact.
-/// `None` for any other notice, which shows its plain body.
 pub(crate) fn notice_html(content: &ServerNoticeMessageEventContent) -> Option<String> {
     if content.server_notice_type != ServerNoticeType::UsageLimitReached {
         return None;
@@ -28,7 +26,7 @@ pub(crate) fn notice_html(content: &ServerNoticeMessageEventContent) -> Option<S
     if contact.is_empty() {
         return None;
     }
-    let lead = gettextrs::gettext("Contact your server administrator:");
+    let lead = gettext("Contact your server administrator:");
     Some(format!(
         "<p>{}</p><p>{} {}</p>",
         escape(&content.body).replace('\n', "<br>"),
@@ -37,7 +35,6 @@ pub(crate) fn notice_html(content: &ServerNoticeMessageEventContent) -> Option<S
     ))
 }
 
-// Links a web or `mailto:` contact URI, else shows plain text.
 fn contact_html(contact: &str) -> String {
     let shown = contact.strip_prefix("mailto:").unwrap_or(contact);
     let linkable = url::Url::parse(contact)

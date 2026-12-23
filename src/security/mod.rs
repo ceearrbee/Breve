@@ -1,8 +1,6 @@
-//! Encryption page of Settings: E2EE status, key-backup recovery and SAS device verification.
-//! Holds the session [`Client`] and calls the GTK-free `crate::matrix` services.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
 use crate::dialogs::verification::VerificationDialog;
@@ -21,6 +19,8 @@ mod imp {
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(resource = "/io/github/ceearrbee/Breve/security.ui")]
     pub struct SecurityPage {
+        #[template_child]
+        pub device_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub session_row: TemplateChild<adw::ActionRow>,
         #[template_child]
@@ -71,12 +71,10 @@ mod imp {
         pub dehydrated_renew_button: TemplateChild<gtk::Button>,
         pub(crate) client: RefCell<Option<Client>>,
         pub(crate) status_watch: RefCell<Option<glib::JoinHandle<()>>>,
-        /// Counts delivered statuses. A snapshot that a newer one has passed is ignored.
+        /// A snapshot that a newer one has passed is ignored.
         pub(crate) watched_statuses: std::cell::Cell<u64>,
         pub(crate) affordance: Cell<RecoveryAffordance>,
-        /// Set while a recheck wait is pending, so only one wait runs at a time.
         pub(crate) recheck_due: Cell<bool>,
-        /// Set while code changes the dehydrated switch, so the change sends no request.
         pub(crate) dehydrated_busy: Cell<bool>,
     }
 
@@ -103,7 +101,7 @@ mod imp {
 
     impl ObjectImpl for SecurityPage {
         fn dispose(&self) {
-            // The receiver is dropped with the task and the tokio side releases the client.
+            // The receiver is dropped with the task, so the tokio side releases the client.
             if let Some(watch) = self.status_watch.take() {
                 watch.abort();
             }
@@ -112,6 +110,11 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             let obj = self.obj();
+            self.device_group.set_header_suffix(Some(
+                &crate::dialogs::encryption_explained::learn_button(
+                    crate::domain::trust_text::Topic::RecoveryKey,
+                ),
+            ));
             self.restore_button
                 .connect_clicked(weak!(obj, move |_| obj.restore()));
             self.recovery_key_row
@@ -212,9 +215,9 @@ impl SecurityPage {
     fn populate(&self, status: EncryptionStatus) {
         let imp = self.imp();
         imp.session_row.set_subtitle(&if status.session_verified {
-            gettextrs::gettext("Verified")
+            gettext("Verified")
         } else {
-            gettextrs::gettext("Not verified")
+            gettext("Not verified")
         });
         imp.verify_group.set_visible(!status.session_verified);
         let affordance = status.affordance();
@@ -240,8 +243,6 @@ impl SecurityPage {
         self.recheck_while_checking(affordance);
     }
 
-    // A failed check leaves the page at Checking with no state change to follow. Ask
-    // again every [`RECHECK_WAIT`] while the page is on screen.
     fn recheck_while_checking(&self, affordance: RecoveryAffordance) {
         if affordance != RecoveryAffordance::Checking || self.imp().recheck_due.replace(true) {
             return;
@@ -260,6 +261,12 @@ impl SecurityPage {
 
     // Asks first where the homeserver holds a backup that this device can't open.
     fn set_up_recovery(&self) {
+        let this = self.clone();
+        if crate::support::parent_prompt::guard(self.upcast_ref(), move || {
+            this.set_up_recovery();
+        }) {
+            return;
+        }
         match self.imp().affordance.get() {
             RecoveryAffordance::Create => {
                 self.run_key_flow(
@@ -272,9 +279,9 @@ impl SecurityPage {
             _ => return,
         }
         self.confirm(
-            &gettextrs::gettext("Replace the Key Backup?"),
-            &gettextrs::gettext("The existing key backup can't be unlocked without its original key. A new key will make older messages inaccessible."),
-            &gettextrs::gettext("Replace"),
+            &gettext("Replace the Key Backup?"),
+            &gettext("The existing key backup can't be unlocked without its original key. A new key will make older messages inaccessible."),
+            &gettext("Replace"),
             |window| window.run_key_flow(|client| async move {
                 crate::matrix::replace_recovery(&client).await
             }),
@@ -282,10 +289,16 @@ impl SecurityPage {
     }
 
     fn change_recovery_key(&self) {
+        let this = self.clone();
+        if crate::support::parent_prompt::guard(self.upcast_ref(), move || {
+            this.change_recovery_key();
+        }) {
+            return;
+        }
         self.confirm(
-            &gettextrs::gettext("Change Recovery Key?"),
-            &gettextrs::gettext("Creates a new recovery key and invalidates the old one."),
-            &gettextrs::gettext("Change"),
+            &gettext("Change Recovery Key?"),
+            &gettext("Creates a new recovery key and invalidates the old one."),
+            &gettext("Change"),
             |window| {
                 window.run_key_flow(|client| async move {
                     crate::matrix::change_recovery_key(&client).await
@@ -295,13 +308,19 @@ impl SecurityPage {
     }
 
     fn disable_recovery(&self) {
+        let this = self.clone();
+        if crate::support::parent_prompt::guard(self.upcast_ref(), move || {
+            this.disable_recovery();
+        }) {
+            return;
+        }
         let Some(client) = self.client() else {
             return;
         };
         self.confirm(
-            &gettextrs::gettext("Turn Off Recovery?"),
-            &gettextrs::gettext("Deletes the key backup on your homeserver. New devices won't be able to read your older encrypted messages."),
-            &gettextrs::gettext("Turn Off"),
+            &gettext("Turn Off Recovery?"),
+            &gettext("Deletes the key backup on your homeserver. New devices won't be able to read your older encrypted messages."),
+            &gettext("Turn Off"),
             move |window| {
                 let client = client.clone();
                 window.imp().disable_backup_button.set_sensitive(false);
@@ -317,9 +336,8 @@ impl SecurityPage {
                     },
                     |result| {
                         show_apart(
-                            &gettextrs::gettext("Recovery"),
+                            &gettext("Recovery"),
                             &backup_off_message(&result),
-                            None,
                         );
                     },
                 );
@@ -340,8 +358,8 @@ impl SecurityPage {
         imp.change_key_button.set_sensitive(false);
         imp.setup_status.set_visible(false);
         let work = crate::support::runtime::spawn_tokio_try(flow(client));
-        // Hold a strong reference. The homeserver has the new key and the user must see it,
-        // even if this page closed while the flow ran.
+        // Hold a strong reference. The homeserver has the new key and the user must see it, even if
+        // this page closed.
         let page = self.clone();
         glib::spawn_future_local(async move {
             let result = work.await;
@@ -362,11 +380,7 @@ impl SecurityPage {
                 tracing::warn!(%error, "recovery setup failed");
                 self.show_setup_status(&error.message());
                 if key_needs_dialog(self.is_mapped()) {
-                    show_apart(
-                        &gettextrs::gettext("Recovery Failed"),
-                        &error.message(),
-                        None,
-                    );
+                    show_apart(&gettext("Recovery Failed"), &error.message());
                 } else {
                     crate::support::widgets::toast_near(self, &error.message());
                 }
@@ -420,14 +434,10 @@ impl SecurityPage {
                     Ok(()) => {
                         imp.recovery_key_row.set_text("");
                         window.show_restore_status(
-                            &gettextrs::gettext(
-                                "The key is correct. Breve is decrypting your history…",
-                            ),
+                            &gettext("The key is correct. Breve is decrypting your history…"),
                             false,
                         );
                         window.refresh_status();
-                        // `recover()` turned on the key backup. Retry the loaded UTD messages so
-                        // the open history decrypts.
                         crate::logging::warn_err(
                             "failed to start decryption retry",
                             gtk::prelude::WidgetExt::activate_action(
@@ -484,27 +494,56 @@ impl SecurityPage {
 const RECHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Debug, PartialEq, Eq)]
-struct SetupCopy {
+pub(crate) struct SetupCopy {
     title: String,
-    body: String,
-    button: String,
+    pub(crate) body: String,
+    pub(crate) button: String,
 }
 
-fn setup_copy(affordance: RecoveryAffordance) -> SetupCopy {
+pub(crate) fn recovery_reason() -> String {
+    gettext(
+        "If you lose all your signed-in devices, only a recovery key can unlock your old encrypted messages.",
+    )
+}
+
+pub(crate) fn turn_on_recovery(control: &gtk::Widget, client: Client) {
+    let later = client.clone();
+    let again = weak!(control, move || turn_on_recovery(&control, later));
+    if crate::support::parent_prompt::guard(control, again) {
+        return;
+    }
+    control.set_sensitive(false);
+    let work = crate::support::runtime::spawn_tokio_try(async move {
+        crate::matrix::enable_recovery(&client).await
+    });
+    // The user must see the new key even if the control is gone.
+    let control = control.downgrade();
+    glib::spawn_future_local(async move {
+        match work.await {
+            Ok(key) => show_key_apart(&key),
+            Err(error) => {
+                tracing::warn!(%error, "recovery setup failed");
+                show_apart(&gettext("Recovery Failed"), &error.message());
+            }
+        }
+        if let Some(control) = control.upgrade() {
+            control.set_sensitive(true);
+        }
+    });
+}
+
+pub(crate) fn setup_copy(affordance: RecoveryAffordance) -> SetupCopy {
     if affordance == RecoveryAffordance::Reset {
         return SetupCopy {
-            title: gettextrs::gettext("Replace Key Backup"),
-            body: gettextrs::gettext("The homeserver has a key backup, but this account has no recovery key for it. Replace it with a new key backup and a new recovery key."),
-            button: gettextrs::gettext("Replace Key Backup…"),
+            title: gettext("Replace Key Backup"),
+            body: gettext("The homeserver has a key backup, but this account has no recovery key for it. Replace it with a new key backup and a new recovery key."),
+            button: gettext("Replace Key Backup…"),
         };
     }
     SetupCopy {
-        title: gettextrs::gettext("Turn on recovery"),
-        body: gettextrs::gettext(
-            "A key backup holds your encrypted history. Your recovery key \
-                                  unlocks it.",
-        ),
-        button: gettextrs::gettext("Turn On Recovery…"),
+        title: gettext("Turn on recovery"),
+        body: recovery_reason(),
+        button: gettext("Turn On Recovery…"),
     }
 }
 
@@ -517,7 +556,6 @@ fn show_key_apart(key: &str) {
     present_apart(&dialog);
 }
 
-// Escape and Ctrl+W can't close it until the key was copied once. "Saved It" always can.
 fn key_dialog(key: &str) -> (adw::AlertDialog, gtk::Button) {
     let label = gtk::Label::builder()
         .label(key)
@@ -527,24 +565,32 @@ fn key_dialog(key: &str) -> (adw::AlertDialog, gtk::Button) {
         .justify(gtk::Justification::Center)
         .css_classes(["monospace", "card", "recovery-key"])
         .build();
-    let copy = gtk::Button::with_label(&gettextrs::gettext("Copy Recovery Key"));
+    let copy = gtk::Button::with_label(&gettext("Copy Recovery Key"));
     copy.set_halign(gtk::Align::Center);
     copy.add_css_class("pill");
     let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
     column.append(&label);
     column.append(&copy);
+    let save = gtk::Button::with_label(&gettext("Save to File…"));
+    save.set_halign(gtk::Align::Center);
+    save.add_css_class("pill");
+    column.append(&save);
+    let note = gtk::Label::builder().wrap(true).visible(false).build();
+    column.append(&note);
     let dialog = adw::AlertDialog::builder()
-        .heading(gettextrs::gettext("Your New Recovery Key"))
-        .body(gettextrs::gettext(
+        .heading(gettext("Your New Recovery Key"))
+        .body(gettext(
             "Keep this key in a safe place. Breve won't show it again.",
         ))
         .extra_child(&column)
         .can_close(false)
         .build();
-    dialog.add_response("saved", &gettextrs::gettext("Saved It"));
+    dialog.add_response("saved", &gettext("Saved It"));
     // A response only calls close(), which can-close=false refuses.
-    dialog.connect_response(None, |dialog, _| dialog.force_close());
+    // Only for its own response: a force_close inside another one aborts in libadwaita.
+    dialog.connect_response(Some("saved"), |dialog, _| dialog.force_close());
     crate::support::dialog::close_on_ctrl_w(&dialog);
+    key_files::save_key_from(&save, &dialog, &note, &label);
     let key = key.to_owned();
     copy.connect_clicked(glib::clone!(
         #[weak]
@@ -559,7 +605,7 @@ fn key_dialog(key: &str) -> (adw::AlertDialog, gtk::Button) {
 
 fn backup_off_message(result: &Result<(), EncryptionError>) -> String {
     match result {
-        Ok(()) => gettextrs::gettext("Recovery is off"),
+        Ok(()) => gettext("Recovery is off"),
         Err(error) => {
             tracing::warn!(%error, "turning off secure backup failed");
             error.message()
@@ -567,19 +613,12 @@ fn backup_off_message(result: &Result<(), EncryptionError>) -> String {
     }
 }
 
-/// Alert over the active window, else over any application window, else in a window of
-/// its own, so the message survives a closed page.
-pub(crate) fn show_apart(heading: &str, body: &str, extra: Option<&gtk::Widget>) {
-    let dialog = adw::AlertDialog::builder()
-        .heading(heading)
-        .body(body)
-        .build();
-    if let Some(extra) = extra {
-        dialog.set_extra_child(Some(extra));
-    }
-    dialog.add_response("close", &gettextrs::gettext("Close"));
-    crate::support::dialog::close_on_ctrl_w(&dialog);
-    present_apart(&dialog);
+pub(crate) fn show_apart(heading: &str, body: &str) {
+    present_apart(&crate::support::widgets::alert(
+        Some(heading),
+        Some(body),
+        &[("close", &gettext("Close"))],
+    ));
 }
 
 fn present_apart(dialog: &adw::AlertDialog) {

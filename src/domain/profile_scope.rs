@@ -1,33 +1,16 @@
-//! Text shown before a name or avatar change applies, and the receipt after the write. `/nick`
-//! changes your name in every room, `/myroomnick` in one room, the room avatar for everyone.
+use gettextrs::gettext;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ProfileChange {
     AccountName(String),
     AccountNameClear,
     AccountAvatar,
-    RoomName {
-        room: String,
-        name: String,
-    },
-    /// Restores the account name in that room.
-    RoomNameClear {
-        room: String,
-    },
-    RoomMemberAvatar {
-        room: String,
-    },
-    /// Restores the account avatar in that room.
-    RoomMemberAvatarClear {
-        room: String,
-    },
-    /// The room's own avatar, which everyone in the room sees.
-    RoomAvatar {
-        room: String,
-    },
-    RoomAvatarClear {
-        room: String,
-    },
+    RoomName { room: String, name: String },
+    RoomNameClear { room: String },
+    RoomMemberAvatar { room: String },
+    RoomMemberAvatarClear { room: String },
+    RoomAvatar { room: String },
+    RoomAvatarClear { room: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,10 +20,7 @@ pub(crate) struct Confirmation {
     pub confirm: String,
 }
 
-/// The body states the reach in plain words, without technical terms.
 pub(crate) fn confirmation(change: &ProfileChange) -> Confirmation {
-    use gettextrs::gettext;
-
     let (heading, body, confirm) = match change {
         ProfileChange::AccountName(name) => (
             gettext("Change Your Name Everywhere?"),
@@ -114,10 +94,7 @@ pub(crate) fn confirmation(change: &ProfileChange) -> Confirmation {
     }
 }
 
-/// Names the same reach as [`confirmation`] in a few words.
 pub(crate) fn receipt(change: &ProfileChange) -> String {
-    use gettextrs::gettext;
-
     match change {
         ProfileChange::AccountName(_) => gettext("Your name changed in every room"),
         ProfileChange::AccountNameClear => gettext("Your name was removed in every room"),
@@ -143,8 +120,6 @@ pub(crate) fn receipt(change: &ProfileChange) -> String {
     }
 }
 
-/// Text of the choice for rooms with their own avatar. Keep it, or change it along with
-/// the account avatar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct KeepChoice {
     pub heading: String,
@@ -157,7 +132,7 @@ pub(crate) fn keep_choice(rooms: &[String]) -> KeepChoice {
     use crate::support::i18n::ngettext;
 
     KeepChoice {
-        heading: gettextrs::gettext("Change Your Picture Everywhere?"),
+        heading: gettext("Change Your Picture Everywhere?"),
         body: ngettext(
             "You set a different picture in {n} room: {rooms}. Keep that picture, or change \
              it too?",
@@ -166,8 +141,8 @@ pub(crate) fn keep_choice(rooms: &[String]) -> KeepChoice {
             rooms.len(),
         )
         .replace("{rooms}", &room_list(rooms)),
-        change_all: gettextrs::gettext("Change All"),
-        keep: gettextrs::gettext("Keep Room Pictures"),
+        change_all: gettext("Change All"),
+        keep: gettext("Keep Room Pictures"),
     }
 }
 
@@ -180,8 +155,7 @@ pub(crate) fn kept_receipt(count: usize) -> String {
 }
 
 pub(crate) fn not_kept(rooms: &[String]) -> String {
-    gettextrs::gettext("Couldn't keep your picture in {rooms}.")
-        .replace("{rooms}", &room_list(rooms))
+    gettext("Couldn't keep your picture in {rooms}.").replace("{rooms}", &room_list(rooms))
 }
 
 fn room_list(rooms: &[String]) -> String {
@@ -189,7 +163,7 @@ fn room_list(rooms: &[String]) -> String {
     match rooms {
         [] => String::new(),
         [one] => one.clone(),
-        [first @ .., last] if rooms.len() <= SHOWN => gettextrs::gettext("{list} and {last}")
+        [first @ .., last] if rooms.len() <= SHOWN => gettext("{list} and {last}")
             .replace("{list}", &first.join(", "))
             .replace("{last}", last),
         _ => crate::support::i18n::ngettext(
@@ -201,10 +175,10 @@ fn room_list(rooms: &[String]) -> String {
     }
 }
 
-/// The reason is in plain words, and the homeserver's raw text goes to the log only.
+/// The full error text goes to the log only.
 pub(crate) fn failure(error: &str) -> String {
     tracing::warn!(%error, "profile change failed");
-    gettextrs::gettext("Couldn't apply the change. {reason}")
+    gettext("Couldn't apply the change. {reason}")
         .replace("{reason}", &crate::domain::error_text::reason(error))
 }
 

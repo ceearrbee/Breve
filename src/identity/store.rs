@@ -1,13 +1,12 @@
-//! Stores the user's answers, manual links and kept-apart accounts, device-local in gsettings.
-//! Each list edit is a function over the stored form. Only the read/write pair touches gsettings.
+//! Choices are device-local, in gsettings.
 
-/// With the rule off and no link, nothing is loaded, indexed or rebuilt.
 pub(crate) fn is_inert() -> bool {
     #[cfg(test)]
     if LIVE.with(std::cell::Cell::get) {
         return false;
     }
-    !crate::settings::GROUP_ACCOUNTS_BY_NAME.get() && crate::settings::account_groups().is_empty()
+    !crate::settings::GROUP_ACCOUNTS_BY_NAME.get()
+        && crate::settings::ACCOUNT_GROUPS.get().is_empty()
 }
 
 #[cfg(test)]
@@ -22,14 +21,13 @@ pub(crate) fn go_live() {
 }
 
 pub(crate) fn manual_groups() -> Vec<Vec<String>> {
-    parse_groups(&crate::settings::account_groups())
+    parse_groups(&crate::settings::ACCOUNT_GROUPS.get())
 }
 
 pub(crate) fn kept_apart() -> Vec<String> {
-    crate::settings::accounts_kept_apart()
+    crate::settings::ACCOUNTS_KEPT_APART.get()
 }
 
-/// Every account linked to `user_id`, anchor first. An unlinked account returns only itself.
 pub(crate) fn linked_accounts(user_id: &str) -> Vec<String> {
     accounts_linked_to(&manual_groups(), user_id)
 }
@@ -38,24 +36,22 @@ pub(crate) fn is_kept_apart(user_id: &str) -> bool {
     kept_apart().iter().any(|kept| kept == user_id)
 }
 
-/// The anchor keeps the lead, and the identity keeps the name the user opened it under.
 pub(crate) fn link(anchor: &str, other: &str) {
     let groups = linked(manual_groups(), anchor, other);
     // The settings change clears the index (`application`).
-    crate::settings::set_account_groups(&format_groups(&groups));
+    crate::settings::ACCOUNT_GROUPS.set(&format_groups(&groups));
 }
 
 pub(crate) fn unlink(user_id: &str) {
     let groups = unlinked(manual_groups(), user_id);
-    crate::settings::set_account_groups(&format_groups(&groups));
+    crate::settings::ACCOUNT_GROUPS.set(&format_groups(&groups));
 }
 
 pub(crate) fn set_kept_apart(user_id: &str, apart: bool) {
     let kept = toggled_apart(kept_apart(), user_id, apart);
-    crate::settings::set_accounts_kept_apart(&kept);
+    crate::settings::ACCOUNTS_KEPT_APART.set(&kept);
 }
 
-// One entry per identity, user IDs separated by a space. Short or unreadable entries are dropped.
 fn parse_groups(stored: &[String]) -> Vec<Vec<String>> {
     stored
         .iter()
@@ -88,7 +84,7 @@ fn format_groups(groups: &[Vec<String>]) -> Vec<String> {
         .collect()
 }
 
-// `other` leaves its previous group. If both already name a group, the two merge under the anchor.
+// If both users already have a group, the two merge under the anchor.
 fn linked(mut groups: Vec<Vec<String>>, anchor: &str, other: &str) -> Vec<Vec<String>> {
     if anchor == other {
         return groups;
@@ -116,7 +112,6 @@ fn linked(mut groups: Vec<Vec<String>>, anchor: &str, other: &str) -> Vec<Vec<St
     groups
 }
 
-// Takes `user_id` out of every group and drops a group left with one account.
 fn unlinked(groups: Vec<Vec<String>>, user_id: &str) -> Vec<Vec<String>> {
     groups
         .into_iter()

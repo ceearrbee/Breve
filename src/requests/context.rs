@@ -1,11 +1,34 @@
-//! Context text for a request and the rows that show it.
-//! The wording is pure, so each surface words a fact the same way.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
-use crate::matrix::RoomSummary;
+use matrix_sdk::ruma::{OwnedRoomId, RoomOrAliasId};
+use matrix_sdk::Client;
 
-/// `None` if no joined space holds the room.
+use crate::matrix::{RoomSummary, SummaryResult};
+
+pub(super) async fn summary_and_spaces(
+    client: &Client,
+    id: OwnedRoomId,
+) -> (SummaryResult, Vec<String>) {
+    let summary = {
+        let (client, id) = (client.clone(), id.clone());
+        crate::support::runtime::spawn_tokio(async move {
+            let via = crate::matrix::via_for(&id);
+            let id_or_alias: &RoomOrAliasId = (*id).into();
+            crate::matrix::room_summary(&client, id_or_alias, via).await
+        })
+        .await
+        .unwrap_or(SummaryResult::Unavailable)
+    };
+    let client = client.clone();
+    let spaces = crate::support::runtime::spawn_tokio(async move {
+        crate::matrix::containing_spaces(&client, id.as_str()).await
+    })
+    .await
+    .unwrap_or_default();
+    (summary, spaces)
+}
+
 pub(crate) fn spaces_label(names: &[String]) -> Option<String> {
     if names.is_empty() {
         return None;
@@ -18,29 +41,25 @@ pub(crate) fn spaces_label(names: &[String]) -> Option<String> {
     )
 }
 
-/// In display order. Empty facts are left out, so a room with no topic shows no empty row.
 pub(crate) fn summary_lines(summary: &RoomSummary) -> Vec<(String, String)> {
     let mut lines = Vec::new();
     let topic = summary.topic.trim();
     if !topic.is_empty() {
-        lines.push((gettextrs::gettext("Topic"), topic.to_owned()));
+        lines.push((gettext("Topic"), topic.to_owned()));
     }
     lines.push((
-        gettextrs::gettext("People"),
+        gettext("People"),
         crate::domain::counts::members(summary.members),
     ));
+    lines.push((gettext("Who can join"), summary.join_rule.label()));
     lines.push((
-        gettextrs::gettext("Who can join"),
-        summary.join_rule.label(),
-    ));
-    lines.push((
-        gettextrs::gettext("Kind"),
+        gettext("Kind"),
         if summary.is_space {
-            gettextrs::gettext("Space")
+            gettext("Space")
         } else if summary.encrypted {
-            gettextrs::gettext("An encrypted room")
+            gettext("An encrypted room")
         } else {
-            gettextrs::gettext("Room")
+            gettext("Room")
         },
     ));
     lines
@@ -57,14 +76,12 @@ pub(crate) fn fact_row(title: &str, value: &str) -> adw::ActionRow {
     row
 }
 
-/// For a homeserver without the endpoint. A plain notice, not an error.
 pub(crate) fn unsupported_label() -> String {
-    gettextrs::gettext("Room details aren't available from your homeserver")
+    gettext("Room details aren't available from your homeserver")
 }
 
-/// For a summary request that failed just now, for example on a rate limit.
 pub(crate) fn unavailable_label() -> String {
-    gettextrs::gettext("Couldn't load room details right now")
+    gettext("Couldn't load room details right now")
 }
 
 #[cfg(test)]

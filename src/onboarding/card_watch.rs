@@ -1,7 +1,5 @@
-//! Card behavior when its window or target changes. A card closes while its window is inactive and
-//! returns with it, and each layout pass re-points its arrow at the target.
-// The card has no grab, so it would stay over other windows after its window loses focus. A
-// scroll or a divider drag moves the target without a window resize.
+// The card has no grab, so it would stay over other windows. A scroll or divider drag moves the
+// target without a window resize.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -11,10 +9,8 @@ use adw::prelude::*;
 #[cfg(test)]
 pub(super) use crate::support::away_wait::AWAY_WAIT;
 
-/// Set while an inactive window hides a card, until the window is active again.
 pub(super) type Away = Rc<Cell<bool>>;
 
-/// A card with no window counts as active.
 pub(super) fn window_is_active(popover: &gtk::Popover) -> bool {
     popover
         .root()
@@ -22,13 +18,11 @@ pub(super) fn window_is_active(popover: &gtk::Popover) -> bool {
         .is_none_or(|window| window.is_active())
 }
 
-/// Closes `popover` while `window` is inactive and shows it again when active. Returns the handler.
 pub(super) fn follow_activity(
     popover: &gtk::Popover,
     window: &gtk::Window,
     away: &Away,
 ) -> glib::SignalHandlerId {
-    // A card that shows while its window is inactive waits the same way.
     popover.connect_map(glib::clone!(
         #[strong]
         away,
@@ -49,13 +43,11 @@ pub(super) fn follow_activity(
     ))
 }
 
-// Check that reports whether `window` still has no focus. A window that is gone reports false.
 fn still_inactive(window: &gtk::Window) -> impl Fn() -> bool + 'static {
     let window = window.downgrade();
     move || window.upgrade().is_some_and(|window| !window.is_active())
 }
 
-/// After the wait, `still_inactive` reports whether focus is still away.
 pub(super) fn focus_changed(
     popover: &gtk::Popover,
     active: bool,
@@ -88,14 +80,12 @@ fn close_if_still_inactive(
     );
 }
 
-// Whether an inactive window hides a shown card. A card with a grab holds the keyboard after F6.
-// Under `WSLg` that grab makes the window inactive. A card the user is working in stays and its
-// `closed` signal ends it.
+// A card with a grab holds the keyboard after F6, and under `WSLg` that grab makes the window
+// inactive.
 fn takes_the_card_away(window_active: bool, holds_keyboard: bool, shown: bool) -> bool {
     !window_active && !holds_keyboard && shown
 }
 
-/// Shows a card hidden by an inactive window. A card not waiting or already released stays as is.
 pub(super) fn return_card(popover: &gtk::Popover, away: &Away) {
     if away.replace(false) && popover.parent().is_some() {
         popover.set_autohide(false);
@@ -105,9 +95,7 @@ pub(super) fn return_card(popover: &gtk::Popover, away: &Away) {
 
 type Watch = Rc<RefCell<Option<(gtk::gdk::FrameClock, glib::SignalHandlerId)>>>;
 
-/// Points `popover` at `target` again after each layout pass of `window`, while the card is on
-/// screen. The frame clock lays out only after something moved (scroll, divider drag, resize), and
-/// a card at rest causes no wake-ups. The handler stays on the clock from map to unmap.
+/// The frame clock lays out only after something moved, so a card at rest causes no wake-ups.
 pub(super) fn follow_target(popover: &gtk::Popover, target: &gtk::Widget, window: &gtk::Widget) {
     let watch = Watch::default();
     let (target, window) = (target.downgrade(), window.downgrade());

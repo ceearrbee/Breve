@@ -2,7 +2,6 @@ use crate::support::test_users::ALICE;
 use futures_util::StreamExt;
 use matrix_sdk::ruma::events::room::message::MessageType;
 use matrix_sdk::ruma::{event_id, room_id};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 use matrix_sdk_ui::timeline::RoomExt;
@@ -39,8 +38,7 @@ async fn test_plain_edit_starts_from_body() {
 async fn test_edit_emits_nondestructive_diff() {
     let room_id = room_id!("!t:localhost");
     let original = event_id!("$orig:localhost");
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_room_state_encryption().plain().mount().await;
     let room = server.sync_joined_room(&client, room_id).await;
     let timeline = room.timeline_builder().build().await.unwrap();

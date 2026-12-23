@@ -1,6 +1,3 @@
-//! Per-room room-event choices (Default, Show or Hide per class, stored on this device like
-//! `room_look.rs`) and the separate open state that shows every room event in full.
-
 use super::*;
 use crate::models::RoomEventChoices;
 
@@ -23,7 +20,6 @@ impl RoomEventChoice {
         }
     }
 
-    /// A room that follows Settings has no entry.
     pub(super) const fn entry(self) -> Option<&'static str> {
         match self {
             Self::Default => None,
@@ -32,13 +28,11 @@ impl RoomEventChoice {
         }
     }
 
-    // A missing entry and an unknown string follow Settings.
     fn from_entry(entry: Option<&str>) -> Self {
         entry.and_then(Self::parse).unwrap_or_default()
     }
 }
 
-/// In the order of [`RoomEventChoices::CLASSES`].
 pub(super) const ROOM_KEYS: [&str; 6] = [
     ROOM_SHOW_JOINS,
     ROOM_SHOW_LEAVES,
@@ -48,7 +42,6 @@ pub(super) const ROOM_KEYS: [&str; 6] = [
     ROOM_SHOW_OTHER_ROOM_EVENTS,
 ];
 
-/// Keys that change what a room's Reading page shows: the open state and each class's choice.
 pub(crate) const ROOM_EVENT_KEYS: &[&str] = &[
     SHOW_TECHNICAL_EVENTS.name,
     ROOM_TECH,
@@ -60,7 +53,6 @@ pub(crate) const ROOM_EVENT_KEYS: &[&str] = &[
     ROOM_SHOW_OTHER_ROOM_EVENTS,
 ];
 
-// Settings' choice for each class, in the same order.
 const APP_KEYS: [Key<bool>; 6] = [
     SHOW_JOINS,
     SHOW_LEAVES,
@@ -70,7 +62,6 @@ const APP_KEYS: [Key<bool>; 6] = [
     SHOW_OTHER_ROOM_EVENTS,
 ];
 
-// Index of `class` in the six-entry tables. A message has none.
 fn class_index(class: u8) -> Option<usize> {
     RoomEventChoices::CLASSES
         .iter()
@@ -82,7 +73,6 @@ fn resolved(room: [RoomEventChoice; 6], app: RoomEventChoices) -> RoomEventChoic
     RoomEventChoices::from_array(std::array::from_fn(|at| room[at].is_displayed(app[at])))
 }
 
-// The room's open state, else the default `app_open`. Class choices don't affect it.
 fn is_open(room_open: Option<bool>, app_open: bool) -> bool {
     room_open.unwrap_or(app_open)
 }
@@ -90,7 +80,6 @@ fn is_open(room_open: Option<bool>, app_open: bool) -> bool {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RoomEventView {
     pub(crate) open: bool,
-    /// Classes that show while the room isn't open, from the room's choice, else Settings' choice.
     pub(crate) choices: RoomEventChoices,
 }
 
@@ -98,7 +87,6 @@ fn app_choices() -> RoomEventChoices {
     RoomEventChoices::from_array(APP_KEYS.map(Key::<bool>::get))
 }
 
-/// The timeline reads it when it opens, and again whenever a key in `FILTER_KEYS` changes.
 pub(crate) fn room_event_view(room_id: &str) -> RoomEventView {
     let (room, room_open) =
         SETTINGS.with(|s| (s.room_event_choices_of(room_id), s.room_open(room_id)));
@@ -108,7 +96,6 @@ pub(crate) fn room_event_view(room_id: &str) -> RoomEventView {
     }
 }
 
-/// A class that isn't a room event follows Settings.
 pub(crate) fn room_event_choice(room_id: &str, class: u8) -> RoomEventChoice {
     let Some(at) = class_index(class) else {
         return RoomEventChoice::Default;
@@ -123,7 +110,6 @@ pub(crate) fn set_room_event_choice(room_id: &str, class: u8, choice: RoomEventC
     }
 }
 
-/// Only the room's open state changes. Each class's choice stays as the user set it.
 pub(crate) fn set_room_events_open(room_id: &str, open: bool) {
     SETTINGS.with(|s| s.set_room_open(room_id, Some(open)));
 }

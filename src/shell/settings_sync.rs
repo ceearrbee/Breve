@@ -1,5 +1,4 @@
-//! Syncs Export Settings keys through global account data, merged key by key with the newest change
-//! winning. The homeserver reads account data, so the allow-list holds no consent or secret.
+//! The homeserver reads account data, so the allow-list holds no consent or secret.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -14,31 +13,27 @@ use crate::support::account_data::{self, Synced};
 
 const QUIET_MS: u64 = 3000;
 
-// A time further ahead than this counts as a wrong clock.
 const CLOCK_SKEW_MS: u64 = 5 * 60 * 1000;
 
 type Entries = BTreeMap<String, Entry>;
 
-/// Key to `GVariant` text, plus a last-change time per key. A Breve from before the times
-/// reads `keys` alone and sends without times.
+/// A Breve from before the times reads `keys` alone and sends without times.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, EventContent)]
 #[ruma_event(type = "io.github.ceearrbee.settings", kind = GlobalAccountData)]
 pub(crate) struct SettingsEventContent {
     #[serde(default, deserialize_with = "lenient_keys")]
     keys: BTreeMap<String, String>,
-    /// Milliseconds since the epoch, for the keys that have a time.
     #[serde(
         default,
         deserialize_with = "lenient_times",
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     times: BTreeMap<String, u64>,
-    /// Fields of a newer Breve, sent back as they came.
     #[serde(flatten)]
     rest: BTreeMap<String, serde_json::Value>,
 }
 
-// Reads `keys` entry by entry. A non-text value or non-map `keys` drops keys and keeps the event.
+// A non-text value or a non-map `keys` drops keys and keeps the event.
 fn lenient_keys<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, String>, D::Error> {
@@ -60,7 +55,6 @@ fn lenient_map<'de, D: serde::Deserializer<'de>, T>(
         .unwrap_or_default())
 }
 
-// Reads `times` entry by entry. A bad entry or a non-map `times` drops times and keeps the event.
 fn lenient_times<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, u64>, D::Error> {
@@ -81,7 +75,6 @@ impl SettingsEventContent {
             .collect()
     }
 
-    // Keeps `rest`, the fields this version doesn't read.
     fn replace_entries(&mut self, entries: &Entries) {
         let rest = std::mem::take(&mut self.rest);
         *self = Self {
@@ -110,8 +103,6 @@ thread_local! {
     static TRIGGER: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
 }
 
-// Per-device keys that never sync: fonts, screen size, window mode, the sides of the buddy list,
-// power state and the close action. `roster-fold` and `roster-width` hold the divider position, which varies by screen.
 const DEVICE_KEYS: [&str; 10] = [
     "font-family",
     "emoji-font",
@@ -136,18 +127,13 @@ fn remote_entries() -> Entries {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Merge {
-    /// Account entries after the merge. Differs from the account's copy exactly when this device
-    /// has something to send, or [`plan`] clamped a time.
     pub(crate) merged: Entries,
-    /// Account entries that win here and differ from this device's.
     pub(crate) apply: Vec<(String, Entry)>,
-    /// Account entries with this device's value but another time. [`plan`] keeps those whose local
-    /// stamp is in the future. Taking the account's time would end it.
+    /// [`plan`] keeps entries whose local stamp is in the future, as taking the account's time
+    /// would end it.
     pub(crate) restamp: Vec<(String, Entry)>,
 }
 
-/// Merges key by key: the newer time wins, no time loses, and a tie keeps the account's entry. A
-/// key only one side has goes to the other. `current` is every key's text here, defaults included.
 pub(crate) fn merge(
     remote: &Entries,
     local: &Entries,
@@ -178,8 +164,8 @@ pub(crate) fn merge(
     }
 }
 
-// Clamps times more than [`CLOCK_SKEW_MS`] past `now` to `now`. A fast clock elsewhere sends
-// future times that no later change here could beat. Smaller gaps are normal skew and stay.
+// A fast clock elsewhere sends future times that no later change here could beat. Smaller gaps are
+// normal skew and stay.
 fn clamped(entries: &Entries, now: u64) -> Entries {
     entries
         .iter()
@@ -199,9 +185,6 @@ fn clamped(entries: &Entries, now: u64) -> Entries {
         .collect()
 }
 
-// Merges the account's `raw` entries, clamped to `now`, with this device's. Keys still in
-// `holds` keep the account's entry and stay out of the merge. Also returns whether the account
-// needs the result (differs from `raw`, or a time was clamped) and the holds that ended.
 fn plan(
     raw: &Entries,
     local: &Entries,
@@ -222,8 +205,6 @@ fn plan(
     (merge, send, split.released)
 }
 
-// Applies the account's newer values here and sends this device's newer ones. Does nothing when
-// Sync Settings is off.
 fn reconcile() {
     if !crate::settings::SYNC_SETTINGS.get() {
         return;
@@ -263,7 +244,6 @@ fn reconcile() {
     }
 }
 
-/// Reads the synced settings from `client` and follows updates.
 pub(crate) fn set_client(client: Client) {
     account_data::attach(&STORE, client, reconcile);
     watch_local();
@@ -277,8 +257,7 @@ fn watch_local() {
     if TRIGGER.with(|trigger| trigger.borrow().is_some()) {
         return;
     }
-    // Not `settle_kept`: a quit has no time to send. `crate::settings::stamps` writes the
-    // stamps at quit and the next start sends what the account lacks.
+    // Not `settle_kept`: a quit has no time to send. The next start sends what the account lacks.
     let trigger = crate::support::debounce::settle(QUIET_MS, reconcile);
     TRIGGER.with(|cell| cell.replace(Some(Box::new(trigger))));
     crate::settings::connect_changed(

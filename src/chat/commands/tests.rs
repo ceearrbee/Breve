@@ -1,3 +1,5 @@
+use gettextrs::gettext;
+
 use super::{avatar_refusal, AvatarScope, BAD_MXC, NO_SOURCE, ROOM_AVATAR_NEEDS_A_FILE};
 use super::{dispatch_room, dispatch_room_admin, dispatch_room_basic, dispatch_user_action};
 use super::{refused, SlashAction, MISROUTED};
@@ -8,7 +10,10 @@ fn refusal_shows_in_words() {
         refused(std::io::Error::other(
             "[403 / M_FORBIDDEN] You are not allowed to ban"
         )),
-        crate::domain::error_text::reason("M_FORBIDDEN")
+        format!(
+            "{} The homeserver said: “You are not allowed to ban”",
+            crate::domain::error_text::reason("M_FORBIDDEN")
+        )
     );
     let unknown = refused(std::io::Error::other("the store said no: 0x1f"));
     assert!(!unknown.contains("0x1f"), "{unknown}");
@@ -16,12 +21,11 @@ fn refusal_shows_in_words() {
 
 #[tokio::test]
 async fn misrouted_action_is_error() {
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let room_id = matrix_sdk::ruma::room_id!("!room:localhost");
     let room = server.sync_joined_room(&client, room_id).await;
 
-    let misrouted = Err(gettextrs::gettext(MISROUTED));
+    let misrouted = Err(gettext(MISROUTED));
     assert_eq!(
         dispatch_user_action(&room, &client, SlashAction::Help).await,
         misrouted
@@ -79,8 +83,7 @@ fn other_picture_scopes_keep_rules() {
 #[tokio::test]
 async fn group_not_made_direct() {
     use matrix_sdk_test::JoinedRoomBuilder;
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let room_id = matrix_sdk::ruma::room_id!("!room:localhost");
     let room = server
         .sync_room(

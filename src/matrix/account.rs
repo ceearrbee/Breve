@@ -1,9 +1,7 @@
-//! Profile and password edits for the signed-in account. They are thin wrappers over
-//! `matrix_sdk::Account`.
-
-use matrix_sdk::ruma::api::client::uiaa;
 use matrix_sdk::ruma::{MxcUri, OwnedMxcUri};
 use matrix_sdk::Client;
+
+use super::sessions::{auth_data, Proof};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum AccountError {
@@ -19,8 +17,8 @@ pub(crate) enum AccountError {
 
 from_panicked!(AccountError, |panicked| Self::Sdk(panicked.into()));
 
-/// `None` if unset or empty. Homeservers answer an unset name with `M_NOT_FOUND` or `null`,
-/// and the SDK's profile-field read fails on `null`.
+/// Homeservers answer an unset name with `M_NOT_FOUND` or `null`, and the SDK's profile-field read
+/// fails on `null`.
 pub(crate) async fn account_name(client: &Client) -> matrix_sdk::Result<Option<String>> {
     use matrix_sdk::ruma::api::client::profile::get_display_name;
     let user_id = client
@@ -41,7 +39,6 @@ pub(crate) async fn account_avatar_url(client: &Client) -> matrix_sdk::Result<Op
     unset_is_none(client.account().get_avatar_url().await)
 }
 
-/// Maps `M_NOT_FOUND` (an unset profile field) to `None` and leaves other errors as errors.
 pub(crate) fn unset_is_none<T>(
     read: matrix_sdk::Result<Option<T>>,
 ) -> matrix_sdk::Result<Option<T>> {
@@ -54,36 +51,28 @@ pub(crate) fn unset_is_none<T>(
     }
 }
 
-/// Answers the server's password UIAA by resubmitting with the current password.
 pub(crate) async fn change_password(
     client: &Client,
     current_password: String,
     new_password: &str,
 ) -> Result<(), AccountError> {
     let account = client.account();
-    // Unauthenticated first try, to get the UIAA session token.
     let Err(error) = account.change_password(new_password, None).await else {
         return Ok(());
     };
     let Some(info) = error.as_uiaa_response() else {
         return Err(error.into());
     };
-    let user = client
-        .user_id()
-        .map(matrix_sdk::ruma::UserId::to_string)
-        .unwrap_or_default();
-    let mut auth = uiaa::Password::new(
-        uiaa::UserIdentifier::from(uiaa::MatrixUserIdentifier::new(user)),
-        current_password,
-    );
-    auth.session = info.session.clone();
+    let proof = Proof::Password {
+        session: info.session.clone(),
+        password: current_password,
+    };
     account
-        .change_password(new_password, Some(uiaa::AuthData::Password(auth)))
+        .change_password(new_password, Some(auth_data(client, proof)))
         .await?;
     Ok(())
 }
 
-/// An empty name clears it.
 pub(crate) async fn set_display_name(client: &Client, name: &str) -> Result<(), AccountError> {
     let name = name.trim();
     client
@@ -109,7 +98,7 @@ pub(crate) async fn set_avatar(
 
 const AVATAR_FILE_MAX: u64 = 20 * 1024 * 1024;
 
-// Guards against a slash command uploading a key or document by mistake.
+// Stops a slash command from uploading a key or document by mistake.
 fn avatar_upload_check(mime: &str, len: u64) -> Result<(), AccountError> {
     if len > AVATAR_FILE_MAX {
         return Err(AccountError::BadInput);
@@ -140,7 +129,6 @@ pub(crate) async fn read_avatar_file(
     Ok((mime, data))
 }
 
-/// Unlike `Account::upload_avatar`, it doesn't set the account avatar.
 pub(crate) async fn upload_avatar_file(
     client: &Client,
     path: &std::path::Path,

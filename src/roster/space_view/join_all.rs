@@ -1,6 +1,4 @@
-//! Join All on a space page asks once, then joins each unjoined room in turn, with "Joined 3
-//! of 12" and Stop. `crate::matrix::join_all_children` runs the joins.
-
+use gettextrs::gettext;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -11,7 +9,7 @@ use super::SpaceView;
 use crate::models::RoomObject;
 
 pub(super) fn progress_words(count: crate::matrix::SpaceJoined) -> String {
-    let joined = gettextrs::gettext("Joined {joined} of {total}")
+    let joined = gettext("Joined {joined} of {total}")
         .replace("{joined}", &count.joined.to_string())
         .replace("{total}", &count.total.to_string());
     if count.failed == 0 {
@@ -26,12 +24,9 @@ pub(super) fn progress_words(count: crate::matrix::SpaceJoined) -> String {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct JoinAll {
     pub joins: Vec<crate::matrix::ChildJoin>,
-    /// `(name, reason)` per room left out. Its join rule needs an invite, a request or a space the
-    /// user isn't in.
     pub left_out: Vec<(String, String)>,
 }
 
-/// Join All joins only a room that a plain join enters, or one that invited the user.
 pub(super) fn split(
     unjoined: &[(String, crate::matrix::ChildSummary)],
     joined: &std::collections::HashSet<String>,
@@ -55,12 +50,11 @@ pub(super) fn split(
 }
 
 fn ask_body(left_out: &[(String, String)]) -> String {
-    let mut body = gettextrs::gettext(
-        "Join all remaining rooms in this space one at a time. You can cancel anytime.",
-    );
+    let mut body =
+        gettext("Join all remaining rooms in this space one at a time. You can cancel anytime.");
     if !left_out.is_empty() {
         body.push_str("\n\n");
-        body.push_str(&gettextrs::gettext("These rooms will be skipped:"));
+        body.push_str(&gettext("These rooms will be skipped:"));
         for (name, why) in left_out {
             body.push_str("\n• ");
             body.push_str(name);
@@ -104,10 +98,9 @@ impl SpaceView {
                 if let Some(stop) = imp.join_all_stop_flag.borrow().as_ref() {
                     stop.store(true, Ordering::Relaxed);
                 }
-                // The join in progress finishes first, which can take a while.
                 button.set_sensitive(false);
                 imp.join_all_label
-                    .set_label(&gettextrs::gettext("Stopping after the current join…"));
+                    .set_label(&gettext("Stopping after the current join…"));
             }));
     }
 
@@ -121,12 +114,19 @@ impl SpaceView {
             button,
             &heading,
             &ask_body(&rooms.left_out),
-            &gettextrs::gettext("Join All"),
+            &gettext("Join All"),
             weak!(self as view, move || view.run_join_all()),
         );
     }
 
     fn run_join_all(&self) {
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::Joining,
+            weak!(self as view, move || view.run_join_all()),
+        ) {
+            return;
+        }
         let imp = self.imp();
         let Some(space) = self.shown_sdk_space() else {
             return;
@@ -168,7 +168,6 @@ impl SpaceView {
                 if let Ok(count) = count {
                     crate::support::widgets::toast_near(view, &progress_words(count));
                 }
-                // The rooms that joined move to the joined list.
                 let space = imp.space.borrow().clone();
                 if let Some(space) = space {
                     view.set_space(&space);

@@ -5,18 +5,12 @@ use std::time::{Duration, Instant};
 use matrix_sdk::media::MediaRequestParameters;
 use matrix_sdk::ruma::{MxcUri, OwnedMxcUri};
 
-// How long a definitive failure stops fetches of a URI. A host that recovers then gets a retry.
 const MXC_FAILURE_TTL: Duration = Duration::from_secs(600);
 
-/// Short TTL for a transient refusal: the file is probably available again soon.
 pub(super) const MXC_DEFER_TTL: Duration = Duration::from_secs(45);
 
-/// Wait for every file of an origin server after it refuses one (`M_LIMIT_EXCEEDED` from our
-/// homeserver). The refusal applies to the whole host.
 pub(super) const SERVER_DEFER_TTL: Duration = Duration::from_secs(30);
 
-// Entry cap per failure map. An event can name any number of broken URIs and servers, and an
-// entry expires only when its key is read again.
 const MEMO_LIMIT: usize = 4096;
 
 fn insert_bounded<K, V>(memo: &mut HashMap<K, V>, key: K, value: V, at: impl Fn(&V) -> Instant)
@@ -35,28 +29,20 @@ where
     memo.insert(key, value);
 }
 
-// URIs whose last fetch had a definitive server error, with the time. One failure answers for
-// all the rows that show the same avatar.
 static FAILED_MXCS: LazyLock<Mutex<HashMap<OwnedMxcUri, Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-// Like `FAILED_MXCS` for transient remote refusals, with `MXC_DEFER_TTL`. Callers retry later.
 static DEFERRED_MXCS: LazyLock<Mutex<HashMap<OwnedMxcUri, Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-// Gap between images of one origin server as its deferral drains. A backlog that returns at
-// once would trigger the deferral again. Each image gets its own slot.
+// Gap between images of one origin server. A backlog that returns at once would trigger the
+// deferral again.
 const SERVER_DRAIN_INTERVAL: Duration = Duration::from_millis(750);
 
-/// Transport failures (reset, timeout) say nothing about the host. They retry sooner than
-/// refusals.
 pub(super) const TRANSIENT_RETRY_DELAY: Duration = Duration::from_secs(10);
 
-// Cap on the deferral, so a server that recovers is still tried within the session.
 const MAX_SERVER_DEFER_TTL: Duration = Duration::from_secs(300);
 
-// Start time and consecutive refusals of one origin server. The count sets the length.
-// See `server_defer_ttl`.
 #[derive(Clone, Copy)]
 struct HostDeferral {
     at: Instant,
@@ -66,7 +52,6 @@ struct HostDeferral {
 static DEFERRED_SERVERS: LazyLock<Mutex<HashMap<String, HostDeferral>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-// Base window, doubled for each consecutive refusal, up to a maximum.
 fn server_defer_ttl(refusals: u32) -> Duration {
     SERVER_DEFER_TTL
         .saturating_mul(2u32.saturating_pow(refusals.saturating_sub(1).min(8)))
@@ -76,18 +61,15 @@ fn server_defer_ttl(refusals: u32) -> Duration {
 static DRAIN_SLOTS: LazyLock<Mutex<HashMap<String, Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-// One gate per URI. Many rows can bind one image at once. It is held for the whole fetch, and
-// the others then read the cache or the stored failure.
+// One gate per URI, held for the whole fetch. Other rows then read the cache or the stored failure.
 static IN_FLIGHT: LazyLock<Mutex<HashMap<OwnedMxcUri, std::sync::Arc<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-// One gate per origin server. Each host gets one media fetch at a time. Parallel
-// federation fetches make a remote server refuse all of them with a 500 and `M_LIMIT_EXCEEDED`.
+// One media fetch per origin server at a time. Parallel federation fetches make a remote server
+// refuse them all with a 500 and `M_LIMIT_EXCEEDED`.
 static SERVER_GATES: LazyLock<Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// The shared gate for `uri`'s origin server, or `None` if the URI has no server. Prunes idle
-/// entries on the way in.
 pub(super) fn server_gate(uri: &MxcUri) -> Option<std::sync::Arc<tokio::sync::Mutex<()>>> {
     let (server, _) = uri.parts().ok()?;
     let mut gates = crate::support::locks::lock(&SERVER_GATES);
@@ -95,7 +77,6 @@ pub(super) fn server_gate(uri: &MxcUri) -> Option<std::sync::Arc<tokio::sync::Mu
     Some(gates.entry(server.to_string()).or_default().clone())
 }
 
-/// The shared gate for `uri`. Removes idle entries to keep the map bounded.
 pub(super) fn uri_gate(uri: &MxcUri) -> std::sync::Arc<tokio::sync::Mutex<()>> {
     let mut gates = crate::support::locks::lock(&IN_FLIGHT);
     gates.retain(|_, gate| std::sync::Arc::strong_count(gate) > 1);
@@ -111,8 +92,7 @@ fn suppression_remaining(at: Instant, now: Instant, ttl: Duration) -> Option<Dur
         .filter(|left| !left.is_zero())
 }
 
-/// A remote rate limit says nothing about the file. It doesn't count toward the one-day
-/// give-up. The host's fault counts instead.
+/// A remote rate limit says nothing about the file, so it doesn't count toward the one-day give-up.
 pub(super) fn note_mxc_deferred(uri: &MxcUri) {
     insert_bounded(
         &mut crate::support::locks::lock(&DEFERRED_MXCS),
@@ -122,18 +102,13 @@ pub(super) fn note_mxc_deferred(uri: &MxcUri) {
     );
 }
 
-// `None` once ended. Removes the expired entry.
 fn mxc_deferred_for(uri: &MxcUri) -> Option<Duration> {
-    let mut deferred = crate::support::locks::lock(&DEFERRED_MXCS);
-    let at = deferred.get(uri).copied()?;
-    let left = suppression_remaining(at, Instant::now(), MXC_DEFER_TTL);
-    if left.is_none() {
-        deferred.remove(uri);
-    }
-    left
+    let at = crate::support::locks::lock(&DEFERRED_MXCS)
+        .get(uri)
+        .copied()?;
+    suppression_remaining(at, Instant::now(), MXC_DEFER_TTL)
 }
 
-/// Defers every file of the origin server. See [`server_defer_ttl`].
 pub(super) fn note_server_deferred(uri: &MxcUri) {
     let Ok((server, _)) = uri.parts() else {
         return;
@@ -153,7 +128,6 @@ pub(super) fn note_server_deferred(uri: &MxcUri) {
     );
 }
 
-/// Ends the host's deferral and refusal count.
 pub(super) fn note_server_ok(uri: &MxcUri) {
     let Ok((server, _)) = uri.parts() else {
         return;
@@ -172,7 +146,6 @@ fn server_deferred_for(uri: &MxcUri) -> Option<Duration> {
     left
 }
 
-/// The longer of the URI's own deferral and its host's. `None` if neither is deferred.
 pub(super) fn deferred_for(uri: &MxcUri) -> Option<Duration> {
     match (mxc_deferred_for(uri), server_deferred_for(uri)) {
         (Some(uri_left), Some(server_left)) => Some(uri_left.max(server_left)),
@@ -180,7 +153,6 @@ pub(super) fn deferred_for(uri: &MxcUri) -> Option<Duration> {
     }
 }
 
-/// Moves `ready_in` to the host's next free drain slot. See [`SERVER_DRAIN_INTERVAL`].
 pub(super) fn reserve_drain_slot(uri: &MxcUri, ready_in: Duration) -> Duration {
     let now = Instant::now();
     let Ok((server, _)) = uri.parts() else {
@@ -197,8 +169,7 @@ fn next_drain_slot(next_free: Option<Instant>, ready: Instant) -> Instant {
     next_free.map_or(ready, |next| next.max(ready))
 }
 
-/// Counts toward the give-up. Refusals depend on the account. A fetch that finishes after
-/// sign-out records nothing.
+/// Refusals depend on the account, so a fetch that finishes after sign-out records nothing.
 pub(super) fn note_mxc_failed(uri: &MxcUri) {
     if !crate::matrix::session_active() {
         return;
@@ -212,21 +183,12 @@ pub(super) fn note_mxc_failed(uri: &MxcUri) {
     );
 }
 
-/// Whether `uri` had a definitive failure within the TTL. Also removes expired entries.
 pub(super) fn mxc_failed_recently(uri: &MxcUri) -> bool {
-    let mut failed = crate::support::locks::lock(&FAILED_MXCS);
-    match failed.get(uri) {
-        Some(&at) if suppression_active(at, Instant::now(), MXC_FAILURE_TTL) => true,
-        Some(_) => {
-            failed.remove(uri);
-            false
-        }
-        None => false,
-    }
+    crate::support::locks::lock(&FAILED_MXCS)
+        .get(uri)
+        .is_some_and(|at| suppression_active(*at, Instant::now(), MXC_FAILURE_TTL))
 }
 
-/// Clears give-up verdicts, stored failures and host deferrals for these requests. A user retry
-/// overrides them all.
 pub(crate) fn forget_media_failures(requests: &[MediaRequestParameters]) {
     let uris: Vec<&MxcUri> = requests
         .iter()
@@ -253,8 +215,6 @@ pub(crate) fn forget_all_media_failures() {
     crate::support::locks::lock(&DRAIN_SLOTS).clear();
 }
 
-/// Extra wait added to the deferral after each refusal of one image. Rounds spent behind the
-/// host's backlog don't count.
 pub(crate) fn defer_backoff(refusals: u8) -> Duration {
     Duration::from_secs(match refusals {
         0 | 1 => 0,
@@ -537,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn expired_failure_removed_on_read() {
+    fn expired_failure_allows_fetch() {
         use matrix_sdk::ruma::OwnedMxcUri;
 
         use super::{
@@ -555,7 +515,5 @@ mod tests {
         crate::support::locks::lock(&DEFERRED_MXCS).insert(uri.clone(), long_ago);
         assert!(!mxc_failed_recently(&uri));
         assert!(mxc_deferred_for(&uri).is_none());
-        assert!(!crate::support::locks::lock(&FAILED_MXCS).contains_key(&uri));
-        assert!(!crate::support::locks::lock(&DEFERRED_MXCS).contains_key(&uri));
     }
 }

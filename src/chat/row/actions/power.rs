@@ -1,5 +1,4 @@
-//! One shared read of the user's moderation power serves a room's rows. About 200 rows bind at
-//! open and each would otherwise query the state store.
+//! One shared read per room, as about 200 rows bind at open and each would query the state store.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -22,8 +21,8 @@ pub(in crate::chat) struct Snapshot {
 }
 
 impl Snapshot {
-    /// Whether `sender` is muted, where the user can change their level. `None` where the user
-    /// can't, and when `sender` is the user.
+    /// Whether `sender` is muted. `None` if the user can't change their level, or `sender` is the
+    /// user.
     pub(in crate::chat) fn mute_of(&self, sender: &str) -> Option<bool> {
         let sender = <&UserId>::try_from(sender).ok()?;
         if sender == self.own
@@ -45,7 +44,6 @@ impl Snapshot {
         self.over(sender, RoomPowerLevels::user_can_kick_user)
     }
 
-    /// Unlike `can_ban`, compares the levels of the two people.
     pub(in crate::chat) fn can_ban_user(&self, sender: &str) -> bool {
         self.over(sender, RoomPowerLevels::user_can_ban_user)
     }
@@ -53,8 +51,6 @@ impl Snapshot {
 
 pub(in crate::chat) type Power = Option<Rc<Snapshot>>;
 
-/// The power a row read last, in the room it was read in. Empty until a read answers.
-/// A "no" is kept too, so a row recycled in the same room doesn't ask again.
 #[derive(Default)]
 pub(in crate::chat) struct RowPower {
     power: std::cell::RefCell<Power>,
@@ -66,7 +62,6 @@ impl RowPower {
         self.power.borrow().is_some()
     }
 
-    /// Binding a message of `room_id` drops the power read in another room.
     pub(in crate::chat) fn enter(&self, room_id: &str) {
         if *self.room.borrow() != room_id {
             self.power.replace(None);
@@ -78,12 +73,10 @@ impl RowPower {
         self.power.borrow().as_deref().is_some_and(pick)
     }
 
-    /// Lets the user redact others' events here, and so end another user's poll.
     pub(in crate::chat) fn can_redact_others(&self) -> bool {
         self.has(|power| power.can_redact_others)
     }
 
-    /// The user can ban here, which gates Send Bot Ban.
     pub(in crate::chat) fn can_ban(&self) -> bool {
         self.has(|power| power.can_ban)
     }
@@ -106,12 +99,10 @@ impl RowPower {
 
 pub(in crate::chat) type Read = crate::support::ttl::Lookup<Power>;
 
-// How long one answer stays valid. A change of power levels reaches a row that binds after
-// this, or immediately after [`forget`].
 const FRESH_FOR: Duration = Duration::from_secs(30);
 
 thread_local! {
-    // A read is keyed by the room alone, and ending the session drops it.
+    // Keyed by room alone. Ending the session must drop it.
     static READS: LocalScoped<SharedCache<String, Power>> =
         const { LocalScoped::new(|| SharedCache::new(FRESH_FOR)) };
 }
@@ -120,7 +111,6 @@ pub(crate) fn forget(room_id: &str) {
     READS.with_borrow_mut(|reads| reads.forget(&room_id.to_owned()));
 }
 
-/// A failed read is not kept, so the next row asks again.
 pub(in crate::chat) fn moderation_power(room: &matrix_sdk::Room) -> Read {
     let key = room.room_id().to_string();
     let room = room.clone();
@@ -185,20 +175,17 @@ impl Snapshot {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
+    use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
     use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
     use matrix_sdk::ruma::{int, owned_user_id, room_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
 
     use super::*;
 
     // Reads are keyed by room alone, and the next account can be in the same room.
     #[tokio::test]
     async fn session_end_drops_power_reads() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id!("!one:localhost")).await;
+        let (_server, room) =
+            crate::test_support::mock_server_room(room_id!("!one:localhost")).await;
         let read = moderation_power(&room);
         assert!(read.ptr_eq(&moderation_power(&room)));
         crate::support::session_scope::end();
@@ -222,11 +209,8 @@ mod tests {
 
     #[tokio::test]
     async fn one_room_shares_power_read() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let first = server
-            .sync_joined_room(&client, room_id!("!one:localhost"))
-            .await;
+        let (server, client, first) =
+            crate::test_support::mock_client_room(room_id!("!one:localhost")).await;
         let second = server
             .sync_joined_room(&client, room_id!("!two:localhost"))
             .await;
@@ -255,11 +239,7 @@ mod tests {
             can_redact_others: false,
             can_ban: false,
             can_pin: false,
-            levels: RoomPowerLevels::new(
-                RoomPowerLevelsSource::Original(content),
-                &AuthorizationRules::V11,
-                Vec::new(),
-            ),
+            levels: crate::test_support::levels_of(content),
             own: owned_user_id!("@me:example.org"),
         }
     }

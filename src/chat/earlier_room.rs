@@ -1,16 +1,11 @@
-//! Joins the earlier room's timeline above an upgraded room's when that one reaches its start.
-//! Unread counts, receipts and export stay with each room.
-
 use super::*;
 
-/// Progress of joining the earlier timeline, and a view reset starts over.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum EarlierRoom {
     #[default]
     Waiting,
     Asking,
     Shown,
-    /// No earlier room to join, so the start row keeps its button.
     Refused,
 }
 
@@ -24,7 +19,6 @@ impl ChatView {
         own && imp.earlier.reached_start()
     }
 
-    /// Pages the earlier room once the room's own timeline has reached its start.
     pub(super) fn page_older(&self) {
         let imp = self.imp();
         let own_done = imp
@@ -52,7 +46,6 @@ impl ChatView {
         }
     }
 
-    /// Called after each batch. It checks once, when the whole timeline has reached its start.
     pub(super) fn maybe_show_earlier_room(&self) {
         let imp = self.imp();
         if imp.earlier.state.get() != EarlierRoom::Waiting
@@ -98,7 +91,6 @@ impl ChatView {
                     imp.earlier.state.set(EarlierRoom::Waiting);
                     return;
                 }
-                // A stopped lookup isn't asked again on each batch.
                 match found {
                     Ok(Some((earlier, (diffs, command, status)))) => {
                         view.adopt_earlier(earlier, diffs, command, status);

@@ -1,6 +1,3 @@
-//! Every read and write of [`gio::Settings`] goes through here. Without the schema a read
-//! gives the default and a write does nothing.
-
 use std::collections::BTreeMap;
 
 use gtk::gio;
@@ -15,7 +12,6 @@ use super::{
 pub(super) const SIZE_SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
 
 pub(super) struct Settings {
-    /// `None` if the schema isn't installed.
     pub(super) inner: Option<gio::Settings>,
 }
 
@@ -29,7 +25,6 @@ impl Settings {
             );
             return Self { inner: None };
         }
-        // Key types and defaults come from the installed schema or `GSETTINGS_SCHEMA_DIR`.
         if gio::SettingsSchemaSource::default()
             .and_then(|source| source.lookup(crate::config::APP_ID, true))
             .is_none()
@@ -45,7 +40,7 @@ impl Settings {
             crate::config::APP_ID,
             &Self::backend(),
         ));
-        // A write that doesn't go through `set_bool`, as from a `bind`, also clears both caches.
+        // A write that bypasses `set_bool`, as from a `bind`, must also clear both caches.
         if let Some(settings) = &inner {
             super::home_thread::remember_all(settings);
             settings.connect_changed(None, |settings, key| {
@@ -57,17 +52,16 @@ impl Settings {
         let settings = Self { inner };
         settings.keep_separate_windows();
         settings.keep_earlier_layout();
+        settings.keep_view_source();
         super::stamps::watch(&settings);
         settings
     }
 
-    // True if `key` holds a stored value or has a stamp. A reset removes the stored value
-    // and leaves the stamp.
+    // A reset removes the stored value and leaves the stamp, so both count as chosen.
     fn chosen(&self, key: &str) -> bool {
         self.is_user_set(key) || super::stamps::is_stamped(self, key)
     }
 
-    /// An install from before the single-window default keeps its separate windows.
     pub(super) fn keep_separate_windows(&self) {
         let Some(settings) = &self.inner else {
             return;
@@ -80,8 +74,6 @@ impl Settings {
         }
     }
 
-    /// An install that never stored a layout keeps the Plain layout it had before Home became the
-    /// default. A key the user set or reset stays unchanged.
     pub(super) fn keep_earlier_layout(&self) {
         let Some(settings) = &self.inner else {
             return;
@@ -106,8 +98,19 @@ impl Settings {
         }
     }
 
-    /// Keyfile backend instead of dconf. A toolbox or container has no writable dconf
-    /// database, and dconf drops each write there.
+    pub(super) fn keep_view_source(&self) {
+        let Some(settings) = &self.inner else {
+            return;
+        };
+        if settings.boolean(super::SHOW_MESSAGE_SOURCE.name)
+            && !self.chosen(super::ADVANCED_OPTIONS.name)
+        {
+            self.write(super::ADVANCED_OPTIONS.name, &true.to_variant());
+        }
+    }
+
+    /// A toolbox or container has no writable dconf database and dconf drops each write there, so
+    /// use a keyfile.
     #[cfg(not(test))]
     pub(super) fn backend() -> gio::SettingsBackend {
         Self::backend_of(crate::profile::current())
@@ -122,7 +125,7 @@ impl Settings {
         }
         Self::restrict(&path, 0o700);
         path.push("settings.keyfile");
-        // The settings name rooms and users, so the file is owner-only. Create it here: GLib
+        // The settings name rooms and users, so the file is owner-only. Create it here, as GLib
         // would use the umask mode.
         #[cfg(unix)]
         crate::logging::warn_err(
@@ -155,7 +158,6 @@ impl Settings {
         let _ = (path, mode);
     }
 
-    /// In-memory backend for tests. A test never writes the user's session keyfile.
     #[cfg(test)]
     pub(super) fn backend() -> gio::SettingsBackend {
         gio::memory_settings_backend_new()
@@ -166,7 +168,6 @@ impl Settings {
         Self::backend()
     }
 
-    /// Main's settings, read from its file while another profile runs.
     pub(super) fn of_main(&self) -> Self {
         if crate::profile::current().is_default() {
             return self.handle();
@@ -189,8 +190,8 @@ impl Settings {
             return;
         };
         settings.bind(WINDOW_MAXIMIZED, window, "maximized").build();
-        // Single-window mode docks a chat panel and GTK4 can't grow a mapped window. Open
-        // wide and ignore any saved width that could clip the chat.
+        // GTK4 can't grow a mapped window, so single-window mode opens wide and ignores any saved
+        // width that could clip the chat.
         if settings.boolean(SINGLE_WINDOW.name) {
             window.set_default_size(1100, 760);
         } else {
@@ -198,8 +199,8 @@ impl Settings {
         }
     }
 
-    // A size from clamping the window to the screen isn't saved. A smaller screen then never
-    // shrinks the saved size for good.
+    // A size from clamping the window to the screen isn't saved, so a smaller screen never shrinks
+    // the saved size for good.
     fn bind_size<W: IsA<gtk::Window> + IsA<glib::Object>>(
         &self,
         window: &W,
@@ -222,9 +223,8 @@ impl Settings {
         window.connect_default_height_notify(move |window| height(window.default_height()));
     }
 
-    // Waits [`SIZE_SETTLE`] after the last change: dragging an edge reports a size per frame
-    // and each write rewrites the keyfile. Clamped sizes are ignored. Quitting writes a
-    // pending size at once.
+    // Dragging an edge reports a size per frame and each write rewrites the keyfile. Quitting
+    // writes a pending size at once.
     fn remember_later(&self, key: &'static str) -> impl Fn(i32) + 'static {
         let taken = std::rc::Rc::new(std::cell::Cell::new(None));
         let to = self.handle();
@@ -254,7 +254,6 @@ impl Settings {
         }
     }
 
-    /// Ignores a size from clamping to the screen and a size of 0 or less.
     pub(super) fn bind_chat_window_state<W: IsA<gtk::Window> + IsA<glib::Object>>(
         &self,
         window: &W,
@@ -273,7 +272,6 @@ impl Settings {
         self.write(key, &value.to_variant());
     }
 
-    /// Skips a value the user already wrote: each write wakes every listener.
     pub(super) fn write(&self, key: &str, value: &glib::Variant) {
         if let Some(settings) = self.to_write(key, value) {
             if let Err(error) = settings.set_value(key, value) {
@@ -282,15 +280,14 @@ impl Settings {
         }
     }
 
-    /// `None` without a schema or when the user already wrote `value`. Compares against the
-    /// user value, not the default. A first write of the default then still marks the key chosen.
+    /// Compares against the user value, not the default, so a first write of the default still
+    /// marks the key chosen.
     pub(super) fn to_write(&self, key: &str, value: &glib::Variant) -> Option<&gio::Settings> {
         self.inner
             .as_ref()
             .filter(|settings| settings.user_value(key).as_ref() != Some(value))
     }
 
-    /// An absent schema or an unknown string gives the choice's default.
     pub(super) fn choice<C: StoredChoice + Default>(&self, key: &str) -> C {
         self.inner
             .as_ref()
@@ -300,6 +297,20 @@ impl Settings {
 
     pub(super) fn set_choice<C: StoredChoice>(&self, key: &str, value: C) {
         self.set_string(key, value.as_str());
+    }
+
+    pub(super) fn strv_or_empty(&self, key: &str) -> Vec<String> {
+        self.inner.as_ref().map_or_else(Vec::new, |settings| {
+            settings
+                .strv(key)
+                .into_iter()
+                .map(|value| value.to_string())
+                .collect()
+        })
+    }
+
+    pub(super) fn set_strv(&self, key: &str, value: &[String]) {
+        self.write(key, &value.to_variant());
     }
 
     pub(super) fn is_user_set(&self, key: &str) -> bool {
@@ -318,43 +329,6 @@ impl Settings {
         self.write(key, &value.to_variant());
     }
 
-    pub(super) fn set_int(&self, key: &str, value: i32) {
-        self.write(key, &value.to_variant());
-    }
-
-    pub(super) fn roster_layout(&self) -> super::RosterLayout {
-        self.choice(ROSTER_LAYOUT)
-    }
-
-    pub(super) fn set_roster_layout(&self, value: super::RosterLayout) {
-        self.set_choice(ROSTER_LAYOUT, value);
-    }
-
-    pub(super) fn chat_navigation(&self) -> super::ChatNavigation {
-        self.choice(CHAT_NAVIGATION)
-    }
-
-    pub(super) fn set_chat_navigation(&self, value: super::ChatNavigation) {
-        self.set_choice(CHAT_NAVIGATION, value);
-    }
-
-    pub(super) fn room_text_scale(&self, room_id: &str) -> Option<f64> {
-        self.room_map::<f64>(ROOM_TEXT_SCALE).get(room_id).copied()
-    }
-
-    pub(super) fn set_room_text_scale(&self, room_id: &str, value: Option<f64>) {
-        self.set_room_entry(ROOM_TEXT_SCALE, room_id, value);
-    }
-
-    pub(super) fn room_chat_colour(&self, room_id: &str) -> Option<String> {
-        self.room_dict_entry(ROOM_CHAT_COLOUR, room_id)
-    }
-
-    pub(super) fn set_room_chat_colour(&self, room_id: &str, value: Option<&str>) {
-        self.set_room_dict_entry(ROOM_CHAT_COLOUR, room_id, value);
-    }
-
-    /// One entry of a room-keyed string map (`a{ss}`), the shape of every per-room look setting.
     pub(super) fn room_dict_entry(&self, key: &str, room_id: &str) -> Option<String> {
         self.room_dict(key).get(room_id).cloned()
     }
@@ -367,15 +341,14 @@ impl Settings {
         self.set_room_entry(key, room_id, value.map(str::to_owned));
     }
 
-    // An unreadable value gives an empty map.
-    fn room_map<V: FromVariant>(&self, key: &str) -> BTreeMap<String, V> {
+    pub(super) fn room_map<V: FromVariant>(&self, key: &str) -> BTreeMap<String, V> {
         self.inner
             .as_ref()
             .and_then(|settings| BTreeMap::<String, V>::from_variant(&settings.value(key)))
             .unwrap_or_default()
     }
 
-    fn set_room_entry<V: FromVariant + ToVariant + StaticVariantType>(
+    pub(super) fn set_room_entry<V: FromVariant + ToVariant + StaticVariantType>(
         &self,
         key: &str,
         room_id: &str,
@@ -386,8 +359,6 @@ impl Settings {
         self.write(key, &entries.to_variant());
     }
 
-    /// Whether `room_id` is open to its room events: `true` open, `false` closed, `None` follows
-    /// `show-technical-events`.
     pub(super) fn room_open(&self, room_id: &str) -> Option<bool> {
         self.room_map::<bool>(ROOM_TECH).get(room_id).copied()
     }
@@ -403,8 +374,6 @@ impl Settings {
         callback: impl Fn(&[&'static str]) + 'static,
     ) -> Option<glib::SignalHandlerId> {
         self.inner.as_ref().map(|settings| {
-            // One action can write a bundle of keys. The callback runs once per burst, on the
-            // next idle. The log line names the keys.
             let pending: std::rc::Rc<std::cell::RefCell<Vec<&'static str>>> =
                 std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
             let callback = std::rc::Rc::new(callback);
@@ -423,11 +392,11 @@ impl Settings {
                 if scheduled {
                     return;
                 }
-                // Weak: a disconnect before the idle drops the handler and so the callback.
+                // Weak, so a disconnect before the idle drops the handler and so the callback.
                 let (pending, callback) = (pending.clone(), std::rc::Rc::downgrade(&callback));
                 glib::idle_add_local_once(move || {
-                    // Empty the set before the callback runs: it can write a key itself, and
-                    // that write must start a new burst.
+                    // Empty the set before the callback runs. It can write a key itself, and that
+                    // write must start a new burst.
                     let keys = std::mem::take(&mut *pending.borrow_mut());
                     if let Some(callback) = callback.upgrade() {
                         crate::support::metrics::timed(&burst_label(what, &keys), || {
@@ -448,13 +417,44 @@ impl Settings {
 
 fn keyfile(path: &std::path::Path) -> gio::SettingsBackend {
     let root_path = format!("/{}/", crate::config::APP_ID.replace('.', "/"));
-    // `root_group` is required. With `None` the keyfile backend refuses to store keys
-    // directly at `root_path`.
+    // `root_group` is required. With `None` the keyfile backend refuses to store keys directly at
+    // `root_path`.
     gio::keyfile_settings_backend_new(&path.to_string_lossy(), &root_path, Some("Settings"))
 }
 
+impl<C: StoredChoice> Key<C> {
+    pub(crate) fn get(self) -> C {
+        SETTINGS
+            .with(|s| C::parse(&s.inner.as_ref()?.string(self.name)))
+            .unwrap_or(self.default)
+    }
+
+    pub(crate) fn set(self, value: C) {
+        SETTINGS.with(|s| s.set_string(self.name, value.as_str()));
+    }
+}
+
+impl ListKey {
+    pub(crate) fn get(self) -> Vec<String> {
+        SETTINGS.with(|s| s.strv_or_empty(self.name))
+    }
+
+    pub(crate) fn set(self, value: &[String]) {
+        SETTINGS.with(|s| s.set_strv(self.name, value));
+    }
+}
+
+impl RoomKey {
+    pub(crate) fn get(self, room_id: &str) -> Option<String> {
+        SETTINGS.with(|s| s.room_dict_entry(self.0, room_id))
+    }
+
+    pub(crate) fn set(self, room_id: &str, value: Option<&str>) {
+        SETTINGS.with(|s| s.set_room_dict_entry(self.0, room_id, value));
+    }
+}
+
 impl Key<bool> {
-    /// Served from `BOOL_CACHE` after the first read.
     pub(crate) fn get(self) -> bool {
         if !super::home_thread::may_load_here() {
             return super::home_thread::mirrored(self.name).unwrap_or(self.default);
@@ -500,7 +500,7 @@ impl Key<i32> {
 
     pub(crate) fn set(self, value: i32) {
         super::home_thread::check_write_here(self.name);
-        SETTINGS.with(|s| s.set_int(self.name, value));
+        SETTINGS.with(|s| s.write(self.name, &value.to_variant()));
     }
 }
 
@@ -515,11 +515,10 @@ impl Key<f64> {
 
     pub(crate) fn set(self, value: f64) {
         super::home_thread::check_write_here(self.name);
-        SETTINGS.with(|s| s.set_double(self.name, value));
+        SETTINGS.with(|s| s.write(self.name, &value.to_variant()));
     }
 }
 
-/// `None` removes the entry, so the map holds only the rooms that chose.
 pub(super) fn with_entry<V>(entries: &mut BTreeMap<String, V>, room_id: &str, value: Option<V>) {
     match value {
         Some(entry) => {

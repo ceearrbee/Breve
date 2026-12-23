@@ -1,6 +1,3 @@
-//! Kept widget answers on this device, one JSON object per entry of the `widget-consents` key. The
-//! key joins account, room, state key and the widget URL without its fragment.
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -12,7 +9,6 @@ pub(crate) struct Grant {
     pub(crate) openid: Option<bool>,
     #[serde(default)]
     pub(crate) personal: bool,
-    /// Sticker permission (`m.sticker`), with the same three states as `openid`.
     #[serde(default)]
     pub(crate) sticker: Option<bool>,
 }
@@ -26,10 +22,7 @@ struct Entry {
 
 const KEY_PARTS: usize = 4;
 
-/// Key of a widget for the account `user_id`. `url` is the state event's URL with placeholders
-/// included, which keeps the key the same on each open. The query is part of the key. A changed
-/// query can point the widget at other data. Another account on this device gets none of
-/// these answers.
+/// The URL query is part of the key, as a changed query can point the widget at other data.
 pub(crate) fn key(user_id: &str, room_id: &str, state_key: &str, url: &str) -> String {
     let address = url.split('#').next().unwrap_or_default();
     format!("{user_id}\n{room_id}\n{state_key}\n{address}")
@@ -52,15 +45,12 @@ pub(crate) fn keys_of(
     )
 }
 
-/// Keys of a widget. `grant_key` covers the capabilities, `OpenID` and the personal placeholders;
-/// `sticker_key` covers the sticker grant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Keys {
     pub(crate) grant_key: String,
     pub(crate) sticker_key: String,
 }
 
-/// `of_account` is true for a widget from `m.widgets` rather than from the room.
 pub(crate) fn keys(
     user_id: &str,
     room_id: &str,
@@ -68,8 +58,7 @@ pub(crate) fn keys(
     of_account: bool,
 ) -> Keys {
     let grant_key = key(user_id, room_id, &widget.state_key, &widget.url);
-    // The account's sticker picker is the same in each room and asks once. A room widget is never
-    // the account's, whatever its type.
+    // A room widget is never the account's, whatever its type.
     let sticker_key = if of_account {
         key(user_id, "", &widget.state_key, &widget.url)
     } else {
@@ -81,8 +70,8 @@ pub(crate) fn keys(
     }
 }
 
-// True when `key` has four parts. An entry of an older build has no account, and a part with a
-// line break could make two keys equal. Neither matches a widget.
+// An entry of an older build has no account, and a part with a line break could make two keys
+// equal.
 fn current(key: &str) -> bool {
     key.split('\n').count() == KEY_PARTS
 }
@@ -110,7 +99,6 @@ pub(crate) fn merge(kept: &[String], more: &[String]) -> Vec<String> {
     all
 }
 
-/// A bad entry counts as none.
 pub(crate) fn find(entries: &[String], key: &str) -> Option<Grant> {
     if !current(key) {
         return None;
@@ -134,7 +122,6 @@ pub(crate) fn put(entries: &[String], key: &str, grant: &Grant) -> Vec<String> {
     out
 }
 
-/// A bad entry, and an entry from an older build, is removed too.
 pub(crate) fn without(entries: &[String], key: &str) -> Vec<String> {
     entries
         .iter()
@@ -147,20 +134,15 @@ pub(crate) fn without(entries: &[String], key: &str) -> Vec<String> {
 }
 
 pub(crate) fn load(key: &str) -> Option<Grant> {
-    find(&crate::settings::widget_consents(), key)
+    find(&crate::settings::WIDGET_CONSENTS.get(), key)
 }
 
 pub(crate) fn store(key: &str, grant: &Grant) {
-    crate::settings::set_widget_consents(&put(&crate::settings::widget_consents(), key, grant));
+    crate::settings::WIDGET_CONSENTS.set(&put(&crate::settings::WIDGET_CONSENTS.get(), key, grant));
 }
 
 pub(crate) fn revoke(key: &str) {
-    crate::settings::set_widget_consents(&without(&crate::settings::widget_consents(), key));
-}
-
-/// Forgets every widget answer at sign-out. A profile holds one account. Every answer belongs to it.
-pub(crate) fn revoke_all() {
-    crate::settings::set_widget_consents(&[]);
+    crate::settings::WIDGET_CONSENTS.set(&without(&crate::settings::WIDGET_CONSENTS.get(), key));
 }
 
 #[cfg(test)]

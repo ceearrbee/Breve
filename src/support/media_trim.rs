@@ -1,12 +1,8 @@
-//! Cuts a part out of a sound with `GStreamer` and writes Ogg Opus (the voice message format).
-//! A cut at an exact time needs a new encode: the part is decoded and encoded again.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TrimError {
-    /// This system has no decoder or no Opus encoder.
     Unavailable,
     Unreadable,
     NotWritten,
@@ -14,14 +10,12 @@ pub(crate) enum TrimError {
 
 const MAX_STEM_BYTES: usize = 200;
 
-/// `talk.mp3` becomes `talk.ogg`.
 pub(crate) fn trimmed_name(name: &str) -> String {
     let stem = Path::new(name)
         .file_stem()
         .and_then(|stem| stem.to_str())
         .filter(|stem| !stem.is_empty())
         .unwrap_or("sound");
-    // A stem near the 255-byte limit of a file name has no room for the extension.
     let stem = super::chars::byte_prefix(stem, MAX_STEM_BYTES);
     format!("{stem}.ogg")
 }
@@ -35,14 +29,11 @@ mod desktop {
 
     use super::TrimError;
 
-    // Longest wait for a decoder to start or a cut to end.
     const WAIT: Duration = Duration::from_secs(120);
 
-    // Any sound to Opus at 48 kHz, in Ogg.
     const CHAIN: &str = "filesrc name=src ! decodebin ! audioconvert ! audioresample \
         ! audio/x-raw,rate=48000 ! opusenc bitrate=96000 ! oggmux ! filesink name=sink";
 
-    /// Whether this system can trim: `GStreamer` starts and every element is there.
     pub(crate) fn available() -> bool {
         gst::init().is_ok()
             && [
@@ -82,7 +73,6 @@ mod desktop {
         Ok(pipeline)
     }
 
-    // Brings `pipeline` to pause, with the first data decoded.
     fn pause(pipeline: &gst::Bin) -> Result<(), TrimError> {
         pipeline
             .set_state(gst::State::Paused)
@@ -148,7 +138,6 @@ mod desktop {
     }
 }
 
-/// Whether this system can trim. `GStreamer` is asked once and the answer is kept.
 pub(crate) fn available() -> bool {
     {
         static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -156,14 +145,12 @@ pub(crate) fn available() -> bool {
     }
 }
 
-/// The length of the sound at `path`, from decoding the start of the file.
 pub(crate) fn duration(path: &Path) -> Result<Duration, TrimError> {
     {
         desktop::duration(path)
     }
 }
 
-/// Cuts `path` from `start` to `end`, writes a private file, and returns its path.
 pub(crate) fn trim_file(
     path: &Path,
     name: &str,
@@ -190,7 +177,7 @@ pub(crate) fn trim_file(
     }
 }
 
-// Restricts the new file to its owner; `GStreamer` creates it with the umask.
+// `GStreamer` creates the file with the umask, so restrict it to its owner.
 fn set_private(path: &Path) {
     #[cfg(unix)]
     {

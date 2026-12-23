@@ -1,7 +1,5 @@
-//! Interactive examples of a conversation's side panels and a room's settings. Each is a small
-//! working copy with sample content that plays until the user clicks it.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::{autoplay, heading, padded, text, with_hint};
 use crate::shell::samples;
@@ -16,17 +14,17 @@ fn panel_list() -> Vec<Panel> {
     vec![
         Panel {
             icon: "system-users-symbolic",
-            name: gettextrs::gettext("Members"),
+            name: gettext("Members"),
             build: members,
         },
         Panel {
             icon: "breve-threads-symbolic",
-            name: gettextrs::gettext("Threads"),
+            name: gettext("Threads"),
             build: threads,
         },
         Panel {
             icon: "view-pin-symbolic",
-            name: gettextrs::gettext("Pins"),
+            name: gettext("Pins"),
             build: pinned,
         },
     ]
@@ -56,7 +54,7 @@ fn bar() -> gtk::Box {
     bar.set_margin_bottom(6);
     bar.set_margin_start(10);
     bar.set_margin_end(6);
-    let name = gettextrs::gettext("Book Club");
+    let name = gettext("Book Club");
     bar.append(&adw::Avatar::new(24, Some(&name), true));
     let title = text(&name, &["heading"]);
     title.set_hexpand(true);
@@ -64,7 +62,6 @@ fn bar() -> gtk::Box {
     bar
 }
 
-// A second click on the active panel's button closes it.
 fn panel_button(
     index: usize,
     panel: &Panel,
@@ -108,8 +105,8 @@ fn panel_button(
 pub(crate) fn panels() -> gtk::Widget {
     let panels = panel_list();
     let stack = panel_stack(&panels);
-    // GTK propagates a row's expand flag to the revealer. Without `hexpand(false)`, a closed panel
-    // takes half of the spare width.
+    // GTK propagates a row's expand flag to the revealer, so without `hexpand(false)` a closed
+    // panel takes half the spare width.
     let revealer = gtk::Revealer::builder()
         .transition_type(gtk::RevealerTransitionType::SlideLeft)
         .child(&stack)
@@ -150,7 +147,7 @@ pub(crate) fn panels() -> gtk::Widget {
     });
     with_hint(
         &frame,
-        &gettextrs::gettext("Try it: select a header button to open a panel."),
+        &gettext("Try it: select a header button to open a panel."),
     )
 }
 
@@ -168,29 +165,23 @@ fn member(name: &str, role: Option<String>) -> gtk::Box {
 
 fn members() -> gtk::Widget {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    column.append(&member(
-        &gettextrs::gettext("Lena Novak"),
-        Some(gettextrs::gettext("Admin")),
-    ));
-    column.append(&member(
-        &gettextrs::gettext("Sam Okafor"),
-        Some(gettextrs::gettext("Moderator")),
-    ));
-    column.append(&member(&gettextrs::gettext("Priya Shah"), None));
-    column.append(&member(&gettextrs::gettext("You"), None));
+    column.append(&member(&gettext("Lena Novak"), Some(gettext("Admin"))));
+    column.append(&member(&gettext("Sam Okafor"), Some(gettext("Moderator"))));
+    column.append(&member(&gettext("Priya Shah"), None));
+    column.append(&member(&gettext("You"), None));
     column.upcast()
 }
 
 fn threads() -> gtk::Widget {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 8);
     for (root, count) in [
-        (gettextrs::gettext("Which book do we read next?"), "4"),
-        (gettextrs::gettext("Snacks for Thursday"), "2"),
+        (gettext("Which book do we read next?"), "4"),
+        (gettext("Snacks for Thursday"), "2"),
     ] {
         let item = gtk::Box::new(gtk::Orientation::Vertical, 2);
         item.append(&text(&root, &["caption", "heading"]));
         item.append(&text(
-            &gettextrs::gettext("{n} replies").replace("{n}", count),
+            &gettext("{n} replies").replace("{n}", count),
             &["caption", "breve-ink"],
         ));
         column.append(&item);
@@ -201,17 +192,16 @@ fn threads() -> gtk::Widget {
 fn pinned() -> gtk::Widget {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 8);
     column.append(&text(
-        &gettextrs::gettext("Lena Novak: The meeting is at seven on Thursday."),
+        &gettext("Lena Novak: The meeting is at seven on Thursday."),
         &["caption"],
     ));
     column.append(&text(
-        &gettextrs::gettext("Sam Okafor: The book list is in the files."),
+        &gettext("Sam Okafor: The book list is in the files."),
         &["caption"],
     ));
     column.upcast()
 }
 
-// The pages in the Room Settings walk, shared by the example and the window.
 fn room_settings_pages() -> Vec<(String, String)> {
     crate::onboarding::catalog::sidebar_pages(crate::onboarding::walks::WalkId::RoomSettings)
         .into_iter()
@@ -257,10 +247,7 @@ pub(crate) fn room_settings() -> gtk::Widget {
         let index = i32::try_from(step % count).unwrap_or(0);
         auto.select_row(auto.row_at_index(index).as_ref());
     });
-    with_hint(
-        &frame,
-        &gettextrs::gettext("Try it: select a page in the sidebar."),
-    )
+    with_hint(&frame, &gettext("Try it: select a page in the sidebar."))
 }
 
 #[cfg(test)]

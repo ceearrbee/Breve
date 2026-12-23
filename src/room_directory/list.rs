@@ -1,8 +1,6 @@
-//! The list in Join a Room. A directory page adds its rows without copying a room.
-//! An answer to an older request shows nothing.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::{OwnedRoomOrAliasId, OwnedServerName};
 
 use super::{Known, RoomDirectoryDialog};
@@ -25,27 +23,19 @@ pub(crate) struct ListState {
     pub kind: Kind,
     pub filters: Filters,
     pub sort: Sort,
-    /// `None` is the directory of the user's homeserver.
     pub server: Option<OwnedServerName>,
-    /// A bridged network of the user's homeserver, by `instance_id`, where `None` is Matrix.
     pub network: Option<String>,
-    /// The servers the menu offers, the first of which is the user's homeserver.
     pub servers: Vec<String>,
-    /// The servers the menu offers without the recent list.
     pub fixed_servers: Vec<String>,
-    /// In the homeserver's order.
     pub rows: Vec<PublicRoom>,
     pub next_batch: Option<String>,
     pub total: Option<u64>,
     pub phase: Phase,
     pub loading_more: bool,
     pub typed_room: Option<TypedRoom>,
-    /// A line that replaces the count, for example for a link to a user.
     pub note: Option<String>,
-    /// Sections shown while the field is empty.
     pub spaces: Vec<PublicRoom>,
     pub looked: Vec<PublicRoom>,
-    /// Servers that a join of a room from a section goes through, by room ID.
     pub routes: std::collections::HashMap<String, Vec<OwnedServerName>>,
 }
 
@@ -59,8 +49,6 @@ impl ListState {
     }
 }
 
-/// Each row comes with what Breve knows of it, plus how many came from the directory, for the count
-/// line.
 pub(crate) fn compose(state: &ListState, known: &Known) -> (Vec<(Item, Context)>, usize) {
     if let Some(typed) = &state.typed_room {
         let context = known.context(&typed.room);
@@ -102,18 +90,9 @@ pub(crate) fn compose(state: &ListState, known: &Known) -> (Vec<(Item, Context)>
             }));
         };
     if state.term.trim().is_empty() {
-        section(
-            Some(gettextrs::gettext("From Your Spaces")),
-            &state.spaces,
-            &mut out,
-        );
-        section(
-            Some(gettextrs::gettext("Recently Viewed")),
-            &state.looked,
-            &mut out,
-        );
-        let heading = gettextrs::gettext("Most Members on {server}")
-            .replace("{server}", &state.server_name());
+        section(Some(gettext("From Your Spaces")), &state.spaces, &mut out);
+        section(Some(gettext("Recently Viewed")), &state.looked, &mut out);
+        let heading = gettext("Most Members on {server}").replace("{server}", &state.server_name());
         section(Some(heading), &state.rows, &mut out);
     } else {
         section(None, &state.rows, &mut out);
@@ -121,7 +100,6 @@ pub(crate) fn compose(state: &ListState, known: &Known) -> (Vec<(Item, Context)>
     (out, directory_count(state, known))
 }
 
-// A room from another section counts too.
 fn directory_count(state: &ListState, known: &Known) -> usize {
     let rows: Vec<(PublicRoom, Context)> = state
         .rows
@@ -133,15 +111,12 @@ fn directory_count(state: &ListState, known: &Known) -> usize {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Enter {
-    /// Runs the main button of the row that shows the typed alias or ID.
     Act,
-    /// Look up the typed alias or ID, then run its main button.
     LookUp,
     Search,
     FocusFirst,
 }
 
-/// The field waits after each key, so the list can show an older text.
 pub(crate) fn enter(text: &str, state: &ListState) -> Enter {
     use crate::domain::directory::query_kind::{read, QueryKind};
     match read(text) {
@@ -172,7 +147,7 @@ pub(crate) fn count_line(state: &ListState, shown: usize) -> String {
         return note.clone();
     }
     if state.typed_room.is_some() {
-        return gettextrs::gettext("Exact address match");
+        return gettext("Exact address match");
     }
     let count = match state.total {
         Some(total) if total >= shown as u64 => {
@@ -191,7 +166,7 @@ pub(crate) fn count_line(state: &ListState, shown: usize) -> String {
     if filter::is_local(state.filters, state.sort) {
         format!(
             "{count}. {}",
-            gettextrs::gettext("Filters and sorting apply only to rooms that Breve has received.")
+            gettext("Filters and sorting apply only to rooms that Breve has received.")
         )
     } else {
         count
@@ -236,7 +211,6 @@ impl RoomDirectoryDialog {
             .expect("the selection is made once");
     }
 
-    /// Runs the field as a room alias or ID, a link to a user, or a search.
     pub(crate) fn run_field(&self) {
         use crate::domain::directory::query_kind::{read, QueryKind};
         let text = self.imp().field.text().to_string();
@@ -247,7 +221,7 @@ impl RoomDirectoryDialog {
                 self.next_generation();
                 let mut state = self.imp().state.borrow_mut();
                 state.typed_room = None;
-                state.note = Some(gettextrs::gettext(
+                state.note = Some(gettext(
                     "That's a user ID, not a room. Use New Direct Message instead.",
                 ));
                 state.phase = Phase::Loaded;
@@ -283,7 +257,6 @@ impl RoomDirectoryDialog {
         }
     }
 
-    /// Loads the next page if there is one and no page is loading.
     pub(crate) fn load_more(&self) {
         let state = self.imp().state.borrow();
         if state.next_batch.is_none()
@@ -298,7 +271,6 @@ impl RoomDirectoryDialog {
         self.fetch_page(true);
     }
 
-    // `more` continues from the token.
     fn fetch_page(&self, more: bool) {
         let Some(client) = self.client() else {
             return;
@@ -352,8 +324,8 @@ impl RoomDirectoryDialog {
                 tracing::warn!(%error, "next page of public rooms failed");
                 drop(state);
                 let toast = adw::Toast::builder()
-                    .title(gettextrs::gettext("Breve couldn't load more rooms."))
-                    .button_label(gettextrs::gettext("Try Again"))
+                    .title(gettext("Breve couldn't load more rooms."))
+                    .button_label(gettext("Try Again"))
                     .use_markup(false)
                     .build();
                 toast.connect_button_clicked(weak!(self as dialog, move |_| dialog.load_more()));
@@ -364,11 +336,11 @@ impl RoomDirectoryDialog {
                 tracing::warn!(%error, "public room search failed");
                 state.phase = Phase::Failed;
                 let text = match &state.server {
-                    Some(server) => gettextrs::gettext(
-                        "Couldn't get rooms from {server}. Its directory may be private.",
-                    )
-                    .replace("{server}", server.as_str()),
-                    None => gettextrs::gettext("Check your connection and try again."),
+                    Some(server) => {
+                        gettext("Couldn't get rooms from {server}. Its directory may be private.")
+                            .replace("{server}", server.as_str())
+                    }
+                    None => gettext("Check your connection and try again."),
                 };
                 drop(state);
                 self.imp().failed_page.set_description(Some(&text));
@@ -382,7 +354,6 @@ impl RoomDirectoryDialog {
         self.announce(&shown);
     }
 
-    // Shows the room the field names as the one row.
     fn lookup_room_or_alias(&self, target: OwnedRoomOrAliasId, via: Vec<OwnedServerName>) {
         let Some(client) = self.client() else {
             return;
@@ -409,8 +380,7 @@ impl RoomDirectoryDialog {
                     Ok(Some(room)) => {
                         state.typed_room = Some(TypedRoom { room, target, via });
                     }
-                    Ok(None) => state.note = Some(gettextrs::gettext("No room has that address.")),
-                    // A stopped lookup says nothing about whether the room exists.
+                    Ok(None) => state.note = Some(gettext("No room has that address.")),
                     Err(_) => state.phase = Phase::Failed,
                 }
                 drop(state);
@@ -428,7 +398,6 @@ impl RoomDirectoryDialog {
         );
     }
 
-    /// With the space's routes. The field takes the ID quietly and asks for nothing more.
     pub(crate) fn open_space_room(&self, room: PublicRoom, via: Vec<OwnedServerName>) {
         let id = room.room_id.to_string();
         self.imp().quiet_text.replace(Some(id.clone()));
@@ -448,8 +417,6 @@ impl RoomDirectoryDialog {
         self.selection().set_selected(0);
     }
 
-    /// Puts the rows of [`compose`] in the store, keeps the selected room, and shows the page and
-    /// the count line.
     pub(crate) fn refill(&self) {
         let imp = self.imp();
         let (items, shown) = compose(&imp.state.borrow(), &imp.known.borrow());
@@ -497,7 +464,6 @@ impl RoomDirectoryDialog {
         if self.selection().selected() != at {
             self.selection().set_selected(at);
         }
-        // At the narrow width a row opens its details page and the join is a button there.
         if self.imp().split.is_collapsed() {
             self.imp().split.set_show_content(true);
         } else {

@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use futures_util::{pin_mut, StreamExt};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_ui::eyeball_im::Vector;
 use matrix_sdk_ui::RoomListService;
 use wiremock::matchers::{method, path_regex};
@@ -12,8 +11,7 @@ use super::every_room;
 #[tokio::test]
 async fn every_room_reaches_buddy_list() {
     const ROOMS: usize = 250;
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let rooms: serde_json::Map<String, serde_json::Value> = (0..ROOMS)
         .map(|i| {
             let room = serde_json::json!({ "initial": true, "bump_stamp": i });

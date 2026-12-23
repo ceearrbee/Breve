@@ -1,17 +1,15 @@
-//! Widgets in a tab show above the timeline (pinned), beside it and as a side panel page. Without
-//! `web-embed` the surfaces stay hidden and a widget opens in the browser.
-
 #[cfg(feature = "web-embed")]
 mod dock;
 #[cfg(feature = "web-embed")]
 mod strip;
 
 #[cfg(feature = "web-embed")]
+use gettextrs::gettext;
+#[cfg(feature = "web-embed")]
 use std::cell::RefCell;
 
 use super::*;
 
-/// Side panel page of a docked widget, visible only while a widget is docked.
 #[cfg(feature = "web-embed")]
 pub(super) const PAGE: &str = "widgets";
 
@@ -38,7 +36,6 @@ impl RoomTab {
         self.build_widget_surfaces();
     }
 
-    /// Reads the pinned widgets of `room`, and again whenever its widget state changes.
     #[cfg_attr(
         not(feature = "web-embed"),
         expect(clippy::unused_self, reason = "no web view in this build")
@@ -52,7 +49,6 @@ impl RoomTab {
         let _ = room;
     }
 
-    /// Called when the tab closes or shows another room. Ends each docked view.
     #[cfg_attr(
         not(feature = "web-embed"),
         expect(clippy::unused_self, reason = "no web view in this build")
@@ -101,7 +97,7 @@ impl RoomTab {
         let side_page = imp.side_stack.add_titled_with_icon(
             side.widget(),
             Some(PAGE),
-            &gettextrs::gettext("Widgets"),
+            &gettext("Widgets"),
             "application-x-addon-symbolic",
         );
         side_page.set_visible(false);
@@ -175,8 +171,6 @@ impl RoomTab {
         }
     }
 
-    // Sets the strip height to the share the user kept, else the room's. Before the tab has a
-    // height, the strip's map handler applies it.
     fn place_strip(&self) {
         let imp = self.imp();
         let tab_height = imp.widget_strip_split.height();

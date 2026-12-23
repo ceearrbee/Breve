@@ -1,13 +1,9 @@
-//! Buddy list keys of a conversation window. Ctrl+Shift+B and Alt+Home raise the buddy list,
-//! Alt+Home also shows Home, and with one tab Ctrl+Tab steps through the list.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
 use crate::window::MatrixClientWindow;
 
 pub(super) fn install(klass: &mut <super::imp::ChatWindow as ObjectSubclass>::Class) {
-    // A conversation window has no list to collapse, so the key shows the list.
     klass.install_action("win.toggle-sidebar", None, |window, _, _| {
         raise_buddy_list(window.upcast_ref());
     });
@@ -18,8 +14,6 @@ pub(super) fn install(klass: &mut <super::imp::ChatWindow as ObjectSubclass>::Cl
     });
 }
 
-/// With fewer than two tabs, Ctrl+Tab and Ctrl+Page Up/Down step through the buddy list, which
-/// lets a step continue from window to window.
 pub(super) fn route_switch_keys(window: &super::ChatWindow) {
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -58,7 +52,6 @@ fn raise_buddy_list(window: &gtk::Window) -> Option<MatrixClientWindow> {
     Some(main)
 }
 
-// A hidden window counts. Run in Background hides it.
 fn buddy_list_window(window: &gtk::Window) -> Option<MatrixClientWindow> {
     let of_app = window.application().and_then(|app| {
         app.windows()

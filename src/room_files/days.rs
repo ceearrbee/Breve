@@ -4,7 +4,6 @@ use super::item::FileObject;
 use super::links::LinkObject;
 use crate::matrix::{FileSort, RoomFile};
 
-// Of a file, or of a link's newest message.
 fn time_of(item: &glib::Object) -> Option<u64> {
     if let Some(file) = item.downcast_ref::<FileObject>() {
         return Some(file.file().timestamp_ms);
@@ -13,7 +12,6 @@ fn time_of(item: &glib::Object) -> Option<u64> {
         .and_then(|link| link.link().newest().map(|share| share.timestamp_ms))
 }
 
-/// Each sender once, as `(user ID, name)`, in the order of the files.
 pub(super) fn senders(files: &[RoomFile]) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
     for file in files {
@@ -28,7 +26,6 @@ pub(super) fn has_days(sort: FileSort) -> bool {
     matches!(sort, FileSort::Newest | FileSort::Oldest)
 }
 
-/// One section per day, in the order of the sort. `None` where the sort has no days.
 pub(super) fn day_sorter(sort: FileSort) -> Option<gtk::CustomSorter> {
     if !has_days(sort) {
         return None;
@@ -84,19 +81,10 @@ mod tests {
             sender: sender.to_owned(),
             sender_id: sender_id.to_owned(),
             timestamp_ms: 0,
-            kind: FileKind::Image,
-            file_name: String::new(),
-            mime: None,
-            size: None,
-            caption: None,
             source: matrix_sdk::ruma::events::room::MediaSource::Plain(
                 matrix_sdk::ruma::mxc_uri!("mxc://hs/x").to_owned(),
             ),
-            thumbnail_source: None,
-            dimensions: None,
-            duration: None,
-            voice: false,
-            sticker: false,
+            ..crate::test_support::room_file(FileKind::Image)
         }
     }
 

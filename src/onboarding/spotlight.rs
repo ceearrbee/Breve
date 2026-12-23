@@ -1,6 +1,3 @@
-//! Spotlight: a dim layer over the window with a hole around the control a coach mark describes.
-//! The layer ignores pointer events. Its dim color is the CSS `color` of `.onboarding-spotlight`.
-
 use std::cell::RefCell;
 
 use adw::prelude::*;
@@ -11,8 +8,7 @@ use crate::window::MatrixClientWindow;
 
 const PAD: f32 = 6.0;
 
-// How often the layer rereads its control's position. A tick callback would keep the frame clock
-// and the compositor busy on every frame.
+// A tick callback would keep the frame clock and the compositor busy on every frame.
 const FOLLOW_PERIOD: std::time::Duration = std::time::Duration::from_millis(150);
 
 const NAME: &str = "onboarding-spotlight";
@@ -24,7 +20,6 @@ fn size_of(widget: &impl IsA<gtk::Widget>) -> (f32, f32) {
 
 pub(crate) type Rect = (f32, f32, f32, f32);
 
-// Hole for a control at `bounds`, grown by `pad` and clamped to `size`, or `None` if outside it.
 fn hole_rect(bounds: Rect, pad: f32, size: (f32, f32)) -> Option<Rect> {
     let (x, y, width, height) = bounds;
     let left = (x - pad).max(0.0);
@@ -39,7 +34,6 @@ fn hole_rect(bounds: Rect, pad: f32, size: (f32, f32)) -> Option<Rect> {
     ))
 }
 
-/// The four dim strips around `hole` in a layer of `size`. Empty strips are left out.
 pub(crate) fn strips(hole: Rect, size: (f32, f32)) -> Vec<Rect> {
     let (x, y, w, h) = hole;
     let (width, height) = size;
@@ -60,7 +54,6 @@ mod imp {
     #[derive(Debug, Default)]
     pub struct Spotlight {
         pub(super) target: glib::WeakRef<gtk::Widget>,
-        /// The hole drawn in the last frame. A frame with the same hole isn't redrawn.
         pub(super) hole: RefCell<Option<Rect>>,
     }
 
@@ -88,8 +81,8 @@ mod imp {
                 snapshot.append_color(&color, &whole);
                 return;
             };
-            // Plain color strips look the same in every renderer. With GL, an outset shadow with a
-            // huge spread tears, and with Cairo, a mask node draws no hole.
+            // Plain color strips render everywhere: with GL a huge outset shadow tears, and Cairo
+            // draws no hole for a mask node.
             for strip in strips((x, y, w, h), (width, height)) {
                 snapshot.append_color(
                     &color,
@@ -119,8 +112,6 @@ impl Spotlight {
         layer
     }
 
-    // Follows the control while the layer shows, as it can move. Redraws only if the hole moves.
-    // The timer stops with the layer and while its window is hidden, and the next map restarts it.
     fn keep_following(&self) {
         self.follow_target();
         let weak = self.downgrade();
@@ -180,7 +171,6 @@ fn find(overlay: &gtk::Overlay) -> Option<Spotlight> {
     None
 }
 
-/// Dims `window` and leaves a hole around `target`. A second call moves the hole.
 pub(crate) fn show(window: &MatrixClientWindow, target: &gtk::Widget) {
     let overlay = window.onboarding_overlay();
     hide_in(&overlay);

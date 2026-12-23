@@ -1,5 +1,5 @@
-//! Votes on a stable poll that have no timeline row, such as Element's unstable vote or end.
-//! Relations of each stable poll in view are read once per open.
+//! Some votes, such as Element's unstable vote or end, have no timeline row, so poll relations are
+//! read once per open.
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
@@ -7,7 +7,6 @@ use super::ChatView;
 use crate::matrix::TimelineCommand;
 
 impl ChatView {
-    /// Requests relations of polls not yet requested, and a view out of sight waits until shown.
     pub(super) fn fetch_poll_relations(&self) {
         if !self.on_screen() {
             return;
@@ -34,7 +33,6 @@ impl ChatView {
             }
             let weak = self.downgrade();
             glib::spawn_future_local(async move {
-                // A closed timeline drops the sender, and the poll keeps its count.
                 let Ok(events) = answer.await else {
                     return;
                 };

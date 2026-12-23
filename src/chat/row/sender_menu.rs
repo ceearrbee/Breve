@@ -1,7 +1,6 @@
-//! Menu of a sender: a right click, a touch long press or the Menu key on their name or picture.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 use matrix_sdk::Room;
 
@@ -23,7 +22,6 @@ type Run = Box<dyn Fn(&ChatRow, Room, Target)>;
 )]
 struct Offer {
     mention: bool,
-    /// Whether the person is muted. `None` where the user can't change it.
     muted: Option<bool>,
     kick: bool,
     ban: bool,
@@ -31,8 +29,7 @@ struct Offer {
 }
 
 impl Offer {
-    /// A message from the room before an upgrade gets no moderation, as its powers are another
-    /// room's.
+    /// A message from before an upgrade gets no moderation, as its powers are another room's.
     fn of(
         joined: bool,
         earlier: bool,
@@ -49,7 +46,7 @@ impl Offer {
         Self {
             mention: joined,
             muted: power.mute_of(sender),
-            // The store can miss a member who never loaded, and the homeserver then decides.
+            // The store can miss a member who never loaded. The homeserver then decides.
             kick: power.can_kick(sender)
                 && !matches!(membership, Some(Membership::Leave | Membership::Ban)),
             ban: power.can_ban_user(sender) && membership != Some(Membership::Ban),
@@ -72,23 +69,19 @@ fn model(offer: Offer) -> gio::Menu {
     menu.append_section(
         None,
         &section(&[
-            (true, gettextrs::gettext("View _Profile"), "profile"),
-            (offer.mention, gettextrs::gettext("Me_ntion"), "mention"),
+            (true, gettext("View _Profile"), "profile"),
+            (offer.mention, gettext("Me_ntion"), "mention"),
         ]),
     );
     let moderate = section(&[
-        (
-            offer.muted == Some(false),
-            gettextrs::gettext("_Mute in Room"),
-            "mute",
-        ),
+        (offer.muted == Some(false), gettext("_Mute in Room"), "mute"),
         (
             offer.muted == Some(true),
-            gettextrs::gettext("_Unmute in Room"),
+            gettext("_Unmute in Room"),
             "unmute",
         ),
-        (offer.kick, gettextrs::gettext("_Remove from Room…"), "kick"),
-        (offer.ban, gettextrs::gettext("_Ban…"), "ban"),
+        (offer.kick, gettext("_Remove from Room…"), "kick"),
+        (offer.ban, gettext("_Ban…"), "ban"),
     ]);
     if moderate.n_items() > 0 {
         menu.append_section(None, &moderate);
@@ -127,7 +120,6 @@ impl ChatRow {
         }
     }
 
-    // Power comes from a shared read, which answers at once for a room on screen.
     fn ask_sender_menu(&self, widget: &gtk::Widget, x: f64, y: f64) {
         let Some((room, target)) = self.sender_target() else {
             return;

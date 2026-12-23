@@ -1,4 +1,3 @@
-//! Finds who else can change power levels after a change, without loading the member list.
 //! Only joined users count, as one who left an invite-only room can't return.
 
 use matrix_sdk::ruma::events::room::member::MembershipState;
@@ -9,7 +8,7 @@ use matrix_sdk::Room;
 
 use super::guard::Others;
 
-/// `None` when the default level suffices: then every member can.
+/// `None` when the default level suffices, as then every member can.
 pub(super) fn candidates(
     after: &RoomPowerLevels,
     creators: &[OwnedUserId],
@@ -70,7 +69,6 @@ async fn is_joined(room: &Room, user: &UserId) -> Option<bool> {
     }
     let key = user.to_string();
     match crate::matrix::state_fetch::raw_key(room, StateEventType::RoomMember, &key).await {
-        // No membership field reads as unknown, like an error.
         Ok(Some(content)) => content
             .get("membership")
             .and_then(|membership| membership.as_str())
@@ -81,7 +79,7 @@ async fn is_joined(room: &Room, user: &UserId) -> Option<bool> {
             tracing::warn!(%error, "failed to read membership of user with power");
             None
         }
-        // A parse error's text can quote the event content. None of it is logged.
+        // A parse error's text can quote the event content, so none of it is logged.
         Err(crate::matrix::state_fetch::RawReadError::Parse(_)) => {
             tracing::warn!("failed to read membership of user with power");
             None
@@ -91,23 +89,11 @@ async fn is_joined(room: &Room, user: &UserId) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
-    use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
+
     use matrix_sdk::ruma::{int, owned_user_id, user_id};
 
     use super::*;
-
-    fn levels(edit: impl FnOnce(&mut RoomPowerLevelsEventContent)) -> RoomPowerLevels {
-        let mut content = RoomPowerLevelsEventContent::new(&AuthorizationRules::V11);
-        edit(&mut content);
-        RoomPowerLevels::new(
-            RoomPowerLevelsSource::Original(content),
-            &AuthorizationRules::V11,
-            Vec::new(),
-        )
-    }
+    use crate::test_support::power_levels as levels;
 
     #[test]
     fn candidates_at_level_exclude_user() {

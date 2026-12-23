@@ -1,15 +1,18 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TrustState {
+use gettextrs::gettext;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, glib::Enum)]
+#[enum_type(name = "BreveTrustState")]
+pub enum TrustState {
     Verified,
-    /// The user verified an earlier identity, which has changed since.
+    /// Verified earlier, but the other identity or the user's own has changed since.
     WasVerified,
     Unverified,
+    #[default]
     NoIdentity,
 }
 
 impl TrustState {
-    /// `identity` holds the flags `(is_verified, was_previously_verified)`; `None` is no
-    /// identity.
+    /// `(is_verified, was_previously_verified)`, or `None` with no identity.
     pub(crate) fn of(identity: Option<(bool, bool)>) -> Self {
         match identity {
             None => Self::NoIdentity,
@@ -19,20 +22,24 @@ impl TrustState {
         }
     }
 
-    /// A verified user needs no flow, and with no identity the SDK has nothing to verify.
     pub(crate) fn offers_verify(self) -> bool {
         matches!(self, Self::WasVerified | Self::Unverified)
     }
 
     pub(crate) fn note(self) -> String {
         match self {
-            Self::Verified => gettextrs::gettext("Verified"),
-            Self::WasVerified => gettextrs::gettext(
-                "Not verified. Their encryption identity changed after you verified them.",
-            ),
-            Self::Unverified => gettextrs::gettext("Not verified"),
-            Self::NoIdentity => gettextrs::gettext("No encryption identity found for this person"),
+            Self::Verified => gettext("Verified"),
+            Self::WasVerified => {
+                gettext("Not verified. Your earlier verification no longer holds.")
+            }
+            Self::Unverified => gettext("Not verified"),
+            Self::NoIdentity => gettext("No encryption identity found for this person"),
         }
+    }
+
+    /// Most people are unverified, so a mark on them says nothing.
+    pub(crate) fn is_marked(self) -> bool {
+        matches!(self, Self::Verified | Self::WasVerified)
     }
 
     pub(crate) fn icon(self) -> Option<&'static str> {
@@ -56,13 +63,11 @@ impl TrustState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UserDevice {
     pub id: String,
-    /// Display name the owner gave it, cleaned. Empty if it has none.
     pub name: String,
     pub verified: bool,
     pub current: bool,
 }
 
-/// Order: this device first, then verified ones, then by name and ID.
 pub(crate) fn order_devices(devices: &mut [UserDevice]) {
     devices.sort_by_cached_key(|device| {
         (
@@ -82,17 +87,16 @@ pub(crate) fn device_title(device: &UserDevice) -> &str {
     }
 }
 
-/// The device ID, or "This device", and the verification state.
 pub(crate) fn device_subtitle(device: &UserDevice) -> String {
     let place = if device.current {
-        gettextrs::gettext("This device")
+        gettext("This device")
     } else {
         device.id.clone()
     };
     let state = if device.verified {
-        gettextrs::gettext("Verified")
+        gettext("Verified")
     } else {
-        gettextrs::gettext("Not verified")
+        gettext("Not verified")
     };
     format!("{place} · {state}")
 }
@@ -100,7 +104,7 @@ pub(crate) fn device_subtitle(device: &UserDevice) -> String {
 pub(crate) fn devices_summary(devices: &[UserDevice]) -> String {
     let verified = devices.iter().filter(|device| device.verified).count();
     let total = crate::support::i18n::ngettext("{n} device", "{n} devices", devices.len());
-    let checked = gettextrs::gettext("{n} verified").replace("{n}", &verified.to_string());
+    let checked = gettext("{n} verified").replace("{n}", &verified.to_string());
     format!("{total} · {checked}")
 }
 
@@ -155,6 +159,16 @@ mod tests {
         assert!(TrustState::WasVerified.note().starts_with("Not verified."));
         assert_eq!(TrustState::WasVerified.tone(), Some("warning"));
         assert_eq!(TrustState::NoIdentity.icon(), None);
+        assert!(TrustState::Verified.is_marked() && TrustState::WasVerified.is_marked());
+        assert!(!TrustState::Unverified.is_marked() && !TrustState::NoIdentity.is_marked());
+    }
+
+    // The state also follows a reset of the user's own identity, when the other person changed
+    // nothing.
+    #[test]
+    fn lost_verification_blames_nobody() {
+        let note = TrustState::WasVerified.note();
+        assert!(!note.contains("changed"), "{note}");
     }
 
     #[test]

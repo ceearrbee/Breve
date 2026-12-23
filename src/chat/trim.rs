@@ -1,6 +1,3 @@
-//! Releases the history of a long timeline hidden for [`TRIM_AFTER`] with over [`TRIM_ROWS`] rows,
-//! by dropping its log and parking it. The next map reopens it, and composer state stays.
-
 use std::time::Duration;
 
 use adw::subclass::prelude::*;
@@ -25,19 +22,15 @@ const TRIM_ROWS: u32 = 40;
 #[expect(clippy::struct_excessive_bools)] // independent facts, not a state
 pub(super) struct TrimFacts {
     pub(super) rows: u32,
-    /// At the newest message, and a new open shows the same place.
     pub(super) pinned: bool,
     pub(super) place_saved: bool,
-    /// At a search hit or a pin, and its return trip ends with the log.
     pub(super) focused: bool,
     pub(super) opened: bool,
-    /// A reply or an edit refers to a row of the timeline.
     pub(super) composing: bool,
     pub(super) parked: bool,
     pub(super) restoring: bool,
     pub(super) walking: bool,
     pub(super) failed: bool,
-    /// A thread is short, and its view opens differently.
     pub(super) thread: bool,
 }
 
@@ -57,14 +50,9 @@ pub(super) fn should_trim(facts: TrimFacts) -> bool {
 #[derive(Default)]
 pub(crate) struct TrimState {
     timer: std::cell::RefCell<Option<glib::SourceId>>,
-    /// Set while the timeline is parked. Map reopens it like a new open.
     pub(crate) parked: std::cell::Cell<bool>,
     parked_up: std::cell::Cell<bool>,
-    /// Set by unpark. An open that misses the saved message walks back to it instead of going
-    /// to the bottom. Each open clears it.
     pub(crate) walk_on_miss: std::cell::RefCell<Option<String>>,
-    /// A walk that another view's open stopped, with this view's timeline generation. The next
-    /// map resumes it if the timeline is unchanged.
     pub(crate) resume_walk: std::cell::RefCell<Option<(String, u64)>>,
     on_parked: std::cell::RefCell<Option<Box<dyn Fn()>>>,
 }
@@ -142,7 +130,6 @@ impl ChatView {
         tracing::debug!(rows, "released history of off-screen timeline");
     }
 
-    /// Sets the read state of a parked timeline, like a new open. Map calls it before opening.
     pub(super) fn unpark(&self) {
         if !self.imp().trim.parked.replace(false) {
             return;
@@ -175,14 +162,11 @@ impl ChatView {
         }
     }
 
-    // The saved place's message, unless the view was at the bottom.
     fn saved_place_id(&self) -> Option<String> {
         let room_id = self.imp().room.borrow().as_ref()?.room_id();
         super::place::recall(&room_id).map(|(event_id, _)| event_id)
     }
 
-    /// Runs `handler` after the trim parks the timeline, and the tab uses it to release its thread
-    /// list.
     pub(crate) fn set_parked_handler(&self, handler: impl Fn() + 'static) {
         self.imp().trim.on_parked.replace(Some(Box::new(handler)));
     }
@@ -318,8 +302,7 @@ mod tests {
     ) {
         let context = glib::MainContext::new();
         context.block_on(crate::test_support::on_runtime(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let room_id = matrix_sdk::ruma::room_id!("!trim:localhost");
             let room = server.sync_joined_room(&client, room_id).await;
             (server, room)
@@ -392,7 +375,7 @@ mod tests {
             Some("$old:localhost")
         );
 
-        view.place_missed(imp.read.place_round());
+        view.place_missed(imp.read.place_round.get());
         assert!(imp.trim.walk_on_miss.borrow().is_none());
         assert_eq!(view.walking_to().as_deref(), Some("$old:localhost"));
         assert!(!imp.scroll.stick_bottom.get(), "no bottom jump");
@@ -404,7 +387,7 @@ mod tests {
         let view = ChatView::default();
         let imp = view.imp();
         imp.read.arm_place(Some(("$gone:localhost".into(), 0.0)));
-        let stale = imp.read.place_round();
+        let stale = imp.read.place_round.get();
         imp.read.arm_place(Some(("$newer:localhost".into(), 0.0)));
         imp.scroll.stick_bottom.set(false);
         view.place_missed(stale);
@@ -414,7 +397,7 @@ mod tests {
         );
         assert!(!imp.scroll.stick_bottom.get());
 
-        view.place_missed(imp.read.place_round());
+        view.place_missed(imp.read.place_round.get());
         assert!(imp.read.pending_place.borrow().is_none());
         assert!(view.walking_to().is_none());
         assert!(imp.scroll.stick_bottom.get(), "no trim: the bottom");

@@ -1,6 +1,3 @@
-//! Joins the unjoined rooms of a space one at a time, paced by `bulk`, reporting a count per step.
-//! It also leaves a space's joined rooms for Leave Space ([`leave_all`]).
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -17,7 +14,6 @@ pub(crate) struct JoinCount {
 
 pub(crate) type ChildJoin = (OwnedRoomId, Vec<OwnedServerName>);
 
-/// Sends the count on `progress` after each join, and a set `stop` ends the walk.
 pub(crate) async fn join_all(
     space: Room,
     rooms: Vec<ChildJoin>,
@@ -41,8 +37,7 @@ pub(crate) async fn join_all(
                     .map_err(|error| super::super::bulk::Retry::of(&error))
             }
         };
-        // A stop ends a retry wait (up to 30 s) but never a join in progress, which the homeserver
-        // can still complete.
+        // A stop must not abandon a join the homeserver can still complete.
         let Some(worked) =
             super::super::bulk::paced_one(room, super::super::bulk::PACING, &mut join, Some(&stop))
                 .await
@@ -81,12 +76,9 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_hierarchy_servers_reach_join() {
         use wiremock::matchers::{method, path_regex};
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let space = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!space:localhost"),
-        )
-        .await;
+        let (server, space) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!space:localhost"))
+                .await;
         wiremock::Mock::given(method("POST"))
             .and(path_regex("/join/"))
             .and(|request: &wiremock::Request| request.url.as_str().contains("remote.org"))
@@ -106,12 +98,9 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_stop_ends_walk() {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let space = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!space:localhost"),
-        )
-        .await;
+        let (_server, space) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!space:localhost"))
+                .await;
         let (progress, _rx) = tokio::sync::mpsc::unbounded_channel();
         let stop = Arc::new(AtomicBool::new(true));
         let rooms = vec![(matrix_sdk::ruma::owned_room_id!("!a:localhost"), Vec::new())];
@@ -129,12 +118,9 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_stop_ends_wait_of_retry() {
         use wiremock::matchers::{method, path_regex};
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let space = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!space:localhost"),
-        )
-        .await;
+        let (server, space) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!space:localhost"))
+                .await;
         wiremock::Mock::given(method("POST"))
             .and(path_regex("/join/"))
             .respond_with(wiremock::ResponseTemplate::new(429).set_body_json(
@@ -162,12 +148,9 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_stop_lets_running_join_finish() {
         use wiremock::matchers::{method, path_regex};
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let space = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!space:localhost"),
-        )
-        .await;
+        let (server, space) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!space:localhost"))
+                .await;
         wiremock::Mock::given(method("POST"))
             .and(path_regex("/join/"))
             .respond_with(

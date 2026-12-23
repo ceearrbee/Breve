@@ -1,8 +1,6 @@
-//! Account, Devices and Encryption pages, from [`crate::account_settings::AccountPages`].
-//! They stay hidden before sign-in, and while shown, the sidebar labels the two sections.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 impl super::imp::Preferences {
     pub(super) fn build_account_pages(&self) {
@@ -64,7 +62,7 @@ impl super::imp::Preferences {
 pub(crate) fn close_signed_in() {
     if let Some(prefs) = crate::support::one_window::find::<super::Preferences>("settings") {
         if prefs.has_client() {
-            prefs.close();
+            crate::support::one_window::close_with_dialogs(&prefs);
         }
     }
 }
@@ -74,8 +72,8 @@ const ACCOUNT_PAGES: i32 = 3;
 fn part_title(index: i32, account_shown: bool) -> Option<String> {
     match index {
         _ if !account_shown => None,
-        0 => Some(gettextrs::gettext("Your Account")),
-        ACCOUNT_PAGES => Some(gettextrs::gettext("Breve")),
+        0 => Some(gettext("Your Account")),
+        ACCOUNT_PAGES => Some(gettext("Breve")),
         _ => None,
     }
 }

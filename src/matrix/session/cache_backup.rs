@@ -1,5 +1,5 @@
-//! Copies the event cache file beside the stores before the first open with matrix-sdk 0.20, whose
-//! migrations delete every cached event. The copy is kept for 30 days.
+//! matrix-sdk 0.20 migrations delete every cached event, so the cache file is copied before the
+//! first open.
 
 use std::io;
 use std::path::Path;
@@ -12,11 +12,9 @@ const FILES: [&str; 3] = [
 ];
 const BACKUP: &str = "event-cache-before-sdk-0.20";
 const PARTIAL: &str = "event-cache-before-sdk-0.20.partial";
-// Written once the copy is made, or when there was nothing to copy.
 const DONE: &str = "event-cache-backup-done";
 const KEEP: Duration = Duration::from_hours(24 * 30);
 
-/// Copies the event cache into `stores` once and deletes it after [`KEEP`]; `true` if copied now.
 pub(super) fn before_open(stores: &Path, cache: &Path, now: SystemTime) -> io::Result<bool> {
     let backup = stores.join(BACKUP);
     if stores.join(DONE).exists() {
@@ -28,7 +26,6 @@ pub(super) fn before_open(stores: &Path, cache: &Path, now: SystemTime) -> io::R
     // A copy stopped by a crash leaves the cache whole: the open never ran.
     let partial = stores.join(PARTIAL);
     crate::support::files::remove_dir_if_present(&partial)?;
-    // A new sign-in has nothing to copy: 0.20 makes the stores and the cache.
     crate::support::paths::create_private_dir(stores)?;
     let present: Vec<&str> = FILES
         .into_iter()
@@ -40,7 +37,6 @@ pub(super) fn before_open(stores: &Path, cache: &Path, now: SystemTime) -> io::R
             .iter()
             .try_for_each(|name| copy_private(&cache.join(name), &partial.join(name)))
             .and_then(|()| std::fs::rename(&partial, &backup));
-        // The open migrates next either way. A failed copy only frees its space.
         if let Err(error) = copied {
             crate::support::files::remove_dir_if_present(&partial)?;
             crate::support::paths::write_private(&stores.join(DONE), b"")?;
@@ -51,7 +47,7 @@ pub(super) fn before_open(stores: &Path, cache: &Path, now: SystemTime) -> io::R
     Ok(!present.is_empty())
 }
 
-/// A failure is logged and the open goes on, and a full disk fails the migration too.
+/// A failure is logged and the open goes on, as a full disk fails the migration too.
 pub(super) async fn run(stores: &std::path::Path, cache: &std::path::Path) {
     let (stores, cache) = (stores.to_path_buf(), cache.to_path_buf());
     let copied = tokio::task::spawn_blocking(move || {

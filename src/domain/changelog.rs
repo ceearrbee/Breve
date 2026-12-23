@@ -1,7 +1,6 @@
-//! Reads `CHANGELOG.md` at compile time. `just changelog` writes the metainfo `<release>` blocks
-//! from it, and a test fails if the two differ.
+//! `just changelog` writes the metainfo `<release>` blocks from the same file.
 
-/// Areas a `### ` heading can name, in About order. Features and the changelog share them.
+/// In About order.
 #[cfg(test)]
 pub(crate) const AREAS: &[&str] = &[
     "Windows and tabs",
@@ -28,7 +27,6 @@ pub(crate) enum Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Section {
     pub kind: Kind,
-    /// The `### ` heading, or `None` for changes under no area.
     pub area: Option<String>,
     pub items: Vec<String>,
 }
@@ -39,7 +37,6 @@ pub(crate) struct Entry {
     pub date: String,
     pub summary: String,
     pub items: Vec<String>,
-    /// The same items, grouped by kind and area.
     pub sections: Vec<Section>,
 }
 
@@ -69,8 +66,6 @@ pub(crate) fn entry_for(version: &str) -> Option<Entry> {
     entries().into_iter().find(|entry| entry.version == version)
 }
 
-/// Formats a date like `2026-10-20` as a long date in the user's language. Text that isn't
-/// a date comes back unchanged.
 pub(crate) fn display_date(date: &str) -> String {
     let mut parts = date.splitn(3, '-').map(str::parse::<i32>);
     let (Some(Ok(year)), Some(Ok(month)), Some(Ok(day))) =
@@ -97,9 +92,7 @@ fn kind_mark(line: &str) -> Option<Kind> {
     }
 }
 
-/// Parses the `## version (date)` sections, newest first. Text above the first heading is
-/// ignored. A section has a one-line summary, then changes. `Feat:` starts the new changes,
-/// `Bug:` the fixes, `### Area` sets the area, and each `- ` line is one change.
+/// `Feat:` starts the new changes, `Bug:` the fixes, and `### Area` sets the area.
 pub(crate) fn parse(markdown: &str) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
     let mut slot: Option<Slot> = None;
@@ -157,7 +150,6 @@ fn entry_from_heading(heading: &str) -> Entry {
     }
 }
 
-// A kind change opens a section with no area.
 fn push_item(entry: &mut Entry, kind: Kind, item: &str) {
     let item = plain(item);
     if entry.sections.last().is_none_or(|last| last.kind != kind) {

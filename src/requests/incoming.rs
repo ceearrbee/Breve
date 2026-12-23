@@ -1,11 +1,8 @@
-//! Requests that come to the user, which are invites and knocks on a room they are in.
-//! Each row is an expander that loads its summary, rooms in common and spaces on expand.
-
 use adw::prelude::*;
-use matrix_sdk::ruma::RoomOrAliasId;
+use gettextrs::gettext;
 use matrix_sdk::{Client, Room};
 
-use super::context::{fact_row, spaces_label, summary_lines};
+use super::context::{fact_row, spaces_label, summary_and_spaces, summary_lines};
 use super::user_rows::{add_mutual_rooms, user_id_row};
 use super::{action_button, expand_once};
 use crate::dialogs::sidebar_window::SidebarWindow;
@@ -14,26 +11,24 @@ use crate::support::widgets::{loading_row, name_control, note_row};
 
 pub(crate) fn add_invitations_page(shell: &SidebarWindow, client: &Client) {
     let text = super::PageText {
-        group_title: gettextrs::gettext("Pending invites"),
+        group_title: gettext("Pending invites"),
         description: String::new(),
-        page_title: gettextrs::gettext("Invites"),
+        page_title: gettext("Invites"),
         icon: "mail-unread-symbolic",
     };
     super::add_live_page(shell, client, text, fill_invitations);
 }
 
-// Invites from a possible spammer go last, in one collapsed row.
 fn fill_invitations(group: &adw::PreferencesGroup, client: &Client) {
     let mut invites = client.invited_rooms();
     invites.retain(|room| !crate::matrix::invite_dropped(room.room_id().as_str()));
     if invites.is_empty() {
-        group.add(&note_row(&gettextrs::gettext("No invites")));
+        group.add(&note_row(&gettext("No invites")));
         return;
     }
     let loading = loading_row();
     group.add(&loading);
-    // One store read per invite, with no request, feeds the split. A slow store is waited on
-    // for at most [`SPLIT_WAIT`], then the split uses what is known.
+    // A slow store is waited on for at most [`SPLIT_WAIT`].
     let reads: Vec<_> = invites
         .iter()
         .map(|room| crate::models::invite_risk::stored(room, crate::shell::invite_risk::list_rooms))
@@ -60,7 +55,7 @@ fn fill_invitations(group: &adw::PreferencesGroup, client: &Client) {
             crate::support::paged::append_paged(
                 &group,
                 std::rc::Rc::new(plain),
-                &gettextrs::gettext("Show More Invites"),
+                &gettext("Show More Invites"),
                 make,
             );
             if !suspects.is_empty() {
@@ -70,15 +65,12 @@ fn fill_invitations(group: &adw::PreferencesGroup, client: &Client) {
     });
 }
 
-// Longest the Invites page waits for the store reads of its split.
 const SPLIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn suspects_row(client: Client, suspects: &[Room]) -> adw::ExpanderRow {
     let count = u32::try_from(suspects.len()).unwrap_or(u32::MAX);
     let row = adw::ExpanderRow::builder()
-        .title(glib::markup_escape_text(&gettextrs::gettext(
-            "Possible Spam",
-        )))
+        .title(glib::markup_escape_text(&gettext("Possible Spam")))
         .subtitle(glib::markup_escape_text(
             &gettextrs::ngettext(
                 "{n} invite from someone who is banned in one of your rooms or on a ban list",
@@ -93,13 +85,12 @@ fn suspects_row(client: Client, suspects: &[Room]) -> adw::ExpanderRow {
     icon.set_accessible_role(gtk::AccessibleRole::Presentation);
     row.add_prefix(&icon);
     super::spam_bulk::attach(&row, &client, suspects);
-    // A flood of spam invites builds one page of rows at a time.
     let make: std::rc::Rc<dyn Fn(&Room) -> gtk::Widget> =
         std::rc::Rc::new(move |room: &Room| invitation_row(&client, room).upcast());
     crate::support::paged::append_paged(
         &row,
         std::rc::Rc::new(suspects.to_vec()),
-        &gettextrs::gettext("Show More Invites"),
+        &gettext("Show More Invites"),
         make,
     );
     row
@@ -131,7 +122,6 @@ impl RiskParts {
         Self { mark, line }
     }
 
-    // Only a ban or a rule adds a mark to the name.
     fn show(&self, risk: &crate::domain::invite_risk::Risk) {
         crate::shell::invite_risk::show(&self.line, risk);
         let words = risk.line().filter(|_| risk.folds());
@@ -151,15 +141,12 @@ pub(crate) fn invitation_row(client: &Client, room: &Room) -> adw::ExpanderRow {
         .subtitle(glib::markup_escape_text(room.room_id().as_str()))
         .build();
 
-    let join = action_button(&gettextrs::gettext("Join"), false);
-    let decline = action_button(&gettextrs::gettext("Decline"), true);
-    name_control(
-        &join,
-        &gettextrs::gettext("Join {room}").replace("{room}", &name),
-    );
+    let join = action_button(&gettext("Join"), false);
+    let decline = action_button(&gettext("Decline"), true);
+    name_control(&join, &gettext("Join {room}").replace("{room}", &name));
     name_control(
         &decline,
-        &gettextrs::gettext("Decline {room}").replace("{room}", &name),
+        &gettext("Decline {room}").replace("{room}", &name),
     );
     let button_box = super::response_box();
     button_box.append(&join);
@@ -168,7 +155,6 @@ pub(crate) fn invitation_row(client: &Client, room: &Room) -> adw::ExpanderRow {
     connect_invite_response(&join, &decline, &row, room, true);
     connect_invite_response(&decline, &join, &row, room, false);
 
-    // Who invited the user, which needs no request the SDK hasn't already made.
     {
         let sdk = room.clone();
         crate::support::widgets::on_tokio_ok(
@@ -177,14 +163,13 @@ pub(crate) fn invitation_row(client: &Client, room: &Room) -> adw::ExpanderRow {
             move |row, inviter| {
                 if let Some(inviter) = inviter {
                     row.set_subtitle(&glib::markup_escape_text(
-                        &gettextrs::gettext("Invited by {user}").replace("{user}", &inviter),
+                        &gettext("Invited by {user}").replace("{user}", &inviter),
                     ));
                 }
             },
         );
     }
 
-    // The warning comes from the store immediately, and from the homeserver on expand.
     let parts = RiskParts::new(&row);
     {
         let stored =
@@ -215,8 +200,6 @@ fn ask_risk(parts: &RiskParts, room: &Room) {
             return;
         };
         parts.show(&asked.risk);
-        // A check that didn't finish says so, as a note if nothing was found and as the
-        // line's tooltip otherwise.
         if asked.unanswered > 0 {
             let words = unanswered_words(asked.unanswered);
             if asked.risk.line().is_none() {
@@ -239,27 +222,7 @@ fn fill_invitation_context(row: &adw::ExpanderRow, client: &Client, room: &Room)
     row.add_row(&loading);
     let (client, room) = (client.clone(), room.clone());
     glib::spawn_future_local(weak!(row, async move {
-        let room_id = room.room_id().to_owned();
-        let summary = {
-            let client = client.clone();
-            let id = room_id.clone();
-            crate::support::runtime::spawn_tokio(async move {
-                let via = crate::matrix::via_for(&id);
-                let id_or_alias: &RoomOrAliasId = (*id).into();
-                crate::matrix::room_summary(&client, id_or_alias, via).await
-            })
-            .await
-            .unwrap_or(crate::matrix::SummaryResult::Unavailable)
-        };
-        let spaces = {
-            let client = client.clone();
-            let id = room_id.to_string();
-            crate::support::runtime::spawn_tokio(async move {
-                crate::matrix::containing_spaces(&client, &id).await
-            })
-            .await
-            .unwrap_or_default()
-        };
+        let (summary, spaces) = summary_and_spaces(&client, room.room_id().to_owned()).await;
         let inviter = {
             let sdk = room.clone();
             crate::support::runtime::spawn_tokio(
@@ -271,18 +234,16 @@ fn fill_invitation_context(row: &adw::ExpanderRow, client: &Client, room: &Room)
         row.remove(&loading);
         add_summary_rows(&row, summary);
         if let Some(line) = spaces_label(&spaces) {
-            row.add_row(&fact_row(&gettextrs::gettext("Spaces"), &line));
+            row.add_row(&fact_row(&gettext("Spaces"), &line));
         }
         if let Some(inviter) = inviter {
-            row.add_row(&user_id_row(&gettextrs::gettext("Invited by"), &inviter));
+            row.add_row(&user_id_row(&gettext("Invited by"), &inviter));
             add_mutual_rooms(&row, &client, &inviter);
         }
     }));
 }
 
-// A homeserver that didn't describe the room gets the unsupported line, and a failed request gets
-// the unavailable line.
-fn add_summary_rows(row: &adw::ExpanderRow, summary: SummaryResult) {
+pub(super) fn add_summary_rows(row: &adw::ExpanderRow, summary: SummaryResult) {
     match summary {
         SummaryResult::Summary(summary) => {
             for (title, value) in summary_lines(&summary) {
@@ -298,8 +259,8 @@ fn add_summary_rows(row: &adw::ExpanderRow, summary: SummaryResult) {
     }
 }
 
-// The follow-up after the answer doesn't need the row (`shell::invite::respond`). Both buttons
-// wait for the answer, otherwise a join and a leave could both go out for one room.
+// The follow-up in `shell::invite::respond` doesn't need the row. Both buttons wait for the answer,
+// or a join and a leave could both go out for one room.
 fn connect_invite_response(
     button: &gtk::Button,
     other: &gtk::Button,
@@ -340,10 +301,8 @@ fn connect_invite_response(
             }
             return;
         }
-        // A decline asks first, with the warning.
         let words =
             crate::shell::invite_risk::DeclinePrompt::for_room(&crate::matrix::room_label(&room));
-        // No second dialog or join can start while this one loads or shows.
         set_buttons(&pair, false);
         let (row, sent) = (row.clone(), room.clone());
         crate::shell::invite_risk::decline_dialog(
@@ -371,7 +330,6 @@ struct InviteResponse {
     choices: Option<crate::dialogs::join_sheet::Choices>,
 }
 
-// Blocks the inviter first if `block`. A failed block shows a toast and the decline still goes.
 fn send_response(
     pair: [glib::WeakRef<gtk::Button>; 2],
     row: glib::WeakRef<adw::ExpanderRow>,
@@ -399,7 +357,7 @@ fn send_response(
             .await
             .unwrap_or(false);
             if !blocked {
-                crate::support::widgets::toast_in_active_window(&gettextrs::gettext(
+                crate::support::widgets::toast_in_active_window(&gettext(
                     "Breve couldn't block the person who invited you",
                 ));
             }
@@ -410,16 +368,17 @@ fn send_response(
         }
         match (result, row.upgrade(), pair[0].upgrade()) {
             (Ok(()), Some(row), _) => settle(&row, join),
-            (Err(_), _, Some(button)) => {
+            (Err(why), _, Some(button)) => {
                 set_buttons(&pair, true);
-                crate::support::widgets::toast_near(&button, &crate::shell::invite::failure(join));
+                let words = crate::shell::invite::failure(join, &why);
+                crate::support::widgets::toast_near(&button, &words);
             }
             _ => {}
         }
     });
 }
 
-// The pressed button comes first in `pair` and takes the focus back.
+// The pressed button must come first in `pair`, as it takes the focus back.
 fn set_buttons(pair: &[glib::WeakRef<gtk::Button>; 2], sensitive: bool) {
     for button in pair.iter().filter_map(glib::WeakRef::upgrade) {
         button.set_sensitive(sensitive);
@@ -429,13 +388,12 @@ fn set_buttons(pair: &[glib::WeakRef<gtk::Button>; 2], sensitive: bool) {
     }
 }
 
-/// Everyone who asked to join a room the user is in. Read from the store, so opening the
-/// page sends no request.
+/// Everyone asking to join a room the user is in. Read from the store, so no request is sent.
 pub(crate) fn add_knocks_page(shell: &SidebarWindow, client: &Client) {
     let text = super::PageText {
-        group_title: gettextrs::gettext("People who asked to join"),
-        description: gettextrs::gettext("Requests to join rooms you moderate."),
-        page_title: gettextrs::gettext("People Waiting"),
+        group_title: gettext("People who asked to join"),
+        description: gettext("Requests to join rooms you moderate."),
+        page_title: gettext("People Waiting"),
         icon: "system-users-symbolic",
     };
     super::add_live_page(shell, client, text, fill_knocks);
@@ -461,14 +419,13 @@ fn fill_knocks(group: &adw::PreferencesGroup, client: &Client) {
             };
             group.remove(&loading);
             if knocks.is_empty() {
-                group.add(&note_row(&gettextrs::gettext("Nobody is waiting")));
+                group.add(&note_row(&gettext("Nobody is waiting")));
                 return;
             }
-            // Knocks can come from anyone, so they show a page at a time.
             crate::support::paged::append_paged(
                 &group,
                 std::rc::Rc::new(knocks),
-                &gettextrs::gettext("Show More People"),
+                &gettext("Show More People"),
                 std::rc::Rc::new(move |knock: &crate::matrix::Knock| {
                     knock_row(&client, knock).upcast()
                 }),
@@ -490,7 +447,7 @@ pub(crate) fn knock_row(client: &Client, knock: &Knock) -> adw::ExpanderRow {
             let button_box = super::response_box();
             row.add_suffix(&button_box);
             if knock.can_accept {
-                let accept = action_button(&gettextrs::gettext("Invite"), false);
+                let accept = action_button(&gettext("Invite"), false);
                 button_box.append(&accept);
                 super::knock::connect_knock_response(
                     &accept,
@@ -504,7 +461,7 @@ pub(crate) fn knock_row(client: &Client, knock: &Knock) -> adw::ExpanderRow {
                 );
             }
             if knock.can_decline {
-                let decline = action_button(&gettextrs::gettext("Decline"), true);
+                let decline = action_button(&gettext("Decline"), true);
                 button_box.append(&decline);
                 super::knock::connect_knock_response(
                     &decline,
@@ -522,17 +479,15 @@ pub(crate) fn knock_row(client: &Client, knock: &Knock) -> adw::ExpanderRow {
                 );
             }
         }
-        // The row still shows that someone is waiting, without a button the homeserver would
-        // refuse.
-        _ => row.add_row(&note_row(&gettextrs::gettext(
+        _ => row.add_row(&note_row(&gettext(
             "You don't have permission to answer this",
         ))),
     }
 
     if let Some(reason) = &knock.reason {
-        row.add_row(&fact_row(&gettextrs::gettext("Message"), reason));
+        row.add_row(&fact_row(&gettext("Message"), reason));
     }
-    row.add_row(&user_id_row(&gettextrs::gettext("User ID"), &knock.user_id));
+    row.add_row(&user_id_row(&gettext("User ID"), &knock.user_id));
 
     let (client, user_id) = (client.clone(), knock.user_id.clone());
     expand_once(&row, move |row| add_mutual_rooms(row, &client, &user_id));
@@ -541,25 +496,25 @@ pub(crate) fn knock_row(client: &Client, knock: &Knock) -> adw::ExpanderRow {
 
 fn settle_knock(row: &adw::ExpanderRow, invited: bool) {
     row.set_subtitle(&if invited {
-        gettextrs::gettext("You invited them")
+        gettext("You invited them")
     } else {
-        gettextrs::gettext("You declined")
+        gettext("You declined")
     });
     row.set_sensitive(false);
 }
 
 fn settle(row: &adw::ExpanderRow, joined: bool) {
     row.set_subtitle(&if joined {
-        gettextrs::gettext("You joined")
+        gettext("You joined")
     } else {
-        gettextrs::gettext("You declined")
+        gettext("You declined")
     });
     row.set_sensitive(false);
 }
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::InvitedRoomBuilder;
 
     use super::*;
@@ -604,8 +559,7 @@ mod tests {
         let context = glib::MainContext::new();
         let total = crate::domain::paging::PAGE + 5;
         let (_server, client) = context.block_on(crate::test_support::on_runtime(async move {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             server
                 .mock_sync()
                 .ok_and_run(&client, |builder| {
@@ -630,8 +584,7 @@ mod tests {
         skip_without_gtk!();
         let context = glib::MainContext::new();
         let (_server, client, room) = context.block_on(crate::test_support::on_runtime(async {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let id = matrix_sdk::ruma::room_id!("!invited:localhost");
             server.sync_room(&client, InvitedRoomBuilder::new(id)).await;
             let room = client.get_room(id).expect("the invited room");

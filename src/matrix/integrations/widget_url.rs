@@ -1,5 +1,5 @@
-//! Widgets served by a manager (such as its sticker picker) call its API with the `scalar_token` in
-//! their URL, as Element does. The URL holds the token. It never reaches the log.
+//! Manager widgets take the `scalar_token` in their URL, as Element does. The URL must never reach
+//! the log.
 
 use url::Url;
 
@@ -8,7 +8,7 @@ use super::token::Token;
 
 const TOKEN_KEY: &str = "scalar_token";
 
-/// Origin match only. Element matches a path prefix from its config. Breve has no such list, and
+/// Origin match only. Element matches a path prefix from its config, which Breve lacks, and
 /// Dimension serves widgets beside the API path.
 pub(crate) fn belongs_to(manager: &Manager, widget: &Url) -> bool {
     let Ok(api) = Url::parse(&manager.api_url) else {
@@ -17,7 +17,6 @@ pub(crate) fn belongs_to(manager: &Manager, widget: &Url) -> bool {
     api.scheme() == "https" && widget.origin() == api.origin()
 }
 
-/// Replaces any earlier `scalar_token`.
 pub(crate) fn with_token(widget: &Url, token: &Token) -> Url {
     let mut url = widget.clone();
     let kept: Vec<(String, String)> = widget

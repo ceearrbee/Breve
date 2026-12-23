@@ -1,8 +1,6 @@
-//! Link a New Device dialog on the Devices page. [`crate::matrix::link_device`] runs the link.
-//! Closing stops the run. The new device is told to cancel only before Open the Page is clicked.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::authentication::oauth::qrcode::ContinuationMessageSender;
 use matrix_sdk::Client;
 
@@ -16,12 +14,19 @@ impl AccountPages {
             return;
         }
         let button = gtk::Button::builder()
-            .label(gettextrs::gettext("Link a New Device…"))
+            .label(gettext("Link a New Device…"))
             .valign(gtk::Align::Center)
             .build();
         button.add_css_class("flat");
         let client = client.clone();
-        button.connect_clicked(move |button| present(button, &client));
+        button.connect_clicked(move |button| {
+            let (again, held) = (button.clone(), client.clone());
+            if !crate::support::parent_prompt::guard(button.upcast_ref(), move || {
+                present(&again, &held);
+            }) {
+                present(button, &client);
+            }
+        });
         group.set_header_suffix(Some(&button));
     }
 }
@@ -35,7 +40,7 @@ struct Parts {
 }
 
 fn present(anchor: &gtk::Button, client: &Client) {
-    let dialog = crate::new_conversation::form_window(&gettextrs::gettext("Link a New Device"));
+    let dialog = crate::new_conversation::form_window(&gettext("Link a New Device"));
     let parts = parts();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
     content.append(&parts.page);
@@ -50,8 +55,8 @@ fn present(anchor: &gtk::Button, client: &Client) {
         client.clone(),
         updates,
     ));
-    // Approval-step continuation. Closing before Open the Page sends its cancel so the new device
-    // learns the user stopped. Open the Page consumes it, and a later close only stops the run.
+    // Closing before Open the Page sends this cancel so the new device learns the user stopped.
+    // Open the Page consumes it.
     let held: std::rc::Rc<std::cell::RefCell<Option<ContinuationMessageSender>>> =
         std::rc::Rc::default();
     dialog.connect_closed(glib::clone!(
@@ -73,8 +78,8 @@ fn present(anchor: &gtk::Button, client: &Client) {
 
 const CANCEL_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-// In the approval step the cancel goes to the new device first. The run then ends on its own.
-// The abort follows after `CANCEL_WAIT`, or at once if the cancel fails.
+// In the approval step the cancel goes to the new device first. Aborting is the fallback after
+// `CANCEL_WAIT` or a failed cancel.
 fn stop(go_on: Option<ContinuationMessageSender>, run: tokio::task::AbortHandle) {
     let Some(go_on) = go_on else {
         run.abort();
@@ -94,7 +99,7 @@ fn parts() -> Parts {
         .halign(gtk::Align::Center)
         .visible(false)
         .build();
-    picture.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+    picture.update_property(&[gtk::accessible::Property::Label(&gettext(
         "The QR code for the new device",
     ))]);
     let entry = gtk::Entry::builder()
@@ -104,7 +109,7 @@ fn parts() -> Parts {
         .input_purpose(gtk::InputPurpose::Digits)
         .visible(false)
         .build();
-    entry.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+    entry.update_property(&[gtk::accessible::Property::Label(&gettext(
         "The two numbers from the new device",
     ))]);
     let action = gtk::Button::builder()
@@ -127,7 +132,7 @@ fn parts() -> Parts {
 }
 
 fn show_waiting(parts: &Parts) {
-    parts.page.set_title(&gettextrs::gettext("Getting a Code"));
+    parts.page.set_title(&gettext("Getting a Code"));
     parts.page.set_description(None);
 }
 
@@ -135,13 +140,13 @@ fn show(parts: &std::rc::Rc<Parts>, update: LinkUpdate) {
     parts.picture.set_visible(false);
     parts.entry.set_visible(false);
     parts.action.set_visible(false);
-    // Sending a check code disables the entry and action, so each step starts with both enabled.
+    // Sending a check code disables the entry and action, so each step must re-enable both.
     parts.entry.set_sensitive(true);
     parts.action.set_sensitive(true);
     match update {
         LinkUpdate::Qr { width, modules } => {
-            parts.page.set_title(&gettextrs::gettext("Scan This Code"));
-            parts.page.set_description(Some(&gettextrs::gettext(
+            parts.page.set_title(&gettext("Scan This Code"));
+            parts.page.set_description(Some(&gettext(
                 "On the new device, select Sign in with QR code, then scan this code.",
             )));
             parts
@@ -151,17 +156,16 @@ fn show(parts: &std::rc::Rc<Parts>, update: LinkUpdate) {
         }
         LinkUpdate::AskCode(sender) => ask_code(parts, sender),
         LinkUpdate::Approve { url, go_on } => {
-            parts
-                .page
-                .set_title(&gettextrs::gettext("Approve the New Device"));
-            parts.page.set_description(Some(&gettextrs::gettext(
+            parts.page.set_title(&gettext("Approve the New Device"));
+            parts.page.set_description(Some(&gettext(
                 "Approve the new device on your homeserver's web page.",
             )));
-            parts.action.set_label(&gettextrs::gettext("Open the Page"));
+            parts.action.set_label(&gettext("Open the Page"));
             parts.action.set_visible(true);
             let opened = std::cell::Cell::new(false);
             connect_once(parts, move |_| {
-                crate::support::uri::open(&url);
+                // The parent password opened this window, so the Links limit doesn't apply.
+                crate::support::uri::open_and_report(&url, |_| {});
                 if !opened.replace(true) {
                     let go_on = go_on.clone();
                     crate::support::runtime::spawn_detached(async move {
@@ -173,25 +177,21 @@ fn show(parts: &std::rc::Rc<Parts>, update: LinkUpdate) {
             });
         }
         LinkUpdate::Sending => {
-            parts.page.set_title(&gettextrs::gettext("Sending Keys"));
-            parts.page.set_description(Some(&gettextrs::gettext(
+            parts.page.set_title(&gettext("Sending Keys"));
+            parts.page.set_description(Some(&gettext(
                 "Sending your account's encryption keys to the new device.",
             )));
         }
         LinkUpdate::Done => {
             parts.page.set_icon_name(Some("object-select-symbolic"));
-            parts
-                .page
-                .set_title(&gettextrs::gettext("New Device Signed In"));
-            parts.page.set_description(Some(&gettextrs::gettext(
+            parts.page.set_title(&gettext("New Device Signed In"));
+            parts.page.set_description(Some(&gettext(
                 "The new device is verified, and it can read your encrypted messages.",
             )));
         }
         LinkUpdate::Failed(failure) => {
             parts.page.set_icon_name(Some("dialog-warning-symbolic"));
-            parts
-                .page
-                .set_title(&gettextrs::gettext("Linking Canceled"));
+            parts.page.set_title(&gettext("Linking Canceled"));
             parts
                 .page
                 .set_description(Some(&crate::domain::link_device::words(failure)));
@@ -203,15 +203,13 @@ fn ask_code(
     parts: &std::rc::Rc<Parts>,
     sender: matrix_sdk::authentication::oauth::qrcode::CheckCodeSender,
 ) {
-    parts
-        .page
-        .set_title(&gettextrs::gettext("Enter Confirmation Numbers"));
-    parts.page.set_description(Some(&gettextrs::gettext(
+    parts.page.set_title(&gettext("Enter Confirmation Numbers"));
+    parts.page.set_description(Some(&gettext(
         "The new device shows two numbers. Type them here.",
     )));
     parts.entry.set_text("");
     parts.entry.set_visible(true);
-    parts.action.set_label(&gettextrs::gettext("Continue"));
+    parts.action.set_label(&gettext("Continue"));
     parts.action.set_visible(true);
     parts.action.set_sensitive(false);
     let action = parts.action.downgrade();

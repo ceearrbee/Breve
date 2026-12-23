@@ -1,6 +1,3 @@
-//! Who is typing in each room, for the typing dots in the roster. Written by the sync typing
-//! handler (`matrix/sync.rs`). The rules are in [`crate::domain::typing`].
-
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use std::cell::RefCell;
@@ -23,7 +20,6 @@ mod imp {
     }
 
     impl ObjectImpl for TypingStore {
-        // `changed` fires when the typists of the given room ID change.
         fn signals() -> &'static [glib::subclass::Signal] {
             static SIGNALS: std::sync::OnceLock<Vec<glib::subclass::Signal>> =
                 std::sync::OnceLock::new();
@@ -70,7 +66,7 @@ impl TypingStore {
         u32::try_from(typists.len()).unwrap_or(u32::MAX)
     }
 
-    /// The caller removes the signed-in user. Emits `changed` if the typists differ.
+    /// The caller removes the signed-in user.
     pub(crate) fn set(&self, room_id: &str, typists: Vec<String>) {
         self.set_at(room_id, typists, clock_ms());
     }

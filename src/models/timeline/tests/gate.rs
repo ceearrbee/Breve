@@ -25,8 +25,7 @@ fn hide_media() {
 }
 
 async fn room() -> (matrix_sdk::Room, MatrixMockServer) {
-    let server = MatrixMockServer::new().await;
-    let room = crate::test_support::mock_joined_room(&server, room_id!("!gate:localhost")).await;
+    let (server, room) = crate::test_support::mock_server_room(room_id!("!gate:localhost")).await;
     (room, server)
 }
 
@@ -135,6 +134,23 @@ async fn test_new_video_link_needs_show() {
 }
 
 #[async_test]
+async fn test_parent_limit_hides_shown_media() {
+    // With no join rule synced, the room doesn't count as private.
+    let (room, _server) = room().await;
+    let item = first_message(&one_event(EventFactory::new().event(image()).sender(*ALICE)).await);
+    hide_media();
+    item.reveal_media(room.clone());
+    assert!(item.media_shown(&room));
+    crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+    crate::matrix::media_preview::forget_revealed();
+    assert!(!item.media_shown(&room), "an earlier Show ends");
+    assert!(item.parent_hides_media(&room));
+    item.reveal_media(room.clone());
+    assert!(!item.parent_hides_media(&room), "a parent showed it");
+    crate::support::parent_lock::hold(None);
+}
+
+#[async_test]
 async fn test_show_in_viewer_shows_row() {
     let (room, _server) = room().await;
     let item = first_message(&one_event(EventFactory::new().event(video()).sender(*ALICE)).await);
@@ -146,4 +162,23 @@ async fn test_show_in_viewer_shows_row() {
     item.gate_video(&room);
     assert!(!item.media_hidden());
     assert!(item.video_may_play(Some(&room)));
+}
+
+#[async_test]
+async fn test_parent_limit_hides_image_file() {
+    use matrix_sdk::ruma::events::room::message::{FileInfo, FileMessageEventContent};
+    let (room, _server) = room().await;
+    let hidden = async |mime: &str| {
+        let mut info = FileInfo::new();
+        info.mimetype = Some(mime.to_owned());
+        let file = FileMessageEventContent::plain("a".to_owned(), "mxc://example.org/a".into())
+            .info(Some(Box::new(info)));
+        let content = RoomMessageEventContent::new(MessageType::File(file));
+        let event = EventFactory::new().event(content).sender(*ALICE);
+        first_message(&one_event(event).await).parent_hides_media(&room)
+    };
+    crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+    assert!(hidden("image/png").await);
+    assert!(!hidden("application/pdf").await, "a document stays open");
+    crate::support::parent_lock::hold(None);
 }

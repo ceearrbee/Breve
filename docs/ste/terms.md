@@ -38,6 +38,8 @@ thing.
 | homeserver | server | The Matrix server. |
 | device | session, client | A verified device. |
 | session | login | The signed-in state of the application. |
+| Parental Controls | child mode, parental lock | The Settings tab and its limits. The name comes from GNOME Parental Controls. |
+| parent password | PIN, admin password | The password that unlocks Parental Controls. |
 | recovery key | backup key, security key | |
 | key backup | backup, online backup | The copy of your room keys on the homeserver. Recovery is the feature that keeps it. |
 | reaction | emoji reaction | |

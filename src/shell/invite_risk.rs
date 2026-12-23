@@ -1,22 +1,17 @@
-//! Warning for an invite from a possible spammer. A one-line button opens the details and the
-//! decline dialog offers Decline and Block first. The user decides. Rules: `domain::invite_risk`.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Room;
 
 use crate::domain::invite_risk::Risk;
 
-// CSS class for a line from a ban or a rule.
 const STRONG: &str = "warning";
-// CSS class for a line from a name check alone.
 const SOFT: &str = "dimmed";
 
-/// Ban-list rooms from the Moderation page of each joined room.
 pub(crate) fn list_rooms(room: &Room) -> Vec<String> {
     crate::moderation::bot::list::list_rooms(&room.client())
 }
 
-/// Moves `invite` to Possible Spam if a stored ban or rule names the inviter. Sends no request.
+/// Sends no request.
 pub(crate) fn check(invite: &Room) {
     let lookup = crate::models::invite_risk::stored(invite, list_rooms);
     glib::spawn_future_local(async move {
@@ -24,7 +19,6 @@ pub(crate) fn check(invite: &Room) {
     });
 }
 
-/// Hidden until [`show`] gives it a risk.
 pub(crate) fn line() -> gtk::MenuButton {
     let button = gtk::MenuButton::builder()
         .visible(false)
@@ -35,7 +29,6 @@ pub(crate) fn line() -> gtk::MenuButton {
     button
 }
 
-/// Hides `button` if nothing is known.
 pub(crate) fn show(button: &gtk::MenuButton, risk: &Risk) {
     let Some(words) = risk.line() else {
         button.set_visible(false);
@@ -68,7 +61,7 @@ pub(crate) fn show(button: &gtk::MenuButton, risk: &Risk) {
     let details = risk.details();
     button.set_popover(Some(&details_popover(&details)));
     button.update_property(&[gtk::accessible::Property::Label(&words)]);
-    button.set_tooltip_text(Some(&gettextrs::gettext("Show why")));
+    button.set_tooltip_text(Some(&gettext("Show why")));
     button.set_visible(true);
 }
 
@@ -101,7 +94,6 @@ fn detail_label(text: &str, dim: bool) -> gtk::Label {
     label
 }
 
-/// Shows `note` instead of a risk, such as when some rooms didn't answer. It isn't a warning.
 pub(crate) fn show_note(button: &gtk::MenuButton, note: &str) {
     let content = gtk::Box::builder().spacing(6).build();
     let icon = gtk::Image::from_icon_name("dialog-information-symbolic");
@@ -124,7 +116,7 @@ pub(crate) fn show_note(button: &gtk::MenuButton, note: &str) {
 }
 
 pub(crate) fn decide_words() -> String {
-    gettextrs::gettext("Nothing is declined or blocked automatically. You decide.")
+    gettext("Nothing is declined or blocked automatically. You decide.")
 }
 
 pub(crate) struct DeclinePrompt {
@@ -149,37 +141,33 @@ impl DeclinePrompt {
 
 const NAME_CHARS: usize = 128;
 
-/// Heading, body and button label. The room name comes from the homeserver and is truncated.
+/// The room name comes from the homeserver and is truncated.
 pub(crate) fn decline_words(room: &str, block: bool) -> (String, String, String) {
     let room = crate::support::chars::prefix(room, NAME_CHARS);
     if block {
         (
-            gettextrs::gettext("Decline and Block?"),
-            gettextrs::gettext(
+            gettext("Decline and Block?"),
+            gettext(
                 "You'll decline the invite to {room} and block the person who invited you. \
                  You won't get more messages or invites from them.",
             )
             .replace("{room}", room),
-            gettextrs::gettext("Decline and Block"),
+            gettext("Decline and Block"),
         )
     } else {
         (
-            gettextrs::gettext("Decline the Invite?"),
-            gettextrs::gettext("You'll decline the invite to {room}.").replace("{room}", room),
-            gettextrs::gettext("Decline"),
+            gettext("Decline the Invite?"),
+            gettext("You'll decline the invite to {room}.").replace("{room}", room),
+            gettext("Decline"),
         )
     }
 }
 
 const DIALOG_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Asks before declining `invite`. The dialog opens once the stored data is read (no request) or
-/// after [`DIALOG_WAIT`]. If a ban or rule names the inviter, the dialog says so and makes Decline
-/// and Block the default. It then asks the homeserver (which opens the invite) and shows what it
-/// finds in the body only. No button moves under the pointer.
-///
-/// `then` gets `Some(true)` for Decline and Block, `Some(false)` for Decline, and `None` for Cancel
-/// or when the parent is gone. The caller then restores its buttons.
+/// The dialog asks the homeserver (which opens the invite) after it shows, and no button moves
+/// under the pointer. `then` gets `Some(true)` for Decline and Block, `Some(false)` for Decline,
+/// `None` for Cancel or a gone parent.
 pub(crate) fn decline_dialog(
     parent: &impl IsA<gtk::Widget>,
     invite: &Room,
@@ -203,10 +191,7 @@ pub(crate) fn decline_dialog(
         let dialog = crate::support::widgets::alert(
             Some(&words.heading),
             Some(&words.body),
-            &[
-                ("cancel", &gettextrs::gettext("Cancel")),
-                ("decline", &words.decline),
-            ],
+            &[("cancel", &gettext("Cancel")), ("decline", &words.decline)],
         );
         dialog.set_response_appearance("decline", adw::ResponseAppearance::Destructive);
         dialog.set_default_response(Some("cancel"));
@@ -220,16 +205,14 @@ pub(crate) fn decline_dialog(
         let Some(asked) = asked.await else {
             return;
         };
-        // A closed dialog has no parent, so skip the update.
         if dialog.parent().is_some() {
             state_risk(&dialog, &words.body, &words.block, &asked.risk, false);
         }
     });
 }
 
-// Shows `risk` in the body of `dialog`. While `before` is true (the dialog isn't shown yet), a ban
-// or rule makes Decline and Block the default. Afterwards only the body changes: a new
-// button could move the others under the pointer.
+// Only while `before` (dialog not shown yet) may the default change, as a new button could move the
+// others under the pointer.
 fn state_risk(dialog: &adw::AlertDialog, body: &str, block: &str, risk: &Risk, before: bool) {
     dialog.set_body(&dialog_body(body, risk));
     if before && risk.folds() && !dialog.has_response("block") {

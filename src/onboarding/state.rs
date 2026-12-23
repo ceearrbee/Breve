@@ -10,10 +10,8 @@ pub(crate) enum TipId {
     EncryptedRoom,
     WidgetsPanel,
     InviteArrived,
-    /// The first banner that lists users who asked to join a room.
     KnockArrived,
     SendFailed,
-    /// The first time the user reads far back in a conversation.
     LongRoom,
     ModeratorPowers,
     DraftKept,
@@ -87,6 +85,7 @@ pub(crate) fn mark(seen: &BTreeSet<String>, key: &str) -> Option<BTreeSet<String
 
 pub(crate) struct TipContext {
     pub(crate) encrypted_room: bool,
+    pub(crate) message_sent: bool,
     /// Any surface on screen, even a tip, holds a tip back so cards never overlap.
     pub(crate) running: Option<Surface>,
 }
@@ -101,11 +100,12 @@ pub(crate) fn should_show_tip(id: TipId, seen: &BTreeSet<String>, ctx: &TipConte
     }
     match id {
         TipId::EncryptedRoom => ctx.encrypted_room,
+        // The conversation walk covers the message box from the first sent message on.
+        TipId::RoomOpened => !ctx.message_sent,
         _ => true,
     }
 }
 
-/// The teaching surface for this launch. Only one runs at a time.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Surface {
     Setup,
@@ -113,7 +113,6 @@ pub(crate) enum Surface {
     Tour,
     CoachMarks,
     Tips,
-    /// The walk of one part, or the card that offers it.
     Walk,
     Nothing,
 }
@@ -164,6 +163,7 @@ mod tests {
     fn ctx() -> TipContext {
         TipContext {
             encrypted_room: false,
+            message_sent: false,
             running: None,
         }
     }
@@ -208,6 +208,7 @@ mod tests {
         ] {
             let context = TipContext {
                 encrypted_room: false,
+                message_sent: false,
                 running: Some(surface),
             };
             assert!(
@@ -223,6 +224,16 @@ mod tests {
         assert!(!should_show_tip(TipId::EncryptedRoom, &set(&[]), &context));
         context.encrypted_room = true;
         assert!(should_show_tip(TipId::EncryptedRoom, &set(&[]), &context));
+    }
+
+    #[test]
+    fn sent_message_ends_write_tip() {
+        let context = TipContext {
+            message_sent: true,
+            ..ctx()
+        };
+        assert!(!should_show_tip(TipId::RoomOpened, &set(&[]), &context));
+        assert!(should_show_tip(TipId::ThreadOpened, &set(&[]), &context));
     }
 
     #[test]
@@ -260,7 +271,6 @@ mod tests {
         assert_eq!(keys.len(), ALL_TIPS.len());
     }
 
-    // The setup says what Breve is before it asks about a window the user hasn't met yet.
     #[test]
     fn first_session_starts_with_setup() {
         let progress = Progress {

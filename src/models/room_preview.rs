@@ -1,23 +1,19 @@
+use gettextrs::gettext;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::Room;
 
 const PREVIEW_CHARS: usize = 512;
 
-// A longer formatted body shows as its plain body.
 const PREVIEW_HTML_BYTES: usize = 4096;
 
-/// `sender` is the full user ID, used to look up the display name.
 #[derive(Clone)]
 pub(super) struct LatestMessage {
     pub(super) sender: matrix_sdk::ruma::OwnedUserId,
     pub(super) body: String,
-    pub(super) time: String,
     pub(super) ts: u64,
     pub(super) image: Option<matrix_sdk::ruma::events::room::MediaSource>,
     pub(super) in_thread: bool,
-    /// Formatted body as one line of Pango markup; `None` for a plain body.
     pub(super) markup: Option<String>,
-    /// `m.emote` (from `/me`), whose markup is italic.
     pub(super) emote: bool,
 }
 
@@ -30,17 +26,15 @@ fn is_thread_reply(
     )
 }
 
-/// Latest message and the event it came from, kept by a row.
 pub(super) type Memo = std::cell::RefCell<Option<(matrix_sdk::ruma::OwnedEventId, LatestMessage)>>;
 
-/// True when the row still `kept` a line but the room reports no latest event. The SDK drops a
-/// deleted latest message and never keeps a redacted event as the latest one.
+/// The SDK drops a deleted latest message and never keeps a redacted event as the latest one.
 pub(crate) fn erased(kept: bool, no_latest: bool) -> bool {
     kept && no_latest
 }
 
-/// [`erased`] for `room` against `memo`. Also clears the memo, which could bring the line back.
-/// It reads no event. A room diff arrives for every receipt.
+/// Also clears the memo, which could bring the line back. Reads no event, as a room diff
+/// arrives for every receipt.
 pub(super) fn latest_erased(room: &Room, memo: &Memo) -> bool {
     use matrix_sdk::latest_events::LatestEventValue;
 
@@ -52,8 +46,8 @@ pub(super) fn latest_erased(room: &Room, memo: &Memo) -> bool {
     gone
 }
 
-/// Parses again only when the event changes. A room diff arrives for each receipt and unread
-/// count. An unsent message of ours is also the latest one, read from the send queue.
+/// A room diff arrives for each receipt, so parse only when the event changes. Our unsent message
+/// is also the latest one.
 pub(super) fn latest_message_memo(room: &Room, memo: &Memo) -> Option<LatestMessage> {
     use matrix_sdk::latest_events::LatestEventValue;
 
@@ -84,7 +78,6 @@ pub(super) fn latest_message_memo(room: &Room, memo: &Memo) -> Option<LatestMess
     parts
 }
 
-/// If the message `cannot_go`, the body says so before the text.
 pub(super) fn local_parts(
     own: &matrix_sdk::ruma::UserId,
     local: &matrix_sdk::latest_events::LocalLatestEventValue,
@@ -106,7 +99,7 @@ pub(super) fn local_parts(
 pub(super) fn unsent_body(body: &str) -> String {
     // Translators: Preview of your message that the homeserver didn't receive.
     // {} is the message text.
-    gettextrs::gettext("Not sent: {}").replace("{}", body)
+    gettext("Not sent: {}").replace("{}", body)
 }
 
 fn parts_of(event: &matrix_sdk::deserialized_responses::TimelineEvent) -> Option<LatestMessage> {
@@ -130,8 +123,8 @@ fn parts_from(
     ts: u64,
     content: &matrix_sdk::ruma::events::room::message::RoomMessageEventContent,
 ) -> LatestMessage {
-    // The SDK gives an edit in place of the message it replaces. The edit's own body
-    // is the `* text` fallback. Use the text in `m.new_content`.
+    // The SDK gives an edit in place of the message it replaces. The edit's own body is the `*
+    // text` fallback.
     let (msgtype, in_thread) = match &content.relates_to {
         Some(matrix_sdk::ruma::events::room::message::Relation::Replacement(edit)) => {
             (&edit.new_content.msgtype, false)
@@ -139,14 +132,12 @@ fn parts_from(
         _ => (&content.msgtype, is_thread_reply(content)),
     };
     let emote = matches!(msgtype, MessageType::Emote(_));
-    // `body()` is the plain-text fallback of each msgtype (a caption or file name for media).
     LatestMessage {
         sender,
         body: crate::matrix::markdown_to_plain(crate::support::chars::prefix(
             msgtype.body(),
             PREVIEW_CHARS,
         )),
-        time: crate::support::time::format_ms(ts, crate::support::time::hour_minute()),
         ts,
         image: match msgtype {
             MessageType::Image(image) => Some(image.source.clone()),
@@ -177,20 +168,17 @@ fn emote_markup(emote: bool, markup: Option<String>, plain: &str) -> Option<Stri
     Some(format!("<i>{body}</i>"))
 }
 
-/// "You" for the user's own message, else the localpart until the display name arrives.
-/// Also returns whether a name lookup replaces it.
 pub(super) fn preview_lead(
     sender: &matrix_sdk::ruma::UserId,
     own: &matrix_sdk::ruma::UserId,
 ) -> (String, bool) {
     if sender == own {
-        (gettextrs::gettext("You"), false)
+        (gettext("You"), false)
     } else {
         (sender.localpart().to_owned(), true)
     }
 }
 
-/// An `action` from another user reads "* name action".
 pub(super) fn preview_line(sender: &str, body: &str, action: bool) -> String {
     if action {
         crate::domain::action::action_text(sender, body)
@@ -199,8 +187,6 @@ pub(super) fn preview_line(sender: &str, body: &str, action: bool) -> String {
     }
 }
 
-/// Inverse of [`preview_line`] for a non-action message. An action line has no sender to split
-/// off. The caller keeps it whole. A line with no separator is all body.
 pub(crate) fn split_preview(line: &str) -> (&str, &str) {
     match line.split_once(": ") {
         Some((sender, body)) if !sender.is_empty() => (sender, body),
@@ -208,7 +194,7 @@ pub(crate) fn split_preview(line: &str) -> (&str, &str) {
     }
 }
 
-/// [`split_preview`] when the lead is known. A name that contains ": " stays whole.
+/// A name that contains ": " stays whole.
 pub(crate) fn split_preview_at<'a>(line: &'a str, lead: &str) -> (&'a str, &'a str) {
     match line
         .strip_prefix(lead)
@@ -229,7 +215,6 @@ fn formatted_html(msgtype: &MessageType) -> Option<&str> {
     (formatted.format == MessageFormat::Html).then_some(formatted.body.as_str())
 }
 
-/// [`preview_line`] as Pango markup, with an escaped lead and a formatted or escaped plain body.
 pub(super) fn preview_line_markup(
     sender: &str,
     body: &str,

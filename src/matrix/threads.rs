@@ -1,7 +1,5 @@
-//! Thread list of a room over [`ThreadListService`]. [`open_thread_list`] sends [`VectorDiff`]
-//! batches of [`ThreadInfo`] to GTK. [`content_preview`] also serves the timeline model.
-
 use futures_util::StreamExt;
+use gettextrs::gettext;
 use matrix_sdk::ruma::events::room::message::MessageType;
 use matrix_sdk::ruma::OwnedEventId;
 use matrix_sdk::{Client, Room};
@@ -34,20 +32,15 @@ pub(crate) struct AllThreadInfo {
     pub root_event_id: String,
     pub root_preview: String,
     pub latest_preview: String,
-    /// `HH:MM` of the latest reply (empty for no reply).
     pub updated: String,
-    /// Latest-reply time in ms since the epoch (0 for none). Sorting then needn't parse `updated`.
     pub latest_ts: u64,
     pub reply_count: u32,
 }
 
-// Each `Room::list_threads` call is a request. The bound keeps the account under its rate limit.
+// Each `list_threads` is a request. The bound avoids rate limits.
 const ALL_THREADS_CONCURRENCY: usize = 6;
 
-/// One page per room. A rate limit waits and retries. A failed room gives the roots it holds.
 pub(crate) async fn all_threads(client: &Client) -> Vec<AllThreadInfo> {
-    // A few rooms at a time: one at a time holds the bridge too long, and all at once
-    // sends every request together.
     let gate = tokio::sync::Semaphore::new(ALL_THREADS_CONCURRENCY);
     let gate = &gate;
     let per_room = client.joined_rooms().into_iter().map(|room| async move {
@@ -138,7 +131,6 @@ pub(crate) async fn room_threads(room: Room) -> Vec<ThreadInfo> {
         tracing::warn!(%error, "room-threads: pagination failed");
     }
     let infos: Vec<ThreadInfo> = service.items().iter().map(to_info).collect();
-    // Separates "server returned no thread roots" from a fetch failure or items dropped in mapping.
     tracing::info!(
         room = crate::logging::scoped(&room_id),
         count = infos.len(),
@@ -147,8 +139,6 @@ pub(crate) async fn room_threads(room: Room) -> Vec<ThreadInfo> {
     infos
 }
 
-/// The shape comes from a request and the unread counts from the local caches (see
-/// [`crate::matrix::thread_counts`]).
 #[derive(Debug)]
 pub(crate) struct ThreadListHandles {
     pub diffs: ThreadInfoReceiver,
@@ -160,8 +150,7 @@ pub(crate) async fn open_thread_list(room: Room) -> ThreadListHandles {
     let client = room.client();
     let room_id = room.room_id().to_owned();
     let service = ThreadListService::new(room);
-    // Load the first page before subscribing so the first `Reset` holds the roots. Subscribing
-    // first gives an empty list.
+    // Load the first page before subscribing, or the first `Reset` gives an empty list.
     let first_page = service.paginate().await;
     if let Err(error) = &first_page {
         tracing::warn!(%error, "failed to load first page of threads");
@@ -180,7 +169,6 @@ pub(crate) async fn open_thread_list(room: Room) -> ThreadListHandles {
     let _ = tx.send(vec![VectorDiff::Reset { values: initial }]);
     let _ = roots_tx.send(roots);
 
-    // Each task waits on the SDK. It ends with its receiver rather than at the next update.
     crate::support::runtime::spawn_detached(unless_closed(
         counts_tx.clone(),
         crate::matrix::thread_counts::watch_counts(client, room_id, roots_rx, counts_tx),
@@ -222,8 +210,7 @@ async fn forward_threads(
         if tx.send(diffs).is_err() {
             break;
         }
-        // The current roots. The watcher ignores roots it already watches, so each batch sends
-        // them.
+        // The watcher ignores roots it already watches, so each batch sends all current roots.
         let roots: Vec<OwnedEventId> = service
             .items()
             .iter()
@@ -242,10 +229,7 @@ fn to_info(item: &ThreadListItem) -> ThreadInfo {
     let (latest_preview, updated) = match &item.latest_event {
         Some(event) => (
             event_preview(event),
-            crate::support::time::format_ms(
-                u64::from(event.timestamp.0),
-                crate::support::time::hour_minute(),
-            ),
+            crate::support::time::row_stamp_ms(u64::from(event.timestamp.0)),
         ),
         None => (String::new(), String::new()),
     };
@@ -278,7 +262,6 @@ pub(crate) fn is_action(content: &TimelineItemContent) -> bool {
         .is_some_and(|message| matches!(message.msgtype(), MessageType::Emote(_)))
 }
 
-/// An action reads "* sender action", as in the timeline. Other content uses [`content_preview`].
 pub(crate) fn sender_preview(content: &TimelineItemContent, sender: &str) -> String {
     let preview = content_preview(content);
     if is_action(content) {
@@ -288,8 +271,7 @@ pub(crate) fn sender_preview(content: &TimelineItemContent, sender: &str) -> Str
     }
 }
 
-/// Plain-text preview for the thread list, reply line and buddy list. Other content gets a name
-/// instead: an empty preview reads as "not loaded".
+/// Other content gets a name instead: an empty preview reads as "not loaded".
 pub(crate) fn content_preview(content: &TimelineItemContent) -> String {
     if let Some(message) = content.as_message() {
         return markdown_to_plain(message.body());
@@ -298,14 +280,12 @@ pub(crate) fn content_preview(content: &TimelineItemContent) -> String {
         return String::new();
     };
     match &msglike.kind {
-        MsgLikeKind::UnableToDecrypt(_) => {
-            gettextrs::gettext("This device can't read this message yet")
-        }
-        MsgLikeKind::Redacted => gettextrs::gettext("Message deleted"),
+        MsgLikeKind::UnableToDecrypt(_) => gettext("This device can't read this message yet"),
+        MsgLikeKind::Redacted => gettext("Message deleted"),
         MsgLikeKind::Sticker(sticker) => {
             let body = sticker.content().body.trim().to_owned();
             if body.is_empty() {
-                gettextrs::gettext("Sticker")
+                gettext("Sticker")
             } else {
                 body
             }
@@ -313,23 +293,20 @@ pub(crate) fn content_preview(content: &TimelineItemContent) -> String {
         MsgLikeKind::Poll(poll) => {
             let question = markdown_to_plain(poll.results().question.trim());
             if question.is_empty() {
-                gettextrs::gettext("Poll")
+                gettext("Poll")
             } else {
                 question
             }
         }
-        // A stable poll, which the SDK does not read.
         MsgLikeKind::Other(other)
             if *other.event_type() == matrix_sdk::ruma::events::MessageLikeEventType::PollStart =>
         {
-            gettextrs::gettext("Poll")
+            gettext("Poll")
         }
         _ => String::new(),
     }
 }
 
-/// `[label](url)` becomes `label`, common markers go and whitespace collapses. This is a heuristic
-/// and doesn't render Markdown.
 pub(crate) fn markdown_to_plain(text: &str) -> String {
     let unlinked = strip_links(text);
     let mut flat = unlinked.replace(['\n', '\r'], " ");
@@ -345,8 +322,7 @@ fn strip_links(input: &str) -> String {
     let mut rest = input;
     while let Some(open) = rest.find('[') {
         let after = &rest[open + 1..];
-        // With no `](`, or no `)` after it, no later `[` starts a link either, so stop here. A
-        // search from each `[` is quadratic.
+        // No later `[` can start a link either, so stop. A search from each `[` is quadratic.
         let Some(mid) = after.find("](") else {
             break;
         };
@@ -379,7 +355,6 @@ impl ThreadSort {
     }
 }
 
-/// `query` matches case-insensitively against room name and both previews.
 pub(crate) fn filter_sort_threads(
     threads: &[AllThreadInfo],
     query: &str,
@@ -535,7 +510,7 @@ mod tests {
 #[cfg(test)]
 mod sdk_tests {
     use matrix_sdk::ruma::{event_id, room_id, user_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use matrix_sdk_test::event_factory::EventFactory;
 
@@ -550,8 +525,7 @@ mod sdk_tests {
         let reply_event = event_id!("$reply:localhost");
         let sender = user_id!("@alice:localhost");
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
 
         let f = EventFactory::new().room(the_room_id).sender(sender);
         let reply = f
@@ -585,7 +559,8 @@ mod sdk_tests {
         assert_eq!(info.root_preview, "the thread root");
         assert_eq!(info.latest_preview, "the latest reply");
         assert_eq!(info.reply_count, 3);
-        assert!(!info.updated.is_empty(), "latest event time");
+        // A reply from 2023 shows its date.
+        assert_eq!(info.updated, "Nov 2023");
     }
 
     #[async_test]
@@ -595,8 +570,7 @@ mod sdk_tests {
         let the_room_id = room_id!("!room:localhost");
         let sender = user_id!("@alice:localhost");
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
 
         let f = EventFactory::new().room(the_room_id).sender(sender);
         let reply = f
@@ -634,8 +608,7 @@ mod sdk_tests {
 
         let the_room_id = room_id!("!room:localhost");
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
 
         let f = EventFactory::new().room(the_room_id);
         let reply = f
@@ -670,13 +643,11 @@ mod sdk_tests {
 
     #[tokio::test]
     async fn sweep_asks_after_rate_limit() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use serde_json::json;
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .sync_joined_room(&client, matrix_sdk::ruma::room_id!("!sweep:localhost"))
             .await;

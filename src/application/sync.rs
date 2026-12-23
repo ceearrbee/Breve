@@ -1,10 +1,6 @@
-//! Sync for the session, and the streams it feeds on the GTK thread. A failed start or a lost
-//! connection shows on the connection chip, and its button (`app.reconnect`) starts sync again.
-
 use super::*;
 
 impl MatrixClientApplication {
-    /// On failure the connection chip says so, and its button calls this again.
     pub(super) fn begin_sync(&self, client: Client) {
         #[cfg(test)]
         super::teardown::steps::note("sync started");
@@ -34,8 +30,8 @@ impl MatrixClientApplication {
                 app.imp().sync_starting.set(false);
             }
             match started {
-                // The user signed out during the start. This service belongs to a client that no
-                // longer exists and must not sync or fill the next buddy list.
+                // A sign-out during the start: this service belongs to a dead client and must not
+                // sync or fill the next buddy list.
                 Ok((service, ..)) if !crate::matrix::session_is(generation) => {
                     crate::support::runtime::spawn_detached(async move {
                         crate::matrix::stop(&service).await;
@@ -52,8 +48,6 @@ impl MatrixClientApplication {
                     app.drive_connection(&service);
                     app.imp().sync_service.replace(Some(service));
                     app.imp().room_feed.replace(Some(feed));
-                    // Conversations reopened at startup asked for subscriptions before the
-                    // service existed.
                     app.flush_room_subscriptions();
                     if let Some(window) = app.roster_window() {
                         app.bind_room_feed(&window);
@@ -64,7 +58,6 @@ impl MatrixClientApplication {
                     app.drive_typing(typing_receiver);
                     app.backfill_mentions();
                 }
-                // A start from an ended session must not report into the next session.
                 Err(_) if !crate::matrix::session_is(generation) => {}
                 Err(error) => {
                     tracing::warn!(%error, "failed to start sync");
@@ -76,8 +69,6 @@ impl MatrixClientApplication {
         }));
     }
 
-    // When the connection comes back, reload the profile and the mentions, which a start without
-    // a network couldn't read.
     fn drive_connection(&self, service: &SyncService) {
         use crate::matrix::connection::{reconnected, Connection, Update};
         let mut receiver = crate::matrix::connection::watch(service);
@@ -108,6 +99,11 @@ impl MatrixClientApplication {
                     // A send that failed while offline stopped its room's send queue.
                     let client = app.imp().session.borrow().clone();
                     if let Some(client) = client {
+                        // A write that failed while offline left the old invite rules in place.
+                        glib::spawn_future_local(super::parental_rules::write_rules(
+                            client.clone(),
+                            false,
+                        ));
                         crate::support::runtime::spawn_detached(crate::matrix::resume_sending(
                             client,
                         ));
@@ -118,17 +114,14 @@ impl MatrixClientApplication {
         }));
     }
 
-    /// Registers `app.reconnect`, the connection chip's button. Restarts the sync service, or
-    /// starts sync from scratch if there is none.
     pub(super) fn setup_reconnect_action(&self) {
         let action = gio::SimpleAction::new("reconnect", None);
         action.connect_activate(weak!(self as app, move |_, _| app.reconnect()));
         self.add_action(&action);
     }
 
-    /// Restarts a quiet sync when the network comes back, for example after a suspend. The old long
-    /// poll died with the connection, and without this the watchdog would wait out its whole
-    /// limit. A sync that answered within the limit is left alone.
+    /// The old long poll dies with the connection (after a suspend, for example), and the watchdog
+    /// would wait out its whole limit.
     pub(super) fn watch_the_network(&self) {
         gio::NetworkMonitor::default().connect_network_changed(weak!(
             self as app,
@@ -163,11 +156,10 @@ impl MatrixClientApplication {
         self.begin_sync(client);
     }
 
-    // Silent in the focused conversation and when the sound is off.
     fn play_notification_cue(&self, ping: &crate::matrix::SoundPing) {
         use crate::matrix::NoticeKind;
         if let NoticeKind::Call { .. } = ping.kind {
-            // A call sound plays even in the open conversation: Breve shows no call there.
+            // A call sound plays even in the open conversation, as Breve shows no call there.
             if crate::settings::CALL_SOUND.get() {
                 crate::shell::sound::play(crate::shell::sound::Event::CallIn);
             }
@@ -193,9 +185,8 @@ impl MatrixClientApplication {
         if !crate::settings::MESSAGE_SOUND.get() {
             return;
         }
-        // In a DM, the other user's sound replaces the shared one. The room's sound comes next.
         let person = self.contact_cue(room_id);
-        let room = crate::settings::room_sound(room_id.as_str());
+        let room = crate::settings::ROOM_SOUND.get(room_id.as_str());
         if let Some(name) = crate::shell::sound::message_cue(person.as_deref(), room.as_deref()) {
             crate::shell::sound::play_named(name);
             return;
@@ -203,8 +194,6 @@ impl MatrixClientApplication {
         crate::shell::sound::play(crate::shell::sound::Event::MessageIn);
     }
 
-    // Sound set for the other user in a DM. Returns `None` for other rooms and for a user
-    // without one.
     fn contact_cue(&self, room_id: &RoomId) -> Option<String> {
         let room = self.imp().session.borrow().clone()?.get_room(room_id)?;
         if !room.is_dm() {
@@ -238,8 +227,6 @@ impl MatrixClientApplication {
         }));
     }
 
-    /// Feeds typing notices to the typing dots in the buddy list. A new session starts with no
-    /// typists.
     pub(super) fn drive_typing(&self, mut receiver: crate::matrix::TypingNoteReceiver) {
         let store = crate::models::typing::store();
         store.clear();
@@ -250,7 +237,6 @@ impl MatrixClientApplication {
         });
     }
 
-    /// Deleting a message or leaving a room removes its mentions.
     pub(super) fn drive_mentions(&self, mut receiver: crate::matrix::MentionReceiver) {
         self.spawn_session_future(weak!(self as app, async move {
             while let Some(note) = receiver.recv().await {
@@ -264,7 +250,6 @@ impl MatrixClientApplication {
         }));
     }
 
-    /// Fetched mentions count as already seen and don't light the bell.
     pub(super) fn backfill_mentions(&self) {
         let Some(client) = self.imp().session.borrow().clone() else {
             return;
@@ -277,7 +262,7 @@ impl MatrixClientApplication {
                 crate::matrix::history_mentions(&client, limit).await
             },
             move |app, entries| {
-                // A page that arrives after a sign-out belongs to the old account, so ignore it.
+                // A page that arrives after a sign-out belongs to the old account.
                 if crate::matrix::session_is(generation) {
                     app.imp().mentions.backfill(entries);
                 }
@@ -285,8 +270,8 @@ impl MatrixClientApplication {
         );
     }
 
-    /// Until the room list is ready, an empty buddy list shows its loading state. Onboarding starts
-    /// after that and sees the invites and the encryption state of the first sync.
+    /// Onboarding starts after the list loads, to see the first sync's invites and encryption
+    /// state.
     pub(super) fn drive_list_loaded(&self, window: &MatrixClientWindow, service: &SyncService) {
         let loaded = crate::matrix::connection::list_loaded(service);
         self.hold_for_window(

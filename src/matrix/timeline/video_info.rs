@@ -1,6 +1,3 @@
-//! Reads the size, duration and a poster frame of an outgoing video with `GStreamer`. Receiving
-//! clients use them to show a preview before play.
-
 use std::time::Duration;
 
 use matrix_sdk::attachment::BaseVideoInfo;
@@ -11,11 +8,9 @@ pub(super) struct VideoProbe {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) duration: Option<Duration>,
-    /// One frame, upright.
     pub(super) poster: gdk_pixbuf::Pixbuf,
 }
 
-/// A frame one second in avoids a black first frame, and short videos use the first frame.
 pub(super) fn poster_position(duration: Option<Duration>) -> Duration {
     match duration {
         Some(length) if length >= Duration::from_secs(3) => Duration::from_secs(1),
@@ -44,11 +39,9 @@ mod desktop {
 
     use super::{poster_position, VideoProbe};
 
-    // Timeout for each probe step.
     const STEP: Duration = Duration::from_secs(8);
 
-    /// `None` on a missing plugin, an unplayable file or a timeout. This blocks, so run it off the
-    /// main thread.
+    /// This blocks, so run it off the main thread.
     pub(in crate::matrix::timeline) fn probe(path: &Path) -> Option<VideoProbe> {
         gst::init().ok()?;
         let uri = glib::filename_to_uri(path, None).ok()?;

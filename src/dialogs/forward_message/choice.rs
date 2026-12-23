@@ -1,5 +1,4 @@
-//! Forward Message logic with no widgets: rows, search, button label, results and result messages.
-
+use gettextrs::gettext;
 use std::cell::Cell;
 use std::collections::HashMap;
 
@@ -7,22 +6,17 @@ use matrix_sdk::ruma::{OwnedTransactionId, TransactionId};
 
 use crate::dialogs::choice_set::{ChoiceSet, Chosen};
 
-/// Most rows the list shows. Typing a name narrows the list to find the rest.
 pub(super) const ROWS: usize = 100;
 
-// Result messages name up to this many conversations. A longer list shows a count instead.
 const NAMED: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Target {
     pub room_id: String,
     pub name: String,
-    /// Canonical alias, or the other user's user ID for a DM. Falls back to the room ID, which also
-    /// separates two conversations that share a name and a handle.
+    /// Canonical alias, or the other user's ID for a DM, else the room ID.
     pub main_handle: String,
     pub shared_name: bool,
-    /// What a search matches: `main_handle` (unless it is the room ID) and the alternate aliases.
-    /// Stored as given, so changing the shown handle doesn't affect it.
     found_by: Vec<String>,
 }
 
@@ -59,12 +53,10 @@ impl Target {
             )
     }
 
-    /// Shown when another conversation has the same name. The name alone can't tell them apart.
     pub(crate) fn detail(&self) -> Option<&str> {
         (self.shared_name && self.main_handle != self.label()).then_some(self.main_handle.as_str())
     }
 
-    /// The name, plus the handle in parentheses when another conversation has the same name.
     pub(crate) fn named(&self) -> String {
         match self.detail() {
             Some(address) => format!("{} ({address})", self.label()),
@@ -72,7 +64,6 @@ impl Target {
         }
     }
 
-    /// The name, or the room ID when the conversation has no name.
     pub(crate) fn label(&self) -> &str {
         if self.name.trim().is_empty() {
             &self.room_id
@@ -88,8 +79,6 @@ impl Chosen for Target {
     }
 }
 
-/// Marks each conversation that shares its name with another, ignoring case. If the handle matches
-/// too, such as two DMs with one user, each handle becomes its room ID.
 pub(super) fn mark_shared_names(targets: &mut [Target]) {
     let mut counts = HashMap::new();
     for target in targets.iter() {
@@ -123,8 +112,7 @@ fn separate_repeats(targets: &mut [Target]) {
     }
 }
 
-/// Returns at most `limit` conversations whose name or handle contains `query`, ignoring case, and
-/// whether more match. A room ID that stands in for a missing handle never matches.
+/// A room ID that stands in for a missing handle never matches.
 pub(super) fn shown<'a>(
     targets: &'a [Target],
     query: &str,
@@ -137,19 +125,13 @@ pub(super) fn shown<'a>(
     (rows, more)
 }
 
-/// `total` counts conversations, `shown` counts list rows, and `more` is true when more match than
-/// the list shows.
 pub(super) fn note(total: usize, shown: usize, more: bool) -> Option<String> {
     if total == 0 {
-        Some(gettextrs::gettext("You have no conversations."))
+        Some(gettext("You have no conversations."))
     } else if shown == 0 {
-        Some(gettextrs::gettext(
-            "No conversation matches this name or address.",
-        ))
+        Some(gettext("No conversation matches this name or address."))
     } else if more {
-        Some(gettextrs::gettext(
-            "Type more of the name to narrow the list",
-        ))
+        Some(gettext("Type more of the name to narrow the list"))
     } else {
         None
     }
@@ -157,9 +139,9 @@ pub(super) fn note(total: usize, shown: usize, more: bool) -> Option<String> {
 
 pub(super) fn forward_label(count: usize) -> String {
     if count == 0 {
-        gettextrs::gettext("Forward")
+        gettext("Forward")
     } else {
-        gettextrs::gettext("Forward to {count}").replace("{count}", &count.to_string())
+        gettext("Forward to {count}").replace("{count}", &count.to_string())
     }
 }
 
@@ -167,7 +149,6 @@ pub(super) fn action_enabled(count: usize, sending: bool) -> bool {
     count > 0 && !sending
 }
 
-/// A start sets `sending` and a second click does nothing.
 pub(super) fn may_start(count: usize, sending: &Cell<bool>) -> bool {
     count > 0 && !sending.replace(true)
 }
@@ -201,9 +182,8 @@ pub(super) fn split(targets: &[Target], worked: &[bool]) -> Sent {
     sent
 }
 
-/// Transaction ID per conversation that hasn't received the message yet. Pressing Forward again
-/// after a lost response reuses the ID and the homeserver stores one message. A conversation that
-/// received it loses its ID. Each dialog has one set.
+/// A retry after a lost response reuses the transaction ID, so the homeserver stores one message. A
+/// conversation that received it loses its ID.
 #[derive(Debug, Default)]
 pub(super) struct SendIds(HashMap<String, OwnedTransactionId>);
 
@@ -233,8 +213,6 @@ pub(super) fn keep_failed(selection: &mut ChoiceSet<Target>, sent: &Sent) {
     selection.keep_only(&failed);
 }
 
-/// Names the conversations that got the message, or counts them when there are many, then names
-/// each conversation that failed.
 pub(super) fn result_statement(done: &[String], failed: &[String]) -> String {
     let mut parts = Vec::new();
     if done.len() > NAMED {
@@ -249,12 +227,10 @@ pub(super) fn result_statement(done: &[String], failed: &[String]) -> String {
         );
     } else if !done.is_empty() {
         parts.push(
-            gettextrs::gettext("You forwarded the message to {names}.")
-                .replace("{names}", &done.join(", ")),
+            gettext("You forwarded the message to {names}.").replace("{names}", &done.join(", ")),
         );
     }
     if failed.len() > NAMED {
-        // Failed conversations stay selected and a count is enough.
         let count_words = u32::try_from(failed.len()).unwrap_or(u32::MAX);
         parts.push(
             gettextrs::ngettext(
@@ -266,22 +242,20 @@ pub(super) fn result_statement(done: &[String], failed: &[String]) -> String {
         );
     } else if !failed.is_empty() {
         parts.push(
-            gettextrs::gettext("Couldn't forward the message to {names}.")
+            gettext("Couldn't forward the message to {names}.")
                 .replace("{names}", &failed.join(", ")),
         );
     }
     parts.join(" ")
 }
 
-/// Names each conversation with [`Target::named`] to keep two failures that share a name distinct.
 pub(super) fn statement_of(sent: &Sent) -> String {
     let named = |list: &[Target]| -> Vec<String> { list.iter().map(Target::named).collect() };
     result_statement(&named(&sent.done), &named(&sent.failed))
 }
 
-/// Which targets got the forward. `None` when the message couldn't be read and nothing went.
-/// A stopped task may have sent some and each counts as failed. The kept send ids make the
-/// retry safe.
+/// `None` when the message couldn't be read and nothing went. A stopped task counts every target as
+/// failed. The kept send IDs make a retry safe.
 pub(super) fn forward_outcome<E>(
     worked: Result<Result<Vec<bool>, E>, crate::support::runtime::Panicked>,
     targets: usize,
@@ -292,19 +266,17 @@ pub(super) fn forward_outcome<E>(
     }
 }
 
-/// When the dialog is closed, there is no dialog to retry from.
 pub(super) fn unreadable_statement(closed: bool) -> String {
     if closed {
-        gettextrs::gettext("Couldn't read the message to forward. Nothing was sent.")
+        gettext("Couldn't read the message to forward. Nothing was sent.")
     } else {
-        gettextrs::gettext("Couldn't read the message to forward. Try again.")
+        gettext("Couldn't read the message to forward. Try again.")
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum LastContent {
     Nothing,
-    /// The crop that was sent, or `None` for the message's own media.
     Content(Option<std::path::PathBuf>),
 }
 

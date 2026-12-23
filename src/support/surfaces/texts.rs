@@ -17,9 +17,6 @@ impl Snapshot {
         Self { mapped }
     }
 
-    /// Every text of every part that came on screen since the snapshot. A widget that
-    /// wasn't mapped then yields all texts under it, including texts another window
-    /// also shows. Each part has its own cap.
     pub(super) fn new_texts(&self) -> Vec<String> {
         let mut texts = Vec::new();
         let mut seen = HashSet::new();
@@ -59,7 +56,6 @@ fn collect_mapped(widget: &gtk::Widget, mapped: &mut HashSet<gtk::Widget>) {
     }
 }
 
-/// Each text a mapped widget under `root` shows, once, in tree order.
 #[cfg(test)]
 pub(super) fn shown_in(root: &gtk::Widget) -> Vec<String> {
     let mut texts = Vec::new();

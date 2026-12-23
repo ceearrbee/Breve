@@ -1,33 +1,22 @@
-//! Tracks which optional endpoints the homeserver serves. Callers ask here before sending.
-//! A "not served" answer is kept for [`NOT_SERVED_FOR`]. The log names the endpoint, never a path.
+//! The log names the endpoint, never a path.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 const NOT_SERVED_FOR: Duration = Duration::from_hours(6);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Endpoint {
-    /// MSC3266, stable in Matrix 1.15.
     RoomSummary,
-    /// `timestamp_to_event`, stable in Matrix 1.6.
     TimestampToEvent,
-    /// MSC2666, stable in Matrix 1.19.
     MutualRooms,
-    /// `/relations`, stable in Matrix 1.3, for stable-poll votes.
     Relations,
-    /// MSC3814, at its unstable path.
     DehydratedDevice,
-    /// MSC4306, at the unstable path.
     ThreadSubscription,
-    /// MSC4140, at the unstable path.
     DelayedEvents,
-    /// MSC4151, stable in Matrix 1.13.
     ReportRoom,
-    /// `GET /rooms/{id}/aliases`.
     LocalAliases,
-    /// `GET /thirdparty/protocols`, the bridged networks.
     ThirdPartyProtocols,
 }
 
@@ -67,16 +56,10 @@ pub(crate) enum Verdict {
     NotServed,
 }
 
-// Each verdict with the time it was first recorded.
 type Verdicts = HashMap<(String, Endpoint), (Verdict, Instant)>;
 
 static VERDICTS: LazyLock<Mutex<Verdicts>> = LazyLock::new(Mutex::default);
 
-fn verdicts() -> MutexGuard<'static, Verdicts> {
-    crate::support::locks::lock(&VERDICTS)
-}
-
-// A "not served" verdict older than `NOT_SERVED_FOR` is unknown again.
 fn live(entry: Option<&(Verdict, Instant)>, now: Instant) -> Option<Verdict> {
     let &(verdict, since) = entry?;
     let expired =
@@ -86,7 +69,7 @@ fn live(entry: Option<&(Verdict, Instant)>, now: Instant) -> Option<Verdict> {
 
 pub(crate) fn verdict(homeserver: &str, endpoint: Endpoint) -> Option<Verdict> {
     live(
-        verdicts().get(&(homeserver.to_owned(), endpoint)),
+        crate::support::locks::lock(&VERDICTS).get(&(homeserver.to_owned(), endpoint)),
         Instant::now(),
     )
 }
@@ -103,8 +86,6 @@ pub(crate) fn not_served(homeserver: &str, endpoint: Endpoint) -> bool {
     verdict(homeserver, endpoint) == Some(Verdict::NotServed)
 }
 
-// Returns true for a "not served" that wasn't in force before. A repeat keeps its first time
-// and still expires.
 fn record_at(
     verdicts: &mut Verdicts,
     key: (String, Endpoint),
@@ -121,7 +102,7 @@ fn record_at(
 
 pub(crate) fn record(homeserver: &str, endpoint: Endpoint, verdict: Verdict) -> bool {
     let first = record_at(
-        &mut verdicts(),
+        &mut crate::support::locks::lock(&VERDICTS),
         (homeserver.to_owned(), endpoint),
         verdict,
         Instant::now(),
@@ -136,9 +117,8 @@ pub(crate) fn record(homeserver: &str, endpoint: Endpoint, verdict: Verdict) -> 
     first
 }
 
-/// `M_UNRECOGNIZED` means no route. `M_NOT_FOUND` doesn't: a room summary gives it for a room the
-/// user can't see. The spec requires only `errcode`, and ruma reads a body without `error` as plain
-/// JSON, which counts too.
+/// `M_NOT_FOUND` doesn't mean no route: a room summary gives it for a room the user can't see.
+/// `M_UNRECOGNIZED` does, even with only `errcode`.
 pub(crate) fn is_unrecognized(error: &matrix_sdk::HttpError) -> bool {
     use matrix_sdk::ruma::api::error::{ErrorBody, ErrorKind};
     if matches!(error.client_api_error_kind(), Some(ErrorKind::Unrecognized)) {

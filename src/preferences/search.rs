@@ -1,5 +1,3 @@
-//! The search of Settings, through `dialogs::sidebar_search`.
-
 use adw::subclass::prelude::*;
 
 impl super::imp::Preferences {
@@ -19,7 +17,6 @@ impl super::imp::Preferences {
             if let Some(name) = page.name() {
                 window.show_page(&name);
             }
-            // A narrow window shows the page also where it was selected.
             window.imp().split.set_show_content(true);
         });
     }

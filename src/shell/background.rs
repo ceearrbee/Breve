@@ -1,16 +1,12 @@
-//! The background portal lists Breve in GNOME's background-apps menu while no window is open and
-//! writes the login autostart entry. Used at start, on window close and by the Settings switch.
-
 #[cfg(unix)]
 use ashpd::desktop::background::{BackgroundProxy, BackgroundRequestOptions};
+#[cfg(unix)]
+use gettextrs::gettext;
 
-// `granted` is what `ask` returns.
 fn opens_at_login(asked: bool, granted: Option<bool>) -> bool {
     asked && granted == Some(true)
 }
 
-/// Requests background running, plus login autostart if `auto_start`. `missed` runs on the GTK
-/// thread when autostart isn't on after all, and gets true if the user refused it.
 pub(crate) fn request(auto_start: bool, missed: impl FnOnce(bool) + 'static) {
     glib::spawn_future_local(async move {
         let granted = crate::support::runtime::spawn_tokio(ask(auto_start))
@@ -23,7 +19,6 @@ pub(crate) fn request(auto_start: bool, missed: impl FnOnce(bool) + 'static) {
     });
 }
 
-/// Asks again for what the login switch says. A refusal turns the switch off.
 pub(crate) fn renew() {
     request(crate::settings::open_at_login(), |refused| {
         if refused {
@@ -32,11 +27,10 @@ pub(crate) fn renew() {
     });
 }
 
-// `Some(true)` if autostart is on, `Some(false)` if the user refused, `None` if it isn't on for
-// another reason, such as a login entry that the portal couldn't write.
+// `Some(false)` if the user refused autostart, `None` if it is off for another reason.
 #[cfg(unix)]
 async fn ask(auto_start: bool) -> Option<bool> {
-    let reason = gettextrs::gettext("Keeping Breve running to receive messages");
+    let reason = gettext("Keeping Breve running to receive messages");
     let own = as_breve().await;
     // A start with no profile named opens the default one. D-Bus activation would open Main.
     let program = crate::profile::launcher::Install::detect()
@@ -56,10 +50,8 @@ async fn ask(auto_start: bool) -> Option<bool> {
     granted_of(answer.await.map(|answer| answer.auto_start()))
 }
 
-// The portal names the login entry after the launcher that started this process, and a named
-// profile has its own launcher. Registered as Breve, every profile shares one entry. `None` in a
-// Flatpak, which needs none of this, on a portal before 1.19.3 and with no desktop file installed.
-// A refused registration can spoil its connection, so this one isn't the one other portals use.
+// The portal names the login entry after each profile's launcher. Registered as Breve, all profiles
+// share one. A refused registration can spoil its connection, so don't reuse it for other portals.
 #[cfg(unix)]
 async fn as_breve() -> Option<BackgroundProxy> {
     if ashpd::is_sandboxed() {

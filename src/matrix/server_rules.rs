@@ -1,4 +1,3 @@
-//! The account's push rules for Server Rules, minus single-room rules and keywords.
 //! The spec lets a client change a default rule's actions but not its conditions.
 
 use matrix_sdk::ruma::push::{
@@ -14,7 +13,7 @@ pub(crate) struct ServerRule {
     pub(crate) id: String,
     pub(crate) enabled: bool,
     pub(crate) actions: RuleActions,
-    /// A write keeps the sound name (a call rule rings) and any action the switches don't show.
+    /// Actions the switches don't show, and the sound name (a call rule rings). A write keeps them.
     pub(crate) held: Vec<Action>,
 }
 
@@ -34,8 +33,6 @@ impl RuleActions {
         }
     }
 
-    /// The switches as [`Self::actions`] writes them, where no notification turns the other two
-    /// off.
     pub(crate) fn written(self) -> Self {
         if self.notify {
             self
@@ -44,7 +41,6 @@ impl RuleActions {
         }
     }
 
-    /// Without notify there is no action: sound and highlight need it.
     pub(crate) fn actions(self, held: &[Action]) -> Vec<Action> {
         if !self.notify {
             return Vec::new();
@@ -67,14 +63,12 @@ impl RuleActions {
     }
 }
 
-// Whether a switch controls `action`. A write sets it from the switch.
 fn shown(action: &Action) -> bool {
     action.should_notify()
         || action.sound().is_some()
         || matches!(action, Action::SetTweak(Tweak::Highlight(_)))
 }
 
-// Default rules that keep events quiet. Their switch is all they have.
 const QUIET_RULES: [&str; 6] = [
     ".m.rule.master",
     ".m.rule.suppress_notices",
@@ -88,7 +82,6 @@ pub(crate) fn has_actions(id: &str) -> bool {
     !QUIET_RULES.contains(&id)
 }
 
-/// Skips single-room rules (an ID that is a room ID) and keyword rules.
 pub(crate) fn rules_of(ruleset: &Ruleset) -> Vec<ServerRule> {
     ruleset
         .iter()
@@ -97,9 +90,7 @@ pub(crate) fn rules_of(ruleset: &Ruleset) -> Vec<ServerRule> {
             let kind = match rule {
                 AnyPushRuleRef::Override(_) => RuleKind::Override,
                 AnyPushRuleRef::Underride(_) => RuleKind::Underride,
-                // A keyword has its own group, while a predefined content rule is listed.
                 AnyPushRuleRef::Content(_) if id.starts_with('.') => RuleKind::Content,
-                // The rule of one room or one person, and kinds Breve does not show.
                 _ => return None,
             };
             (!id.starts_with('!')).then(|| ServerRule {
@@ -135,7 +126,6 @@ pub(crate) async fn set_server_rule(
         .map_err(Failure::from)
 }
 
-/// The SDK has a call for underride rules only.
 pub(crate) async fn set_rule_actions(
     client: &Client,
     rule: &ServerRule,
@@ -147,7 +137,6 @@ pub(crate) async fn set_rule_actions(
         rule.id.clone(),
         wanted.actions(&rule.held),
     );
-    // Short retry: the row waits for the answer.
     client
         .send(request)
         .with_request_config(matrix_sdk::config::RequestConfig::short_retry())
@@ -307,8 +296,7 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_switch_writes_one_rule() {
         use wiremock::matchers::{method, path, path_regex};
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         wiremock::Mock::given(method("PUT"))
             .and(path(
                 "/_matrix/client/v3/pushrules/global/override/.m.rule.is_user_mention/enabled",
@@ -337,8 +325,7 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_actions_go_to_rule() {
         use wiremock::matchers::{body_json, method, path};
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         wiremock::Mock::given(method("PUT"))
             .and(path(
                 "/_matrix/client/v3/pushrules/global/override/.m.rule.is_user_mention/actions",

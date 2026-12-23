@@ -1,6 +1,4 @@
-//! The Manage tab of a space, for a user who can ban in at least one of its rooms. It covers users
-//! to check, rooms with their risks, and bans. A switch shows them as a list, table or grid.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -14,13 +12,9 @@ use crate::models::RoomObject;
 pub(crate) struct ManageData {
     pub rooms: Vec<RoomFacts>,
     pub checks: Vec<Check>,
-    /// Rooms in the space that the user isn't in. Nobody here can see their members.
     pub not_in: usize,
-    /// Children this read covered; Show More or a join triggers a new read.
     pub ids: std::collections::HashSet<String>,
-    /// Joined rooms among `ids` at the read. A join or leave triggers a new read.
     pub joined: std::collections::HashSet<String>,
-    /// Member lists came from the homeserver, not only this device.
     pub full: bool,
 }
 
@@ -38,7 +32,6 @@ impl SpaceView {
                 .imp()
                 .bans_list
                 .set_visible(toggle.is_active())));
-        // Once, at construction. The views refill at each load.
         imp.rooms_table
             .connect_activate(weak!(self as view, move |table, position| {
                 let id = table
@@ -81,12 +74,9 @@ impl SpaceView {
         imp.bans_toggle.set_active(false);
     }
 
-    /// Reads four rooms at a time. A user who lost power goes to Home with a toast. Page loads
-    /// read local member lists for the badge meanwhile. `again` rereads after the user's change.
     pub(super) fn start_manage(&self, space: &RoomObject, again: bool) {
         let imp = self.imp();
         let Some(data) = imp.children.borrow().clone() else {
-            // The page reloads and the next load reads Manage again.
             imp.manage.replace(None);
             return;
         };
@@ -155,9 +145,7 @@ impl SpaceView {
                 imp.sections.set_visible_child_name("home");
                 crate::support::widgets::toast_near(
                     self,
-                    &gettextrs::gettext(
-                        "You no longer have permission to ban members in this space.",
-                    ),
+                    &gettext("You no longer have permission to ban members in this space."),
                 );
             }
             return;
@@ -168,7 +156,8 @@ impl SpaceView {
         let data = Rc::new(data);
         imp.manage.replace(Some(data.clone()));
         self.draw_manage_list(&data);
-        self.fill_tables(&data);
+        self.fill_rooms_table(&data.rooms);
+        self.fill_member_grid(&data.rooms);
     }
 
     fn draw_manage_list(&self, data: &ManageData) {
@@ -176,7 +165,7 @@ impl SpaceView {
         imp.check_list.remove_all();
         if data.checks.is_empty() {
             imp.check_list
-                .append(&crate::support::widgets::note_row(&gettextrs::gettext(
+                .append(&crate::support::widgets::note_row(&gettext(
                     "Nobody to check",
                 )));
         }
@@ -206,7 +195,7 @@ impl SpaceView {
         }
         let bans: usize = data.rooms.iter().map(|room| room.bans.len()).sum();
         imp.bans_heading
-            .set_label(&gettextrs::gettext("Bans · {count}").replace("{count}", &bans.to_string()));
+            .set_label(&gettext("Bans · {count}").replace("{count}", &bans.to_string()));
         imp.bans_list.remove_all();
         for room in &data.rooms {
             for ban in &room.bans {

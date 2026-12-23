@@ -1,5 +1,5 @@
-//! Background image of one conversation, one provider rule per tab class.
-//! The scroller draws it. The list is as tall as its messages and would scroll the image away.
+//! The scroller draws the image. The list is as tall as its messages and would scroll the image
+//! away.
 
 use super::providers::{install, Layer};
 use crate::support::i18n::N_;
@@ -10,15 +10,13 @@ pub(crate) const FITS: &[(&str, &str)] = &[
     ("tile", N_("Repeat the picture")),
 ];
 
-// Digest of the room ID. A CSS class can't contain `!` or `:`.
+// A CSS class can't contain `!` or `:`, hence the digest of the room ID.
 pub(crate) fn background_class(room_id: &str) -> String {
     format!("room-bg-{:016x}", super::zoom::fnv1a(room_id))
 }
 
-// Long edge of a stored image, the width of a pane on a 5K display.
 const MAX_IMAGE_EDGE: i32 = 2560;
 
-/// Reloads the whole layer in one read and one provider load. Low-performance mode loads it empty.
 pub(crate) fn apply_room_backgrounds() {
     let css = if crate::support::performance::active() {
         String::new()
@@ -40,7 +38,6 @@ fn oversized(width: i32, height: i32) -> bool {
 // Larger files are re-encoded even if small in pixels, as CSS decodes them whole on the GTK thread.
 const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 
-/// Scales `bytes` so the long edge is at most [`MAX_IMAGE_EDGE`], but keeps a small image as is.
 /// `None` if the size can't be read or the image is too large to decode.
 pub(crate) fn fit_image(bytes: Vec<u8>) -> Option<Vec<u8>> {
     let (width, height) = crate::models::header_size(&bytes)?;
@@ -50,7 +47,6 @@ pub(crate) fn fit_image(bytes: Vec<u8>) -> Option<Vec<u8>> {
     fitted(&bytes)
 }
 
-// Scales to `MAX_IMAGE_EDGE` and encodes as JPEG at quality 90, or PNG if it has alpha.
 fn fitted(bytes: &[u8]) -> Option<Vec<u8>> {
     let pixbuf = crate::models::pixbuf_capped(bytes, MAX_IMAGE_EDGE)?;
     let pixbuf = pixbuf.apply_embedded_orientation().unwrap_or(pixbuf);
@@ -69,7 +65,7 @@ fn modified(path: &str) -> u128 {
         .map_or(0, |since| since.as_nanos())
 }
 
-// Each rule includes the file's revision. A new image at the same path therefore changes the sheet.
+// The file's revision is in each rule, so a new image at the same path changes the sheet.
 fn backgrounds_css(
     rooms: &[(String, String, String, bool)],
     revision: impl Fn(&str) -> u128,
@@ -85,7 +81,6 @@ fn backgrounds_css(
 }
 
 const VEIL: f32 = 0.66;
-// Share of window color with the veil off. Text over a photo needs some.
 const MIN_VEIL: f32 = 0.3;
 
 const fn veil_alpha(veil: bool) -> f32 {
@@ -122,8 +117,6 @@ fn room_css(room_id: &str, path: &str, fit: &str, veil: bool) -> String {
     )
 }
 
-// The image again in the header of each skin that draws it as a scene. It fades to the
-// `<skin>_scene_fade` color, with a `MIN_VEIL` wash under the title.
 fn scene_css(class: &str, uri: &str) -> String {
     use std::fmt::Write as _;
 

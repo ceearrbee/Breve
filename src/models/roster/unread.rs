@@ -8,7 +8,6 @@ use super::Roster;
 use crate::models::RoomObject;
 
 impl Roster {
-    /// Calls `f` with the unread total when rooms change, at most once per main loop turn.
     pub(crate) fn connect_unread_total(&self, f: impl Fn(u32) + 'static) {
         let queued = Rc::new(Cell::new(false));
         let f = Rc::new(f);
@@ -26,8 +25,7 @@ impl Roster {
         });
     }
 
-    /// Emits `items-changed` for `room` so each list and the unread total re-read it. A read on
-    /// this device changes the counts, and sync doesn't always send a diff for it.
+    /// A read on this device changes the counts, and sync doesn't always send a diff for it.
     pub(crate) fn touch(&self, room: &RoomObject) {
         if let Some(index) = self.store.find(room) {
             self.store.items_changed(index, 1, 1);
@@ -35,13 +33,10 @@ impl Roster {
     }
 }
 
-/// Unread count, or the mention count if muted, for space badges and tree branches.
 pub(crate) fn counted_unread(room: &RoomObject) -> u32 {
     crate::domain::unread::counted(room.unread_count(), room.mention_count(), room.is_muted())
 }
 
-/// Unread total of the rooms in `model`. A muted room adds only its mentions, and invites
-/// and spaces are skipped.
 pub(crate) fn total_of(model: &impl IsA<gio::ListModel>) -> u32 {
     crate::domain::unread::total(
         model

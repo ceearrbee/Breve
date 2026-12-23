@@ -1,8 +1,5 @@
-//! Export form choices and their rules. Only a web page holds images and files. Pure.
-
 use super::ExportFormat;
 
-/// Which attachments the page embeds a copy of. The rest stay links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Include {
     #[default]
@@ -20,7 +17,6 @@ pub(crate) enum Cap {
 }
 
 impl Cap {
-    /// `None` for no limit.
     pub(crate) fn bytes(self) -> Option<u64> {
         match self {
             Self::Mb25 => Some(25_000_000),
@@ -63,7 +59,6 @@ impl Default for ExportOptions {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fetch {
     Download,
-    /// Over the limit, so the file stays a link.
     OverCap,
 }
 
@@ -72,7 +67,6 @@ impl ExportOptions {
         self.format == ExportFormat::Html
     }
 
-    /// `None` if the export holds no file.
     pub(crate) fn files(self) -> Option<Media> {
         (self.offers_files() && self.media.include != Include::None).then_some(self.media)
     }
@@ -82,7 +76,6 @@ impl ExportOptions {
             .map_or(Packaging::OnePage, |media| media.packaging)
     }
 
-    /// A target with no local path can't have a folder beside it, so the page holds the files.
     pub(crate) fn for_target(mut self, local: bool) -> Self {
         if !local && self.media.packaging == Packaging::PageAndFolder {
             self.media.packaging = Packaging::OnePage;
@@ -90,7 +83,7 @@ impl ExportOptions {
         self
     }
 
-    /// Page-and-folder output needs a folder pick, and a sandbox grants nothing else.
+    /// Page-and-folder output needs a folder pick, as a sandbox grants nothing else.
     pub(crate) fn asks_for_folder(self) -> bool {
         self.packaging() == Packaging::PageAndFolder
     }
@@ -111,7 +104,6 @@ impl ExportOptions {
         }
     }
 
-    /// A file with no stated size downloads, and [`Self::after`] decides.
     pub(crate) fn before(self, stated: Option<u64>) -> Fetch {
         stated.map_or(Fetch::Download, |size| self.after(size))
     }

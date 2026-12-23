@@ -4,7 +4,8 @@
 //! An icon-only control must carry a name a screen reader can read.
 //! A tooltip doesn't count, because Orca speaks it as a description and not as a name.
 
-use std::path::{Path, PathBuf};
+mod common;
+use common::{files, root};
 
 const CONTROLS: [&str; 4] = ["Button", "ToggleButton", "MenuButton", "SplitButton"];
 
@@ -13,30 +14,6 @@ struct Unnamed {
     file: String,
     line: usize,
     control: String,
-}
-
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn blueprints(root: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut stack = vec![root.join("src")];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().is_some_and(|e| e == "blp") {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    found
 }
 
 // Brace-matched body of the block at `open`; nested blocks stay with their control.
@@ -129,7 +106,7 @@ fn icon_only_controls_named() {
     let root = root();
     let mut unnamed = Vec::new();
     let mut scanned = 0;
-    for path in blueprints(&root) {
+    for path in files(&root.join("src"), &["blp"]) {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
@@ -275,33 +252,13 @@ fn unnamed_rust_controls(file: &str, text: &str) -> Vec<String> {
     found
 }
 
-fn rust_sources(root: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut stack = vec![root.join("src")];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    found
-}
-
 // Rust-built icon buttons need a name too; `support::widgets::name_control` sets name and tooltip.
 #[test]
 fn rust_icon_buttons_named() {
     let root = root();
     let mut unnamed = Vec::new();
     let mut scanned = 0;
-    for path in rust_sources(&root) {
+    for path in files(&root.join("src"), &["rs"]) {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };

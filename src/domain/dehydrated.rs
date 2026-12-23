@@ -1,19 +1,17 @@
-//! Rules for Receive Messages While Signed Out (MSC3814): switch state and its text. SDK calls are
-//! in `crate::matrix::dehydrated`. A dehydrated device is a virtual device the homeserver holds.
-//! The SDK renews it weekly while Breve runs. After a restart, renewing needs the recovery key.
+//! Receive Messages While Signed Out (MSC3814). The SDK renews the device weekly while Breve runs.
+//! After a restart, renewing needs the recovery key.
+
+use gettextrs::gettext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Standing {
-    /// This account didn't turn it on here.
     Off,
     Renewing,
-    /// On, but Breve hasn't renewed the device since it started. The homeserver's copy ages
-    /// until the user renews it.
+    /// The homeserver's copy ages until the user renews it.
     Stale,
 }
 
-/// `turned_on_by` is the user ID that turned it on (empty if none), `user` the session's user ID,
-/// and `renewing` whether this run is renewing the device.
+/// `turned_on_by` is a user ID, empty if none.
 pub(crate) fn standing(turned_on_by: &str, user: &str, renewing: bool) -> Standing {
     if turned_on_by.is_empty() || turned_on_by != user {
         Standing::Off
@@ -35,29 +33,26 @@ impl Standing {
 
     pub(crate) fn subtitle(self) -> String {
         match self {
-            Self::Off => gettextrs::gettext(
+            Self::Off => gettext(
                 "Your homeserver receives message keys for you while all your devices are signed out. Needs your recovery key.",
             ),
             Self::Renewing => {
-                gettextrs::gettext("On. Renewed weekly while the app is running.")
+                gettext("On. Renewed weekly while the app is running.")
             }
-            Self::Stale => gettextrs::gettext(
+            Self::Stale => gettext(
                 "On. Not renewed since startup. Renew it with your recovery key.",
             ),
         }
     }
 }
 
-/// Whether to show the settings group: recovery is on and unlocked on this device, and the
-/// homeserver supports the endpoint. `supported` is `None` while unknown.
 pub(crate) fn offered(recovery_ready: bool, supported: Option<bool>) -> bool {
     recovery_ready && supported == Some(true)
 }
 
-/// `imported` is the number of room keys that rehydrating the earlier device gave.
 pub(crate) fn started_message(imported: usize) -> String {
     if imported == 0 {
-        return gettextrs::gettext("Done. Your homeserver now receives message keys for you.");
+        return gettext("Done. Your homeserver now receives message keys for you.");
     }
     crate::support::i18n::ngettext(
         "Done. Imported {n} key from the previous device.",

@@ -1,6 +1,6 @@
-//! Parses a widget from untyped room state. A removed widget has empty content, which a typed
-//! deserialize can't tell from malformed content. Fields are optional on a `serde_json::Value`.
+//! A removed widget has empty content, which a typed deserialize can't tell from malformed content.
 
+use gettextrs::gettext;
 use serde_json::Value;
 
 use super::kind::{classify, is_call_type, WidgetKind};
@@ -9,15 +9,14 @@ const MAX_NAME: usize = 96;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RoomWidget {
-    /// Identity of the widget. The content `id` is an attacker-controlled legacy mirror that drifts
-    /// in old rooms.
+    /// The state key is the identity. The content `id` is an attacker-controlled legacy mirror that
+    /// drifts in old rooms.
     pub state_key: String,
     pub url: String,
     pub widget_type: String,
     pub name: String,
     pub title: Option<String>,
     pub data: Value,
-    /// Sender of the state event. Stripped state has none.
     pub sender: Option<String>,
     pub timestamp: Option<u64>,
 }
@@ -27,7 +26,6 @@ impl RoomWidget {
         classify(&self.widget_type)
     }
 
-    /// Exact type match, not [`Self::kind`].
     pub(crate) fn is_call(&self) -> bool {
         is_call_type(&self.widget_type)
     }
@@ -35,7 +33,7 @@ impl RoomWidget {
     pub(crate) fn kind_label(&self) -> String {
         self.kind()
             .label()
-            .map_or_else(|| clean(&self.widget_type), gettextrs::gettext)
+            .map_or_else(|| clean(&self.widget_type), gettext)
     }
 }
 
@@ -74,7 +72,6 @@ pub(crate) fn parse_widget(
     })
 }
 
-// Fallback order: `name`, `title`, `data.title`, the kind's label, the type string.
 fn resolve_name(content: &Value, widget_type: &str, title: Option<&str>, data: &Value) -> String {
     let from_content = text(content, "name")
         .map(|n| clean(&n))
@@ -85,7 +82,7 @@ fn resolve_name(content: &Value, widget_type: &str, title: Option<&str>, data: &
     from_content
         .or_else(|| title.map(str::to_owned))
         .or(from_data)
-        .or_else(|| classify(widget_type).label().map(gettextrs::gettext))
+        .or_else(|| classify(widget_type).label().map(gettext))
         .unwrap_or_else(|| clean(widget_type))
 }
 
@@ -119,8 +116,6 @@ pub(crate) fn widget_content(
     })
 }
 
-/// `existing` with the ID, type, URL and name replaced; `data`, the creator and unknown keys stay.
-/// With no live content, builds a new widget's content.
 pub(crate) fn changed_content(
     existing: Option<&Value>,
     state_key: &str,
@@ -144,7 +139,6 @@ pub(crate) fn changed_content(
     Value::Object(out)
 }
 
-/// Moves the widgets in `top` (the layout's pinned ones) to the front, in order.
 pub(crate) fn apply_layout(widgets: Vec<RoomWidget>, top: &[&str]) -> Vec<RoomWidget> {
     let rank = |widget: &RoomWidget| {
         top.iter()
@@ -169,8 +163,7 @@ fn not_empty(s: &str) -> bool {
     !s.is_empty()
 }
 
-// Strips control characters from attacker-controlled text and caps its length. A right-to-left
-// override can spoof a URL. The label also sets `use-markup: false`.
+// A right-to-left override can spoof a URL. The label must also set `use-markup: false`.
 fn clean(raw: &str) -> String {
     let stripped: String = raw
         .chars()

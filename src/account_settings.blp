@@ -48,6 +48,18 @@ template $AccountPages: Adw.Bin {
         styles ["property"]
       }
 
+      Adw.ActionRow share_row {
+        title: _("Share your link");
+        subtitle: _("People with a Matrix account can use it to message you");
+        activatable: true;
+
+        [suffix]
+        Gtk.Image {
+          icon-name: "go-next-symbolic";
+          accessible-role: presentation;
+        }
+      }
+
       // The extended profile (MSC4133). Hidden until the support check answers, greyed out
       // where the homeserver doesn't accept the write.
       Adw.SwitchRow time_zone_row {
@@ -57,7 +69,7 @@ template $AccountPages: Adw.Bin {
       }
     }
 
-    // Rooms where you use your own name or picture; rows are built in room_profiles.rs.
+    // Rooms where you use your own name or picture. Rows are built in room_profiles.rs.
     Adw.PreferencesGroup room_profiles_group {
       title: _("Per-Room Profiles");
       description: _("Rooms where you use a custom name or picture");
@@ -113,7 +125,7 @@ template $AccountPages: Adw.Bin {
     Adw.PreferencesGroup {
       title: _("Sign-in");
 
-      // Shown for a homeserver that has its own passwords; an OAuth homeserver manages them itself.
+      // Shown for a homeserver that has its own passwords. An OAuth homeserver manages them itself.
       Adw.ActionRow password_row {
         title: _("Password");
         activatable-widget: change_password_button;
@@ -198,6 +210,7 @@ template $AccountPages: Adw.Bin {
 Adw.PreferencesPage devices_page {
   Adw.PreferencesGroup sessions_group {
     title: _("Devices");
+    description: _("Verify each device you use, so your contacts know it's yours. Sign out of any you don't recognize.");
 
     Gtk.ListBox sessions_list {
       selection-mode: none;

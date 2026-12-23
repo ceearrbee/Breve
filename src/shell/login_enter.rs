@@ -1,6 +1,3 @@
-//! Enter in a sign-in field starts the form's current sign-in method. In the password form, an
-//! empty field gets focus first.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Enter {
     Nothing,
@@ -10,8 +7,6 @@ pub(super) enum Enter {
     Password,
 }
 
-/// `homeserver` is false when the field is empty or a sign-in is running. `account_shown` means
-/// the password form is visible. `browser_offered` means the browser button is visible.
 pub(super) fn enter_step(
     homeserver: bool,
     account_shown: bool,

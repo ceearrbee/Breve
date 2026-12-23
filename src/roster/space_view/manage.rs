@@ -1,8 +1,6 @@
-//! A space manager can mark a room suggested or remove it. A suggested room leads the unjoined
-//! rooms for a member.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use gtk::gio;
 
@@ -13,32 +11,21 @@ const CHILD_GROUP: &str = "child";
 fn child_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     let moves = gio::Menu::new();
-    moves.append(Some(&gettextrs::gettext("Move _Up")), Some("child.move-up"));
-    moves.append(
-        Some(&gettextrs::gettext("Move _Down")),
-        Some("child.move-down"),
-    );
-    moves.append(
-        Some(&gettextrs::gettext("_Suggest to Members")),
-        Some("child.suggest"),
-    );
+    moves.append(Some(&gettext("Move _Up")), Some("child.move-up"));
+    moves.append(Some(&gettext("Move _Down")), Some("child.move-down"));
+    moves.append(Some(&gettext("_Suggest to Members")), Some("child.suggest"));
     menu.append_section(None, &moves);
     let end = gio::Menu::new();
-    end.append(
-        Some(&gettextrs::gettext("_Remove from Space…")),
-        Some("child.remove"),
-    );
+    end.append(Some(&gettext("_Remove from Space…")), Some("child.remove"));
     menu.append_section(None, &end);
     menu
 }
 
 impl SpaceView {
-    /// A manager gets one menu button with Move Up, Move Down, Suggest to Members and Remove.
-    /// Anyone who can see the page sees a mark on a suggested room.
     pub(super) fn add_manage_controls(&self, row: &adw::ActionRow, child_id: &str) {
         let suggested = self.imp().suggested.borrow().contains(child_id);
         if suggested {
-            let mark = gtk::Label::new(Some(&gettextrs::gettext("Suggested")));
+            let mark = gtk::Label::new(Some(&gettext("Suggested")));
             mark.set_valign(gtk::Align::Center);
             mark.add_css_class("dimmed");
             row.add_suffix(&mark);
@@ -56,13 +43,12 @@ impl SpaceView {
         let title = row.title();
         crate::support::widgets::name_control(
             &button,
-            &gettextrs::gettext("{room} menu").replace("{room}", &title),
+            &gettext("{room} menu").replace("{room}", &title),
         );
         button.insert_action_group(CHILD_GROUP, Some(&group));
         row.add_suffix(&button);
     }
 
-    // `(position, last position)` in the room's list.
     fn place_of(&self, child_id: &str) -> Option<(usize, usize)> {
         let groups = self.imp().room_groups.borrow();
         crate::domain::child_order::locate(&groups, child_id)
@@ -115,11 +101,11 @@ impl SpaceView {
         };
         crate::support::widgets::confirm(
             self,
-            &gettextrs::gettext("Remove this room from the space?"),
-            &gettextrs::gettext(
+            &gettext("Remove this room from the space?"),
+            &gettext(
                 "The room and its members won't be affected, but it will no longer appear in this space.",
             ),
-            &gettextrs::gettext("Remove"),
+            &gettext("Remove"),
             weak!(self as view, move || {
                     let Some(sdk_space) = space.room() else {
                         return;
@@ -130,7 +116,7 @@ impl SpaceView {
                     let space = space.clone();
                     crate::moderation::write_then(
                         &view,
-                        gettextrs::gettext("Breve can't change this space."),
+                        gettext("Breve can't change this space."),
                         async move {
                             let client = sdk_space.client();
                             crate::matrix::remove_room_from_space(
@@ -188,7 +174,6 @@ impl SpaceView {
             }));
     }
 
-    // The page reloads after the adds.
     fn present_add(&self, spaces: bool) {
         let Some(space) = self.shown_sdk_space() else {
             return;
@@ -220,8 +205,7 @@ impl SpaceView {
         self.imp().invite_button.set_visible(can_invite);
     }
 
-    // Redraws with the new keys from the page's own lists. The new position shows before the
-    // homeserver sends the events back.
+    // The new position shows before the homeserver sends the events back.
     fn move_child(&self, child_id: &str, down: bool) {
         let imp = self.imp();
         let Some(space) = imp.space.borrow().clone() else {
@@ -239,7 +223,6 @@ impl SpaceView {
         let Some(edits) = edits else {
             return;
         };
-        // A second move waits for the first, which the keys of the page depend on.
         if imp.reordering.replace(true) {
             return;
         }
@@ -252,12 +235,12 @@ impl SpaceView {
                 if let Err(error) = &result {
                     crate::moderation::report_failure(
                         view,
-                        &gettextrs::gettext("Breve can't change this space."),
+                        &gettext("Breve can't change this space."),
                         error,
                     );
                 }
-                // A refusal can leave some keys changed. The page reloads the space from its
-                // source. A move that was sent shows now.
+                // A refusal can leave some keys changed, so the page reloads the space from its
+                // source.
                 if !view.is_showing(&space) {
                     return;
                 }
@@ -294,10 +277,9 @@ impl SpaceView {
         let Ok(child) = matrix_sdk::ruma::OwnedRoomId::try_from(child_id) else {
             return;
         };
-        // The page reads the mark again from the space, after a write or a refusal.
         crate::moderation::write_then(
             self,
-            gettextrs::gettext("Breve can't change this space."),
+            gettext("Breve can't change this space."),
             async move { crate::matrix::set_child_suggested(&sdk_space, &child, suggested).await },
             move |view| view.reload_if_shown(&space),
         );

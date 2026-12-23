@@ -1,6 +1,3 @@
-//! Implements the avatar mode of `AnimatedPaintable`. The paintable is already a square crop and
-//! `adw::Avatar` draws it as is. It can also hold the first frame.
-
 use gtk::gdk;
 use gtk::graphene;
 use gtk::prelude::*;
@@ -8,7 +5,6 @@ use gtk::subclass::prelude::*;
 
 use super::AnimatedPaintable;
 
-// Centered rectangle that covers a `width` x `height` box, as `[x, y, width, height]`.
 fn cover_rect(frame_width: f64, frame_height: f64, width: f64, height: f64) -> [f64; 4] {
     if frame_width <= 0.0 || frame_height <= 0.0 {
         return [0.0, 0.0, width, height];
@@ -50,7 +46,6 @@ pub(super) fn snapshot_cover(
 }
 
 impl AnimatedPaintable {
-    /// Square avatar paintable; `playing` false holds the first frame.
     pub(crate) fn new_avatar(
         animation: &gdk_pixbuf::PixbufAnimation,
         source: &glib::Bytes,
@@ -63,7 +58,6 @@ impl AnimatedPaintable {
         obj
     }
 
-    /// Called on a live change of the motion setting.
     pub(crate) fn set_motion(&self, play: bool) {
         self.set_playing(play);
         if play {

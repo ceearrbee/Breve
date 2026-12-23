@@ -1,6 +1,5 @@
-//! Rows about the user in a request: the user ID (copies on click) and each shared room.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk::Client;
 
@@ -16,8 +15,6 @@ pub(super) fn user_id_row(title: &str, user_id: &UserId) -> adw::ActionRow {
     row
 }
 
-/// A line with the count, then a row per room. The query costs a request, so it runs on the first
-/// expand.
 pub(super) fn add_mutual_rooms(row: &adw::ExpanderRow, client: &Client, user_id: &OwnedUserId) {
     let loading = loading_row();
     row.add_row(&loading);
@@ -30,17 +27,16 @@ pub(super) fn add_mutual_rooms(row: &adw::ExpanderRow, client: &Client, user_id:
             row.remove(&loading);
             let result = result.unwrap_or(MutualRooms::Unknown);
             row.add_row(&fact_row(
-                &gettextrs::gettext("Rooms in common"),
+                &gettext("Rooms in common"),
                 &mutual_label(&result),
             ));
             let MutualRooms::Rooms(rooms) = result else {
                 return;
             };
-            // A bot or an admin can share thousands of rooms, so this shows a page at a time.
             crate::support::paged::append_paged(
                 row,
                 std::rc::Rc::new(rooms),
-                &gettextrs::gettext("Show More Rooms"),
+                &gettext("Show More Rooms"),
                 std::rc::Rc::new(move |room: &crate::matrix::MutualRoom| {
                     crate::shell::mutual_rooms::room_row(&client, room, |_| {}).upcast()
                 }),

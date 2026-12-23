@@ -1,3 +1,5 @@
+use gettextrs::gettext;
+
 use super::*;
 
 #[test]
@@ -49,7 +51,7 @@ fn new_space_clears_previous_permissions() {
 }
 
 fn rows_of(list: &gtk::ListBox) -> Vec<adw::ActionRow> {
-    let loading = gettextrs::gettext("Loading…");
+    let loading = gettext("Loading…");
     let children = list.observe_children();
     crate::support::list_model::items::<adw::ActionRow>(&children)
         .filter(|row| row.title() != loading)
@@ -66,8 +68,7 @@ fn a_space_that_fails() -> (
 ) {
     let (server, space) =
         glib::MainContext::new().block_on(crate::test_support::on_runtime(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let space = matrix_sdk::ruma::room_id!("!space:localhost");
             let room = server.sync_joined_room(&client, space).await;
             server.mock_get_hierarchy().error500().mount().await;
@@ -103,8 +104,7 @@ fn a_slow_space() -> (
 
     let (server, space) =
         glib::MainContext::new().block_on(crate::test_support::on_runtime(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let (space, child) = (room_id!("!space:localhost"), room_id!("!child:localhost"));
             let admin = user_id!("@admin:localhost");
             server.sync_joined_room(&client, child).await;

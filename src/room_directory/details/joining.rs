@@ -1,6 +1,4 @@
-//! The Joining section of a readable room shows who can join, encryption, history, guests and the
-//! retention policy (MSC1763). A restricted room names the allowed spaces (MSC3083, MSC3787).
-
+use gettextrs::gettext;
 use std::collections::HashSet;
 
 use adw::prelude::*;
@@ -11,7 +9,7 @@ use crate::room_directory::RoomDirectoryDialog;
 
 impl RoomDirectoryDialog {
     pub(super) fn render_joining(&self, slot: &gtk::Box, data: &Data, joined: &HashSet<String>) {
-        let content = section(slot, &gettextrs::gettext("Joining"));
+        let content = section(slot, &gettext("Joining"));
         let facts = data.join_facts(joined);
         let summary = data.summary();
         let allowed_spaces = facts
@@ -37,7 +35,6 @@ impl RoomDirectoryDialog {
         }
     }
 
-    /// The name of a room the store holds, found by its ID.
     pub(crate) fn room_name(&self, room_id: &str) -> Option<String> {
         let client = self.client()?;
         let room = crate::matrix::room_by_id(&client, room_id)?;

@@ -1,45 +1,36 @@
-//! Card shown beside a widget, with a ring on it, for coach marks and one-time tips.
-//! The card hangs off the target's window: a popover inherits its parent's button styles.
+//! The card hangs off the target's window, as a popover inherits its parent's button styles.
 
+use gettextrs::gettext;
 use std::cell::RefCell;
 
 use adw::prelude::*;
 
 use super::card_watch::{self, Away};
 
-/// Ring class for a card's target. Defined in `style/onboarding.css`, heavier in `style-hc.css`.
 pub(crate) const RING_CLASS: &str = "onboarding-spot";
 
 pub(crate) struct CardAction {
     pub(crate) label: String,
-    /// Application action the button runs. With `None`, the caller connects the button.
     pub(crate) action_name: Option<&'static str>,
 }
 
 pub(crate) struct CardSpec {
     pub(crate) title: String,
     pub(crate) body: String,
-    /// Position in the sequence, such as "2 of 4". A standalone tip has none.
     pub(crate) progress: Option<String>,
-    /// Label of the quiet button at the start, such as "Skip". A card without one isn't part of a
-    /// sequence and has nothing to stop.
     pub(crate) dismiss: Option<String>,
     pub(crate) back: bool,
-    /// Label of the button that ends the card, such as "Next", "Done" or "Close".
     pub(crate) forward: String,
     pub(crate) action: Option<CardAction>,
 }
 
-/// Built card. The caller connects the buttons, as only it knows what comes next.
 pub(crate) struct Card {
     pub(crate) popover: gtk::Popover,
     pub(crate) action: Option<gtk::Button>,
     pub(crate) back: Option<gtk::Button>,
     pub(crate) dismiss: Option<gtk::Button>,
     pub(crate) forward: gtk::Button,
-    /// Escape presses the quiet exit if present, else `forward`.
     pub(crate) escape: gtk::Button,
-    /// Announced to screen readers when the card first shows.
     pub(crate) announcement: String,
 }
 
@@ -94,8 +85,8 @@ pub(crate) fn build(spec: &CardSpec) -> Card {
 
     let popover = gtk::Popover::new();
     popover.set_child(Some(&content));
-    // A click on a button must not dismiss the card before the click is handled. Without a grab
-    // the keys go to the window, and [`attach`] adds Escape and F6 handling there.
+    // Autohide would dismiss the card before a button click is handled. Without a grab, [`attach`]
+    // handles Escape and F6 on the window.
     popover.set_autohide(false);
     popover.add_css_class(crate::domain::popup_guard::OWN_RULES);
     popover.set_has_arrow(true);
@@ -103,7 +94,6 @@ pub(crate) fn build(spec: &CardSpec) -> Card {
         .dismiss
         .clone()
         .unwrap_or_else(|| buttons.forward.clone());
-    // After F6, Escape inside the card closes it too.
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     keys.connect_key_pressed(glib::clone!(
@@ -124,7 +114,7 @@ pub(crate) fn build(spec: &CardSpec) -> Card {
         "{}. {} {}",
         spec.title,
         spec.body,
-        gettextrs::gettext("Press F6 to move focus into the card.")
+        gettext("Press F6 to move focus into the card.")
     );
     Card {
         popover,
@@ -164,7 +154,7 @@ fn button_row(spec: &CardSpec) -> (gtk::Box, Buttons) {
         button
     });
     let back = spec.back.then(|| {
-        let button = gtk::Button::with_label(&gettextrs::gettext("Back"));
+        let button = gtk::Button::with_label(&gettext("Back"));
         button.add_css_class("flat");
         row.append(&button);
         button
@@ -183,7 +173,6 @@ fn button_row(spec: &CardSpec) -> (gtk::Box, Buttons) {
     )
 }
 
-// A card attached to a window, with its target and the handlers that follow window resizes.
 struct Pointing {
     card: glib::WeakRef<gtk::Popover>,
     target: glib::WeakRef<gtk::Widget>,
@@ -194,13 +183,9 @@ struct Pointing {
 }
 
 thread_local! {
-    // Target of each card on a window. [`release`] removes the ring from the right widget.
     static TARGETS: RefCell<Vec<Pointing>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Points `card` at `target`, which gets a ring while the card shows. The card is parented to the
-/// target's window and follows resizes. If the target has no window yet, it becomes the parent.
-/// The caller shows the card.
 pub(crate) fn attach(card: &Card, target: &impl IsA<gtk::Widget>, position: gtk::PositionType) {
     let target = target.as_ref();
     ring_while_shown(&card.popover, target);
@@ -236,7 +221,6 @@ fn ring_while_shown(popover: &gtk::Popover, target: &gtk::Widget) {
     popover.connect_unmap(weak!(target, move |_| target.remove_css_class(RING_CLASS)));
 }
 
-// Escape also ends a walk while the card is hidden. F6 needs a visible card.
 fn window_key(key: Option<CardKey>, card_shown: bool) -> Option<CardKey> {
     match key {
         Some(CardKey::Enter) if !card_shown => None,
@@ -253,7 +237,6 @@ fn attached(popover: &gtk::Popover) -> bool {
     })
 }
 
-/// Moves the keyboard into the card on `window` for F6 (`win.next-region`). False without a card.
 pub(crate) fn enter_on(window: &gtk::Widget) -> bool {
     let found = TARGETS.with(|targets| {
         targets.borrow().iter().find_map(|pointing| {
@@ -271,8 +254,8 @@ pub(crate) fn enter_on(window: &gtk::Widget) -> bool {
     true
 }
 
-// Gives `card` a grab so the keys go to it, and focuses `forward`. Autohide can change only on a
-// hidden popover, so the card pops down first and the `closed` handler ignores that close.
+// Autohide can change only on a hidden popover, so pop down first and have the `closed` handler
+// ignore that close.
 fn enter(card: &gtk::Popover, forward: &gtk::Button) {
     card.popdown();
     card.set_autohide(true);
@@ -280,9 +263,8 @@ fn enter(card: &gtk::Popover, forward: &gtk::Button) {
     forward.grab_focus();
 }
 
-// Keyboard access to the card on `window`: announces the card the first time it shows, Escape
-// presses its quiet exit, and F6 moves focus into it. A window with `win.next-region` handles F6
-// first and calls [`enter_on`]. The bubble phase lets a dialog or field handle Escape first.
+// A window with `win.next-region` handles F6 first and calls [`enter_on`]. The bubble phase lets a
+// dialog or field take Escape first.
 fn window_keys(card: &Card, window: &gtk::Widget, away: &Away) -> gtk::EventControllerKey {
     let announcement = card.announcement.clone();
     let announced = std::cell::Cell::new(false);
@@ -295,8 +277,6 @@ fn window_keys(card: &Card, window: &gtk::Widget, away: &Away) -> gtk::EventCont
             );
         }
     }));
-    // An outside click closes a card that has the keyboard, and the walk or tip removes it later.
-    // A window that loses focus closes it too, and the card then waits for the window.
     card.popover.connect_closed(glib::clone!(
         #[strong]
         away,
@@ -356,8 +336,8 @@ pub(super) fn place(target: &gtk::Widget, window: &gtk::Widget) -> Option<gtk::g
     })
 }
 
-// Points `popover` at `target` now and after each resize of `window`. The position is read in the
-// next idle callback, after layout. A tick callback would keep the frame clock running.
+// Read the position in the next idle callback, after layout. A tick callback would keep the frame
+// clock running.
 fn follow(
     popover: &gtk::Popover,
     target: &gtk::Widget,
@@ -387,7 +367,6 @@ fn follow(
     .collect()
 }
 
-/// Removes the card and its ring from the target. Accepts a card with no target.
 pub(crate) fn release(popover: &gtk::Popover) {
     let pointing = TARGETS.with(|targets| {
         let mut targets = targets.borrow_mut();
@@ -414,14 +393,27 @@ pub(crate) fn release(popover: &gtk::Popover) {
 }
 
 pub(crate) fn progress_label(position: usize, total: usize) -> String {
-    gettextrs::gettext("{n} of {total}")
+    gettext("{n} of {total}")
         .replace("{n}", &position.to_string())
         .replace("{total}", &total.to_string())
+}
+
+pub(crate) fn next_label(is_last: bool) -> String {
+    if is_last {
+        gettext("Done")
+    } else {
+        gettext("Next")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_forward_labels_differ() {
+        assert_ne!(next_label(true), next_label(false));
+    }
 
     fn spec() -> CardSpec {
         CardSpec {

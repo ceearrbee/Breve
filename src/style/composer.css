@@ -200,11 +200,15 @@ popover.completion-popover button:hover:not(.completion-selected) {
   box-shadow: 0 1px 4px alpha(black, 0.3);
 }
 
-/* Placeholder at the text inset, on the line of the text. */
+/* Placeholder on the line of the text, clear of the cursor, which draws 2px into the text. */
 .composer-placeholder {
-  margin: 0.5em 0.55em;
+  margin: 0.5em 0.55em 0.5em calc(0.55em + 6px);
   line-height: 1.2em;
   opacity: var(--dim-opacity);
+}
+
+.composer-placeholder:dir(rtl) {
+  margin: 0.5em calc(0.55em + 6px) 0.5em 0.55em;
 }
 
 /* The avatars of the receipt readers overlap, each with a ring in the color of the view. */

@@ -1,14 +1,10 @@
-//! Reset to Defaults returns each look and behavior key that Export Settings moves, except the
-//! three providers, to its default. Privacy, account, consent, network and room keys stay.
-
 use gtk::gio;
 use gtk::prelude::*;
 
 // Keys that reset but don't transfer: a file from another user must not set them.
 const ALSO_RESET: &[&str] = &["keyboard-shortcuts"];
 
-// Keys that transfer but don't reset. Each picks which web service gets a query, which is a
-// privacy choice that a look reset must not undo.
+// Each picks which web service gets a query, a privacy choice that a look reset must not undo.
 const KEPT_ON_RESET: &[&str] = &["gif-provider", "search-provider", "image-provider"];
 
 pub(crate) fn resets(key: &str) -> bool {
@@ -16,16 +12,12 @@ pub(crate) fn resets(key: &str) -> bool {
         || ALSO_RESET.contains(&key)
 }
 
-/// Who a Reset to Defaults reaches while Sync Settings is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reach {
-    /// The defaults hold here, and the account and the other devices keep their values.
     ThisDevice,
-    /// Each default is stamped now, and Sync Settings sends it to every device.
     AllDevices,
 }
 
-/// Returns the number of keys changed, `0` without the schema.
 pub(crate) fn reset_to_defaults(reach: Reach) -> usize {
     super::SETTINGS.with(|settings| reset_with(settings, reach, super::stamps::now_ms()))
 }

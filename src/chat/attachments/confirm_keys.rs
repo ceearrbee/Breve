@@ -1,6 +1,3 @@
-//! Enter-to-send for the attachment confirm dialog, from any widget, even a thumbnail.
-//! Buttons and entries keep Enter. Multi-line fields follow the composer's send-on-Enter setting.
-
 use super::super::helpers::should_send_on_enter;
 use adw::prelude::*;
 use gtk::gdk::{Key, ModifierType};
@@ -12,15 +9,12 @@ pub(super) enum EnterAction {
     Ignore,
 }
 
-/// Kind of the focused widget, which decides who owns Enter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Focus {
     MultiLine,
-    /// Single-line field. Its input method sees Enter first and the dialog leaves it alone.
+    /// The input method of an entry sees Enter first, so the dialog leaves it alone.
     Entry,
-    /// Button or popover content (menu, emoji chooser). Enter activates it.
     Button,
-    /// Any other widget, such as a thumbnail, or none.
     Other,
 }
 
@@ -33,7 +27,6 @@ pub(super) fn enter_action(
     if !matches!(key, Key::Return | Key::KP_Enter) {
         return EnterAction::Ignore;
     }
-    // Alt and Super belong to window shortcuts, and lock keys are ignored.
     if super::super::helpers::has_window_modifier(state) {
         return EnterAction::Ignore;
     }
@@ -53,7 +46,6 @@ fn focus_of(focus: Option<&gtk::Widget>) -> Focus {
     match focus {
         // Menu items and emoji aren't buttons, yet Enter on them must not send.
         Some(widget) if widget.ancestor(gtk::Popover::static_type()).is_some() => Focus::Button,
-        // The Crop page has its own action.
         Some(widget) if on_crop_page(widget) => Focus::Button,
         Some(widget) if widget.is::<gtk::TextView>() => Focus::MultiLine,
         Some(widget) if widget.is::<gtk::Editable>() => Focus::Entry,
@@ -97,8 +89,7 @@ fn handle_enter(
     glib::Propagation::Stop
 }
 
-/// A capture-phase controller sees Enter before the focused widget. `send` takes focus and the
-/// first Enter after opening sends.
+/// Must be capture phase, to see Enter before the focused widget does.
 pub(super) fn arm(dialog: &adw::Dialog, send: &gtk::Button) {
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);

@@ -1,18 +1,16 @@
-//! Reaction chips under a message. An MSC4027 key is an `mxc://` URI, shown as a small image beside
-//! the count, and the URI itself never shows.
+//! An MSC4027 key is an `mxc://` URI, and the URI must never show.
 
+use gettextrs::gettext;
 use std::collections::HashMap;
 
 use super::*;
 use crate::chat::helpers::clip_text;
 use crate::support::session_scope::{LocalScoped, LocalScopedKey};
 
-// Each revision and recycle rebuilds a chip, so the cache avoids a re-decode and flicker on scroll.
 const IMAGE_CACHE_LIMIT: usize = 128;
 
 thread_local! {
-    // Keyed by media URI. Missing images are recorded too, and each is requested once. Entries last
-    // for the session, and the next account asks again.
+    // Keyed by media URI. Misses are recorded too, so each is requested once.
     static IMAGE_CACHE: LocalScoped<HashMap<String, KnownImage>> =
         const { LocalScoped::new(HashMap::new) };
 }
@@ -21,16 +19,12 @@ pub(in crate::chat) fn is_mxc_key(key: &str) -> bool {
     key.starts_with("mxc://") && <&matrix_sdk::ruma::MxcUri>::from(key).is_valid()
 }
 
-/// Who reacted, plus a line for a missing image. Also the chip's accessible name.
 pub(in crate::chat) fn reaction_image_tooltip(senders: &[String], loaded: bool) -> String {
     let who = super::reaction_tooltip(senders);
     if loaded {
         return who;
     }
-    format!(
-        "{who}\n{}",
-        gettextrs::gettext("Breve can't get the image.")
-    )
+    format!("{who}\n{}", gettext("Breve can't get the image."))
 }
 
 #[derive(Clone)]
@@ -45,16 +39,9 @@ fn show_missing_image(image: &gtk::Image, pill: &gtk::Button, tooltip: &str) {
     pill.update_property(&[gtk::accessible::Property::Label(tooltip)]);
 }
 
-fn cached_image(key: &str) -> Option<KnownImage> {
-    IMAGE_CACHE.with_borrow(|cache| cache.get(key).cloned())
-}
-
-// Records the answer for `key`, a picture or a final miss (undecodable bytes). Otherwise each
-// scroll asks again after a recycle rebuilds the chips.
 fn store_image(key: &str, known: KnownImage) {
     IMAGE_CACHE.with_borrow_mut(|cache| {
         if cache.len() >= IMAGE_CACHE_LIMIT {
-            // Any entry can go: a chip without one fetches again, from the media store first.
             if let Some(evict) = cache.keys().next().cloned() {
                 cache.remove(&evict);
             }
@@ -64,7 +51,6 @@ fn store_image(key: &str, known: KnownImage) {
 }
 
 impl super::ChatRow {
-    /// No-op when the chips match what shows, so a revision or recycle doesn't rebuild them.
     pub(in crate::chat) fn rebuild_reactions(&self, reactions: &[(String, Vec<String>)]) {
         let policy = self.imp().room.borrow().as_ref().map(|room| {
             (
@@ -75,8 +61,6 @@ impl super::ChatRow {
         self.rebuild_reactions_under(reactions, policy);
     }
 
-    /// [`Self::rebuild_reactions`] under `policy`, the room and its Show Media setting. A recycle
-    /// into another room, or a changed setting, rebuilds the image chips.
     pub(in crate::chat) fn rebuild_reactions_under(
         &self,
         reactions: &[(String, Vec<String>)],
@@ -86,7 +70,6 @@ impl super::ChatRow {
         let same_policy = *self.imp().reaction_policy.borrow() == policy;
         self.imp().reaction_policy.replace(policy);
         if same_policy && self.imp().reaction_state.borrow().as_deref() == Some(reactions) {
-            // Set the entrance baseline, and a later new emoji still animates in.
             let mut keys = self.imp().reaction_keys.borrow_mut();
             if keys.is_none() {
                 *keys = Some(reactions.iter().map(|(emoji, _)| emoji.clone()).collect());
@@ -139,7 +122,6 @@ impl super::ChatRow {
         })]);
         let key = key.to_owned();
         pill.connect_clicked(weak!(self as row, move |_| row.fire_reaction(&key)));
-        // A right-click names every reactor, while the tooltip names three.
         let who = gtk::GestureClick::builder()
             .button(gtk::gdk::BUTTON_SECONDARY)
             .build();
@@ -245,14 +227,13 @@ impl super::ChatRow {
         pill.add_css_class("reaction-image");
         let tooltip = reaction_image_tooltip(senders, true);
         pill.set_tooltip_text(Some(&tooltip));
-        // The chip text is only a count, and the names go in the accessible label.
         pill.update_property(&[gtk::accessible::Property::Label(&tooltip)]);
 
         self.load_reaction_image(&image, &pill, key, senders);
         pill
     }
 
-    // A failure swaps in an icon and says so in the tooltip, and the URI never reaches the user.
+    // The URI must never reach the user.
     fn load_reaction_image(
         &self,
         image: &gtk::Image,
@@ -265,12 +246,11 @@ impl super::ChatRow {
             return;
         };
         let own = senders.contains(&*self.imp().own_user_id.borrow());
-        // A reaction image is another user's media; Show Media applies.
+        // A reaction image is another user's media, so Show Media applies.
         if !may_load(crate::matrix::media_preview::media_allowed(&room, own)) {
             return;
         }
-        if let Some(known) = cached_image(key) {
-            // A cache hit is synchronous, so a recycled row doesn't flicker.
+        if let Some(known) = IMAGE_CACHE.with_borrow(|cache| cache.get(key).cloned()) {
             match known {
                 KnownImage::Loaded(paintable) => {
                     image.set_paintable(Some(&paintable));
@@ -281,10 +261,7 @@ impl super::ChatRow {
             return;
         }
         let mxc = matrix_sdk::ruma::OwnedMxcUri::from(key.to_owned());
-        if mxc.parts().is_err() {
-            return;
-        }
-        // Plain weak refs; `#[weak]` in an async capture holds the chip for the whole round trip.
+        // Plain weak refs: `#[weak]` in an async capture holds the chip for the whole round trip.
         let (weak_image, weak_pill) = (image.downgrade(), pill.downgrade());
         let key = key.to_owned();
         glib::spawn_future_local(async move {
@@ -300,10 +277,9 @@ impl super::ChatRow {
                 Some(bytes) => crate::models::decode_paintable_capped(bytes, 128).await,
                 None => None,
             };
-            // Store the answer even when the chip is gone, for the next row.
             let Some(paintable) = paintable else {
-                // Only undecodable bytes are a final answer. A failed fetch can be the network,
-                // and the media gate paces a retry.
+                // Only undecodable bytes are a final miss. A failed fetch can be the network, and
+                // the media gate paces a retry.
                 if fetched {
                     store_image(&key, KnownImage::Missing);
                 }
@@ -321,7 +297,6 @@ impl super::ChatRow {
     }
 }
 
-// An unknown verdict loads nothing, and the row binds again later.
 fn may_load(verdict: Option<bool>) -> bool {
     verdict == Some(true)
 }
@@ -331,11 +306,6 @@ const KEY_CHARS: usize = 16;
 
 const TIP_KEY_CHARS: usize = 64;
 
-pub(in crate::chat) fn chip_text(key: &str, count: usize) -> String {
-    format!("{} {count}", clip_text(key, KEY_CHARS))
-}
-
-/// Names who reacted, and a cut key leads the tooltip to show what the chip holds.
 pub(in crate::chat) fn chip_tooltip(key: &str, senders: &[String]) -> String {
     let who = super::reaction_tooltip(senders);
     if key.chars().nth(KEY_CHARS).is_none() {
@@ -345,8 +315,7 @@ pub(in crate::chat) fn chip_tooltip(key: &str, senders: &[String]) -> String {
 }
 
 fn text_chip(key: &str, senders: &[String]) -> gtk::Button {
-    let pill = gtk::Button::with_label(&chip_text(key, senders.len()));
-    // In a narrow pane the end of the text ellipsizes first, and wide glyphs still fit.
+    let pill = gtk::Button::with_label(&format!("{} {}", clip_text(key, KEY_CHARS), senders.len()));
     if let Some(label) = pill.child().and_downcast::<gtk::Label>() {
         label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     }
@@ -354,7 +323,7 @@ fn text_chip(key: &str, senders: &[String]) -> gtk::Button {
     pill
 }
 
-/// Anybody can add keys and each is a widget. The rest go into one "+N" chip.
+/// Anybody can add keys and each is a widget, so the number shown is capped.
 pub(in crate::chat) const MAX_SHOWN_REACTIONS: usize = 20;
 
 pub(in crate::chat) fn split_reactions<T>(reactions: &[T]) -> (&[T], usize) {
@@ -362,7 +331,6 @@ pub(in crate::chat) fn split_reactions<T>(reactions: &[T]) -> (&[T], usize) {
     (&reactions[..shown], reactions.len() - shown)
 }
 
-/// Each key is a widget, and an image key is a download.
 pub(in crate::chat) const MAX_POPOVER_REACTIONS: usize = 60;
 
 pub(in crate::chat) fn popover_reactions<T>(reactions: &[T]) -> (&[T], usize) {

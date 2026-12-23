@@ -1,5 +1,4 @@
-//! What changed in a `Set` diff that points a [`TimelineItemObject`] at a new item, split into
-//! content, receipts and reactions so a bound row refreshes only what changed.
+//! Split into content, receipts and reactions so a bound row refreshes only what changed.
 
 use gtk::subclass::prelude::ObjectSubclassIsExt;
 
@@ -7,13 +6,11 @@ use super::{ItemKind, TimelineItemObject};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Facets {
-    /// Hash of the rendered content (see `RowContent`).
     pub content: u64,
-    /// What the list filter keys off (`crate::models::row_visible`).
     pub kind: ItemKind,
     pub receipts: Vec<String>,
     pub reactions: Vec<(String, Vec<String>)>,
-    /// Image source. The remote echo of a sent image changes only this. The row must refetch.
+    /// The remote echo of a sent image changes only the image source, so the row must refetch.
     pub media: Option<String>,
 }
 
@@ -24,7 +21,6 @@ impl ChangeMask {
     const CONTENT: u8 = 1 << 0;
     const RECEIPTS: u8 = 1 << 1;
     const REACTIONS: u8 = 1 << 2;
-    // The item may have entered or left the filtered view. The filter and grouping passes re-run.
     const VISIBILITY: u8 = 1 << 3;
 
     fn set(&mut self, bit: u8, changed: bool) {
@@ -57,23 +53,19 @@ impl ChangeMask {
         Self(self.0 | other.0)
     }
 
-    /// An annotation doesn't change `kind`, `sender_id` or `timestamp_ms`. It isn't structural.
     pub(crate) fn structural(self) -> bool {
         self.content() || self.visibility()
     }
 }
 
-/// What one diff batch did to the timeline. The view uses it to skip O(n) work.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BatchShape {
     pub pure_append: bool,
-    /// Any diff but an in-place `Set`.
     pub structural: bool,
     pub mask: ChangeMask,
 }
 
 impl BatchShape {
-    /// Forces a full filter and grouping pass, for when the view's rules change.
     pub(crate) fn full() -> Self {
         Self {
             pure_append: false,

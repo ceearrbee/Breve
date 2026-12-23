@@ -1,14 +1,29 @@
 //! Renders of the Parental Controls mockup, light and dark, into `BREVE_FIGURE_DIR`.
 
 use adw::prelude::*;
+use gettextrs::gettext;
 
-use super::parental_page::{advanced_group, resting_page, Lock};
+use super::parental_page::Lock;
+use super::parental_rows::{allow_entry_row, allow_rows, group, resting_page};
 use super::Preferences;
+use crate::domain::parental::Settings;
+use crate::support::parent_lock;
 
 const WIDTH: i32 = 960;
 const HEIGHT: i32 = 720;
 
+// The tab reads the lock itself on each refresh, so the lock is set for real.
 fn window(lock: Lock) -> Preferences {
+    parent_lock::lock();
+    parent_lock::hold((lock != Lock::Unset).then(|| Settings {
+        allow: Some(vec!["@alice:example.org".into(), "example.org".into()]),
+        ..Default::default()
+    }));
+    if lock == Lock::Unlocked {
+        let unlocked =
+            glib::MainContext::default().block_on(parent_lock::unlock("test".to_owned()));
+        assert!(unlocked.is_ok(), "the password of `hold`");
+    }
     let prefs = Preferences::default();
     prefs.set_default_size(WIDTH, HEIGHT);
     prefs.show_parental(lock);
@@ -35,11 +50,20 @@ fn draw_at(window: &impl IsA<gtk::Window>, width: i32, height: i32, path: &str) 
     renderer.unrealize();
 }
 
+fn advanced() -> adw::PreferencesGroup {
+    let (allow, _) = allow_rows();
+    allow.set_enable_expansion(true);
+    for entry in ["@alice:example.org", "example.org"] {
+        allow.add_row(&allow_entry_row(entry).0);
+    }
+    group(&gettext("Allowed Invites"), &[allow.upcast_ref()])
+}
+
 fn unlock_dialog(prefs: &Preferences) {
     let dialog = crate::support::password_dialog::password_dialog(
-        &gettextrs::gettext("Unlock Parental Controls"),
-        &gettextrs::gettext("Enter the parent password."),
-        &gettextrs::gettext("Unlock"),
+        &gettext("Unlock Parental Controls"),
+        &gettext("Enter the parent password."),
+        &gettext("Unlock"),
         adw::ResponseAppearance::Suggested,
         |_| {},
     );
@@ -59,7 +83,7 @@ fn render_parental_mockups() {
         .iter()
         .map(|walk| walk.as_key().to_owned())
         .collect();
-    crate::settings::set_walks_seen(&walks);
+    crate::settings::ONBOARDING_WALKS_SEEN.set(&walks);
     let manager = adw::StyleManager::default();
     for (scheme, suffix) in [
         (adw::ColorScheme::ForceLight, ""),
@@ -75,17 +99,25 @@ fn render_parental_mockups() {
         draw(&prefs, HEIGHT, &at("4-unlock"));
         draw(&window(Lock::Unlocked), HEIGHT, &at("5-unlocked"));
         draw(&window(Lock::Unlocked), 2700, &at("5-unlocked-full"));
+        draw_at(&window(Lock::Unlocked), 360, 2700, &at("5-unlocked-narrow"));
+        for (width, name) in [(960, "10-buddy-list"), (360, "10-buddy-list-narrow")] {
+            let prefs = window(Lock::Locked);
+            prefs.show_page("buddy-list");
+            draw_at(&prefs, width, 1700, &at(name));
+        }
         let advanced = adw::Clamp::builder()
             .maximum_size(560)
-            .child(&advanced_group(true))
+            .child(&advanced())
             .margin_top(24)
             .margin_bottom(24)
             .build();
-        crate::home::figures::render(&advanced, 640, 420, &at("6-advanced"));
+        let holder = adw::Window::builder().content(&advanced).build();
+        draw_at(&holder, 640, 420, &at("6-advanced"));
         let resting = adw::ToolbarView::new();
         resting.add_top_bar(&adw::HeaderBar::new());
-        resting.set_content(Some(&resting_page("07:00")));
+        resting.set_content(Some(&resting_page(7)));
         let window = adw::Window::builder().content(&resting).build();
         draw_at(&window, 400, HEIGHT, &at("9-resting"));
     }
+    parent_lock::hold(None);
 }

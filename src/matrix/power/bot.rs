@@ -1,6 +1,3 @@
-//! A moderation bot (Draupnir, Mjolnir) needs to ban, redact and edit the server ACL in a room.
-//! A bot that loses one of these powers stops that work and says so only in its own room.
-
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::UserId;
@@ -30,9 +27,7 @@ pub(crate) fn bot_needs(levels: &RoomPowerLevels, bot: &UserId) -> BotNeeds {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
+    use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
     use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
     use matrix_sdk::ruma::{int, owned_user_id, user_id, Int};
 
@@ -46,11 +41,7 @@ mod tests {
         content
             .events
             .insert(StateEventType::RoomServerAcl.into(), int!(100));
-        RoomPowerLevels::new(
-            RoomPowerLevelsSource::Original(content),
-            &AuthorizationRules::V11,
-            Vec::new(),
-        )
+        crate::test_support::levels_of(content)
     }
 
     #[test]

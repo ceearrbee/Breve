@@ -1,18 +1,16 @@
-//! Live widget views, one per widget of an account in a room, so a widget has one driver.
-//! A second open moves the view. The list holds weak references. The showing surface owns a view.
+//! One view per widget of an account in a room, so a widget has one driver. The list holds weak
+//! references. The showing surface owns a view.
 
 use std::rc::{Rc, Weak};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct HostKey {
     pub(crate) account: String,
-    /// Empty for a page of no room (the integration manager); [`ACCOUNT_WIDGETS`] plus the room
-    /// for an account widget. Neither equals the room widget of the same ID.
     pub(crate) room: String,
     pub(crate) widget: String,
 }
 
-// Room part of an account widget's key. Room IDs start with `!`. No room widget key matches this.
+// Room IDs start with `!`, so no room widget key matches this room part.
 const ACCOUNT_WIDGETS: &str = "m.widgets";
 
 impl HostKey {
@@ -24,9 +22,6 @@ impl HostKey {
         }
     }
 
-    /// Key of the view of a widget, either a room widget (state key) or an account widget
-    /// (`m.widgets` id), shown in `room`. Each room has its own view, and the driver acts in that
-    /// room.
     pub(crate) fn for_widget(account: &str, room: &str, widget: &str, of_account: bool) -> Self {
         if of_account {
             Self::new(account, &format!("{ACCOUNT_WIDGETS}{room}"), widget)
@@ -38,7 +33,6 @@ impl HostKey {
 
 pub(crate) trait Hosted {
     fn key(&self) -> &HostKey;
-    /// Ends the driver and the page. A stopped view is not found again.
     fn stop(&self);
 }
 
@@ -62,8 +56,8 @@ impl<H: Hosted> Registry<H> {
         self.live().into_iter().find(|host| host.key() == key)
     }
 
-    /// Adds `host` and returns the live views of the same key that it replaces. The caller stops
-    /// them outside any borrow. Two drivers of one widget would answer each request twice.
+    /// Stop the returned views outside any borrow. Two drivers of one widget would answer each
+    /// request twice.
     #[must_use]
     pub(crate) fn add(&mut self, host: &Rc<H>) -> Vec<Rc<H>> {
         let replaced = self.take_where(|key| key == host.key());
@@ -81,8 +75,8 @@ impl<H: Hosted> Registry<H> {
         });
     }
 
-    /// Cuts each view that `matches` from the list and returns it. The caller stops them outside
-    /// any borrow. A stop can run a handler that reads the list.
+    /// The caller stops the views outside any borrow, as a stop can run a handler that reads the
+    /// list.
     #[must_use]
     pub(crate) fn take_where(&mut self, matches: impl Fn(&HostKey) -> bool) -> Vec<Rc<H>> {
         let (taken, keep): (Vec<Rc<H>>, Vec<Rc<H>>) = self

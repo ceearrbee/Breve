@@ -7,7 +7,6 @@ fn gif_with_parameters_animated() {
     assert!(!super::is_animated(Some("image/png"), "a"));
     assert!(super::is_animated(None, "A.GIF"));
 }
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::async_test;
 
 use super::*;
@@ -15,8 +14,7 @@ use crate::domain::media_preview::{Config, MediaPolicy};
 
 #[async_test]
 async fn test_hidden_image_waits_for_click() {
-    let server = MatrixMockServer::new().await;
-    let room = crate::test_support::mock_joined_room(&server, room_id!("!room:localhost")).await;
+    let (_server, room) = crate::test_support::mock_server_room(room_id!("!room:localhost")).await;
     let item = glib::Object::new::<TimelineItemObject>();
 
     assert!(!item.media_shown(&room), "settings unknown");
@@ -43,8 +41,7 @@ async fn test_hidden_image_waits_for_click() {
 // A stale deferral mark makes `media_settled` turn away every later fetch, reveals included.
 #[async_test]
 async fn test_deferral_releases_hidden_image() {
-    let server = MatrixMockServer::new().await;
-    let room = crate::test_support::mock_joined_room(&server, room_id!("!room:localhost")).await;
+    let (_server, room) = crate::test_support::mock_server_room(room_id!("!room:localhost")).await;
     crate::matrix::media_preview::hold(Config {
         media: MediaPolicy::Never,
         invite_avatars: true,

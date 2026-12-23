@@ -1,26 +1,19 @@
-//! Pure widget bridge rules (page scripts, origin filter, message sorting). No GTK, no SDK.
-
 use serde_json::Value;
 use url::Url;
 
 pub(crate) const HANDLER: &str = "breveWidget";
 
-/// Script world that holds the handler. Page scripts and frames run in the page world and can't
-/// reach it.
+/// Page scripts and frames run in the page world and can't reach this world.
 #[cfg(feature = "web-embed")]
 pub(crate) const WORLD: &str = "breve-widget";
 
-// DOM event that carries a widget API message from the page world to Breve's world. Only a script
-// that can reach the top window (the widget, or a frame of its origin) can send it.
+// Only a script that can reach the top window (the widget, or a frame of its origin) can send this
+// event.
 const EVENT: &str = "breve-widget-message";
 
-/// Largest accepted widget message, in bytes of JSON text. Valid requests fit well below it. A
-/// Matrix event holds at most 64 KiB.
 pub(crate) const MESSAGE_CAP: usize = 1024 * 1024;
 
-/// Top-frame document-start script. It forwards widget API posts as JSON on `EVENT`, passes other
-/// posts through, and defines `__breveDeliver` to post replies with the page's origin. Rust
-/// enforces `MESSAGE_CAP`. The page can send the event itself, and the script's size check only
+/// Rust enforces `MESSAGE_CAP`. The page can send the event itself, so the script's size check only
 /// answers early.
 pub(crate) fn page_script() -> String {
     format!(
@@ -66,9 +59,6 @@ pub(crate) fn page_script() -> String {
     )
 }
 
-/// Document-start script for the top frame, run in `WORLD`. It passes the text of each `EVENT` on
-/// the top window to the handler. A frame of another origin can't send that event and has no
-/// handler in its world.
 pub(crate) fn bridge_script() -> String {
     format!(
         r#"(function () {{
@@ -83,14 +73,12 @@ pub(crate) fn bridge_script() -> String {
     )
 }
 
-/// Call that delivers `message` to the page. The message goes in as a JSON string literal and
-/// can't run as code.
+/// The message goes in as a JSON string literal and can't run as code.
 pub(crate) fn deliver_call(message: &str) -> String {
     let literal = serde_json::to_string(message).unwrap_or_else(|_| "\"\"".to_owned());
     format!("window.__breveDeliver && window.__breveDeliver({literal});")
 }
 
-/// Compares scheme, host and port. A missing or unparsable `page` is never the same origin.
 pub(crate) fn same_origin(widget: &Url, page: Option<&str>) -> bool {
     let Some(page) = page.and_then(|page| Url::parse(page).ok()) else {
         return false;
@@ -99,9 +87,8 @@ pub(crate) fn same_origin(widget: &Url, page: Option<&str>) -> bool {
     origin.is_tuple() && origin == page.origin()
 }
 
-/// `WebKit` pattern limiting the bridge scripts to the widget's scheme and host. Patterns carry no
-/// port. Other ports of the host get the scripts, and `same_origin` drops their messages. Only
-/// `http` and `https` URLs with a host get a pattern.
+/// `WebKit` patterns carry no port, so other ports of the host get the scripts and `same_origin`
+/// drops their messages.
 pub(crate) fn origin_pattern(widget: &Url) -> Option<String> {
     let host = widget.host_str().filter(|host| !host.is_empty())?;
     matches!(widget.scheme(), "https" | "http").then(|| format!("{}://{host}/*", widget.scheme()))
@@ -110,17 +97,13 @@ pub(crate) fn origin_pattern(widget: &Url) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Inbound {
     Forward(String),
-    /// `OpenID` request, held for the user's consent.
     Openid(String),
-    /// `m.sticker` from the picker. The SDK driver has no such action; Breve answers it and sends
-    /// the sticker itself.
+    /// The SDK driver has no `m.sticker` action, so Breve sends the sticker itself.
     Sticker(String),
     Drop,
 }
 
-/// Sorts a page message. The SDK reads `fromWidget` as a request and `toWidget` as an answer. A
-/// `fromWidget` with a `response` and a `toWidget` without one are dropped, and `get_openid` is
-/// held. The forwarded text is reserialized to keep duplicate keys from changing the action.
+/// The forwarded text is reserialized to keep duplicate keys from changing the action.
 pub(crate) fn inbound(message: &str) -> Inbound {
     if message.len() > MESSAGE_CAP {
         tracing::debug!(bytes = message.len(), "widget message over cap dropped");
@@ -148,7 +131,6 @@ pub(crate) fn inbound(message: &str) -> Inbound {
     }
 }
 
-/// `OpenID` requests of one driver waiting on the user, asked one question at a time.
 #[derive(Debug, Default)]
 pub(crate) struct OpenidQueue {
     asking: bool,
@@ -156,21 +138,17 @@ pub(crate) struct OpenidQueue {
 }
 
 impl OpenidQueue {
-    /// True if this request opens the question.
     pub(crate) fn hold(&mut self, request: String) -> bool {
         self.waiting.push(request);
         !std::mem::replace(&mut self.asking, true)
     }
 
-    /// Ends the question and returns the held requests in order. The next request opens a new
-    /// question.
     pub(crate) fn release_held(&mut self) -> Vec<String> {
         self.asking = false;
         std::mem::take(&mut self.waiting)
     }
 }
 
-/// Sticker from the picker. `info` is the raw image info object.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Picked {
     pub(crate) body: String,
@@ -178,8 +156,6 @@ pub(crate) struct Picked {
     pub(crate) info: Value,
 }
 
-/// Reads the sticker of an `m.sticker` request. `data.content` holds `url`, `info` and maybe
-/// `body`. Without a body, `data.description` or `data.name` names it. Only an `mxc://` URL counts.
 pub(crate) fn sticker_of(message: &str) -> Option<Picked> {
     let value = serde_json::from_str::<Value>(message).ok()?;
     let data = value.get("data")?;
@@ -218,7 +194,6 @@ pub(crate) fn reply(message: &str, response: Value) -> Option<String> {
     serde_json::to_string(&value).ok()
 }
 
-/// Reply to an `OpenID` request the user didn't allow, with `response: {"state": "blocked"}`.
 pub(crate) fn openid_blocked_reply(message: &str) -> Option<String> {
     let mut value = serde_json::from_str::<Value>(message).ok()?;
     let object = value.as_object_mut()?;
@@ -233,7 +208,6 @@ pub(crate) fn openid_blocked_reply(message: &str) -> Option<String> {
 pub(crate) enum Load {
     Started,
     Redirected,
-    /// A new document replaces the old one (first load, reload or navigation).
     Committed,
     Finished,
 }
@@ -241,25 +215,20 @@ pub(crate) enum Load {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Driver {
     Keep,
-    /// Stop the old document's driver and make a new one, which waits.
     Renew,
-    /// Start the waiting driver, or do nothing when none is waiting.
     Start,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OnLoad {
-    /// Stop the load when the main frame left the widget's origin.
     pub(crate) leave: bool,
-    /// Open the URL in the browser when the load left and a user gesture started it. A script with
-    /// no gesture opens nothing.
+    /// Open the URL in the browser only if a user gesture started the load.
     pub(crate) open: bool,
     pub(crate) driver: Driver,
 }
 
-/// Rule for `step`. `inside` means the main frame is on the widget's origin, `gesture` that a user
-/// click or key started the load. Each document gets a fresh driver, which reruns the handshake on
-/// reload. Drivers start only on the widget's pages.
+/// Rule for `step`. `inside`: main frame on the widget's origin. `gesture`: the user started the
+/// load. Drivers start only on widget pages.
 pub(crate) fn on_load(step: Load, inside: bool, gesture: bool) -> OnLoad {
     let driver = match step {
         Load::Committed => Driver::Renew,
@@ -276,10 +245,8 @@ pub(crate) fn on_load(step: Load, inside: bool, gesture: bool) -> OnLoad {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Navigation {
-    /// Stays in the window (a load of the widget or of a frame).
     Stay,
     Browser,
-    /// Leaves without a user gesture, such as a script that clicks a link in a loop. Goes nowhere.
     Drop,
 }
 
@@ -288,9 +255,8 @@ pub(crate) enum Navigation {
 pub(crate) enum Move {
     NewWindow,
     Link,
-    /// A form submission. Its data would reach the other origin before a load can stop.
+    /// A form's data would reach the other origin before a load can stop.
     Form,
-    /// A script, a frame, a reload or history. The main frame stops at its load.
     Other,
 }
 
@@ -311,8 +277,6 @@ pub(crate) fn on_navigation(leaves: bool, gesture: bool) -> Navigation {
     }
 }
 
-/// True when the widget sends `content_loaded` itself, which it declares with
-/// `waitForIframeLoad: false` in its data. Otherwise the driver starts after the page loads.
 pub(crate) fn waits_for_content_loaded(data: &Value) -> bool {
     data.get("waitForIframeLoad").and_then(Value::as_bool) == Some(false)
 }

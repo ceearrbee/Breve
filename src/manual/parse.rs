@@ -1,6 +1,3 @@
-//! Reads one Mallard page into blocks for the manual window, for the elements `help/C/` uses.
-//! An unknown inline element gives its text, and an unknown block element gives its blocks.
-
 use std::fmt::Write as _;
 
 use roxmltree::{Document, Node};
@@ -20,7 +17,6 @@ pub(crate) struct Page {
     pub(crate) id: String,
     pub(crate) title: String,
     pub(crate) desc: String,
-    /// Group of the index that lists this page, from its guide link.
     pub(crate) group: Option<String>,
     pub(crate) blocks: Vec<Block>,
 }
@@ -45,7 +41,6 @@ impl Page {
     }
 }
 
-/// Reads page `id` from its XML `source`, and `title_of` titles a link with no text of its own.
 pub(crate) fn parse(
     id: &str,
     source: &str,
@@ -149,9 +144,7 @@ fn read_block(
                 });
             }
         }
-        // Text that a page keeps out of the window, and elements that hold nothing to read.
         "title" | "desc" | "info" => {}
-        // An unknown block element contributes its child blocks.
         _ => {
             for child in node.children().filter(Node::is_element) {
                 read_block(child, blocks, title_of);

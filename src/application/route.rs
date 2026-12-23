@@ -1,8 +1,6 @@
-//! Opens URLs. Links, `matrix.to` pages and notification rooms go to
-//! [`MatrixClientApplication::route_uri`], and `/join` goes through [`join_room_or_alias`].
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::{
     OwnedRoomAliasId, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId, RoomId,
 };
@@ -12,30 +10,10 @@ use super::MatrixClientApplication;
 use crate::domain::join_route::Route;
 use crate::domain::matrix_uri::Target;
 
-/// Which caller asked to join. A link names no reason on failure, but `/join` does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Asked {
-    Link,
-    Command,
-}
-
-impl Asked {
-    fn failure(self, error: &crate::matrix::DirectoryError) -> String {
-        match self {
-            Self::Link => gettextrs::gettext("Couldn't join that room."),
-            Self::Command => crate::matrix::join_failure_message(error.join_failure()),
-        }
-    }
-}
-
-// URLs that arrived before a session existed. `queue` runs on any thread, so a `Mutex` guards them.
 static PENDING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// Stores `uri` and schedules a drain on the main loop, in case `start_session` already ran.
-/// Safe to call from any thread.
 pub(crate) fn queue(uri: String) {
     hold(uri);
-    // Every GTK widget below belongs to the main loop.
     glib::idle_add_once(|| {
         if let Some(app) = crate::application::instance() {
             app.drain_pending_uris();
@@ -43,10 +21,9 @@ pub(crate) fn queue(uri: String) {
     });
 }
 
-// Only stores the URL, so tests need no main loop.
 fn hold(uri: String) {
     if let Ok(mut pending) = PENDING.lock() {
-        // A queue that grows past a few entries means something is wrong, so this drops the rest.
+        // Holds at most 8 URLs.
         if pending.len() < 8 {
             pending.push(uri);
         }
@@ -60,14 +37,12 @@ fn taken() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Opens the room that a Matrix URL names, or offers to join it.
 pub(crate) fn open_matrix_uri(uri: &str) {
     if let Some(app) = crate::application::instance() {
         app.route_uri(uri);
     }
 }
 
-/// Runs `/join`: a room the account holds opens, any other room shows the sheet before the join.
 pub(crate) fn join_room_or_alias(target: &OwnedRoomOrAliasId, via: Vec<OwnedServerName>) {
     let Some(app) = crate::application::instance() else {
         return;
@@ -75,11 +50,10 @@ pub(crate) fn join_room_or_alias(target: &OwnedRoomOrAliasId, via: Vec<OwnedServ
     let Some(client) = app.imp().session.borrow().clone() else {
         return;
     };
-    app.route_join(&client, target, via, Asked::Command);
+    app.route_join(&client, target, via);
 }
 
-// For a link another user wrote, such as one in a topic. A Matrix URL opens in Breve, and any
-// other goes through [`crate::support::uri::open_link_from`].
+// Use for links another user wrote.
 fn open_link_from(widget: &impl IsA<gtk::Widget>, uri: &str) {
     if crate::domain::matrix_uri::parse(uri).is_some() {
         open_matrix_uri(uri);
@@ -88,8 +62,7 @@ fn open_link_from(widget: &impl IsA<gtk::Widget>, uri: &str) {
     }
 }
 
-/// GTK's default handler opens any scheme without asking. Route each link through
-/// [`open_link_from`] instead.
+/// GTK's default link handler opens any scheme without asking.
 pub(crate) fn route_label_links(label: &gtk::Label) {
     label.connect_activate_link(|label, uri| {
         open_link_from(label, uri);
@@ -102,12 +75,11 @@ impl MatrixClientApplication {
         let Some(target) = crate::domain::matrix_uri::parse(uri) else {
             tracing::warn!("address names nothing Breve can open");
             if let Some(window) = self.roster_window() {
-                window.toast(&gettextrs::gettext("Couldn't open that address."));
+                window.toast(&gettext("Couldn't open that address."));
             }
             return;
         };
         let Some(client) = self.imp().session.borrow().clone() else {
-            // `drain_pending_uris` opens it after the session starts.
             tracing::info!("address arrived before session; queued until session starts");
             queue(uri.to_owned());
             return;
@@ -116,27 +88,28 @@ impl MatrixClientApplication {
             .map(|(_, via)| via)
             .unwrap_or_default();
         match target {
-            Target::Room(id) => self.route_room(&client, &id, via, Asked::Link),
-            Target::Alias(alias) => self.route_alias(&client, &alias, via, Asked::Link),
+            Target::Room(id) => self.route_room(&client, &id, via, None),
+            Target::Event(id, event) => self.route_room(&client, &id, via, Some(event.as_str())),
+            Target::Alias(alias) => self.route_alias(&client, &alias, via),
             Target::User(user) => self.route_user(&client, &user),
         }
     }
 
-    fn route_join(
-        &self,
-        client: &Client,
-        target: &OwnedRoomOrAliasId,
-        via: Vec<OwnedServerName>,
-        asked: Asked,
-    ) {
+    fn route_join(&self, client: &Client, target: &OwnedRoomOrAliasId, via: Vec<OwnedServerName>) {
         if let Ok(id) = RoomId::parse(target.as_str()) {
-            self.route_room(client, &id, via, asked);
+            self.route_room(client, &id, via, None);
         } else if let Ok(alias) = OwnedRoomAliasId::try_from(target.as_str()) {
-            self.route_alias(client, &alias, via, asked);
+            self.route_alias(client, &alias, via);
         }
     }
 
-    fn route_room(&self, client: &Client, id: &RoomId, via: Vec<OwnedServerName>, asked: Asked) {
+    fn route_room(
+        &self,
+        client: &Client,
+        id: &RoomId,
+        via: Vec<OwnedServerName>,
+        event: Option<&str>,
+    ) {
         let held = client
             .get_room(id)
             .map(|room| super::invite::membership_of(room.state()));
@@ -146,24 +119,23 @@ impl MatrixClientApplication {
                     room = crate::logging::scoped(id),
                     "opening room from address"
                 );
-                self.open_room_now(id);
+                match event {
+                    Some(event) => self.open_message(id.as_str(), event),
+                    None => {
+                        self.open_room_now(id);
+                    }
+                }
             }
             Route::Sheet => {
                 tracing::info!("address names room not in account");
-                self.offer_to_join(id.to_owned().into(), via, asked);
+                self.offer_to_join(id.to_owned().into(), via);
             }
         }
     }
 
-    // Resolves the alias through the homeserver's directory, not by trusting a room that claims
+    // Resolve the alias through the homeserver's directory, never by trusting a room that claims
     // it.
-    fn route_alias(
-        &self,
-        client: &Client,
-        alias: &OwnedRoomAliasId,
-        via: Vec<OwnedServerName>,
-        asked: Asked,
-    ) {
+    fn route_alias(&self, client: &Client, alias: &OwnedRoomAliasId, via: Vec<OwnedServerName>) {
         let (client, lookup) = (client.clone(), alias.clone());
         let alias = alias.clone();
         let stamp = crate::support::generation::start_open();
@@ -171,19 +143,16 @@ impl MatrixClientApplication {
             self,
             async move { crate::matrix::alias_opens(&client, &lookup).await },
             move |app, opens| {
-                app.alias_resolved(opens, alias, via, asked, stamp);
+                app.alias_resolved(opens, alias, via, stamp);
             },
         );
     }
 
-    /// Opens or offers the room of a resolved alias. Returns `false` if a later open or a
-    /// sign-out came during the lookup.
     pub(super) fn alias_resolved(
         &self,
         opens: crate::matrix::AliasOpens,
         alias: OwnedRoomAliasId,
         via: Vec<OwnedServerName>,
-        asked: Asked,
         stamp: u64,
     ) -> bool {
         if !crate::support::generation::is_latest_open(stamp) {
@@ -196,13 +165,12 @@ impl MatrixClientApplication {
             }
             crate::matrix::AliasOpens::Join => {
                 tracing::info!("address names room not in account");
-                self.offer_to_join(alias.into(), via, asked);
+                self.offer_to_join(alias.into(), via);
             }
         }
         true
     }
 
-    // Opens the DM with the user, or the new-DM search with the user filled in if there is none.
     fn route_user(&self, client: &Client, user: &OwnedUserId) {
         if let Some(room) = client.get_dm_room(user) {
             self.open_room_now(room.room_id());
@@ -214,9 +182,9 @@ impl MatrixClientApplication {
         crate::new_conversation::present_new_dm(&window, client.clone(), user.as_str());
     }
 
-    // The sheet comes first: other members see the join. The title is the target until
-    // the summary loads. The real target shows whatever the link text says.
-    fn offer_to_join(&self, target: OwnedRoomOrAliasId, via: Vec<OwnedServerName>, asked: Asked) {
+    // The sheet comes first as other members see the join. The real target must show whatever
+    // the link text says.
+    fn offer_to_join(&self, target: OwnedRoomOrAliasId, via: Vec<OwnedServerName>) {
         let Some(client) = self.imp().session.borrow().clone() else {
             return;
         };
@@ -226,6 +194,14 @@ impl MatrixClientApplication {
         else {
             return;
         };
+        let (to, through) = (target.clone(), via.clone());
+        if crate::support::parent_prompt::refuses(
+            Some(anchor.upcast_ref()),
+            crate::domain::parental::Limit::Joining,
+            weak!(self as app, move || app.offer_to_join(to, through)),
+        ) {
+            return;
+        }
         let sheet = crate::dialogs::join_sheet::Target {
             room_or_alias_id: target.clone(),
             via: via.clone(),
@@ -241,8 +217,7 @@ impl MatrixClientApplication {
                 held.clone(),
                 target.clone(),
                 via.clone(),
-                choices,
-                asked
+                choices
             )),
         );
     }
@@ -254,10 +229,9 @@ impl MatrixClientApplication {
         target: OwnedRoomOrAliasId,
         via: Vec<OwnedServerName>,
         choices: crate::dialogs::join_sheet::Choices,
-        asked: Asked,
     ) {
         if choices.ask {
-            self.ask_from_sheet(client, target, via, choices, asked);
+            self.ask_from_sheet(client, target, via, choices);
             return;
         }
         let stamp = crate::support::generation::start_open();
@@ -286,7 +260,6 @@ impl MatrixClientApplication {
                                     room.clone(),
                                     servers.clone(),
                                     choices.clone(),
-                                    asked,
                                 );
                             }
                         });
@@ -296,21 +269,19 @@ impl MatrixClientApplication {
                         error.join_failure(),
                         request,
                     ) {
-                        crate::support::toast::toast_in_active_window(&asked.failure(&error));
+                        crate::support::toast::toast_in_active_window(&error.join_words());
                     }
                 }
             },
         );
     }
 
-    // The room opens only once a member accepts.
     fn ask_from_sheet(
         &self,
         client: Client,
         target: OwnedRoomOrAliasId,
         via: Vec<OwnedServerName>,
         choices: crate::dialogs::join_sheet::Choices,
-        asked: Asked,
     ) {
         let reason = choices.reason.clone();
         let session = crate::matrix::current_session_generation();
@@ -321,19 +292,18 @@ impl MatrixClientApplication {
                 _ if !crate::matrix::session_is(session) => {}
                 Ok(room_id) => {
                     crate::dialogs::join_sheet::apply_after_ask(room_id.as_str(), &choices);
-                    crate::support::toast::toast_in_active_window(&gettextrs::gettext(
+                    crate::support::toast::toast_in_active_window(&gettext(
                         "Request to join sent.",
                     ));
                 }
                 Err(error) => {
                     tracing::warn!(%error, "asking to join from address failed");
-                    crate::support::toast::toast_in_active_window(&asked.failure(&error));
+                    crate::support::toast::toast_in_active_window(&error.join_words());
                 }
             },
         );
     }
 
-    /// Each URL goes back through [`Self::route_uri`], which doesn't queue while a session is up.
     pub(crate) fn drain_pending_uris(&self) {
         if self.imp().session.borrow().is_none() {
             return;

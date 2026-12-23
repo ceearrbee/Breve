@@ -1,8 +1,6 @@
-//! Risk of opening a received file (a program, or scripts in a browser). Either asks first.
-
+use gettextrs::gettext;
 use gtk::gio;
 
-/// A program outranks a script.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Risk {
     Program,
@@ -13,14 +11,14 @@ impl Risk {
     pub(super) fn words(self) -> (String, String) {
         match self {
             Self::Program => (
-                gettextrs::gettext("Open a Program?"),
-                gettextrs::gettext(
+                gettext("Open a Program?"),
+                gettext(
                     "This file can run as a program or install software. Don't open it unless you trust the sender.",
                 ),
             ),
             Self::Scripts => (
-                gettextrs::gettext("Open a File With Scripts?"),
-                gettextrs::gettext(
+                gettext("Open a File With Scripts?"),
+                gettext(
                     "This file can contain scripts that run if opened in a browser. Don't open it unless you trust the sender.",
                 ),
             ),
@@ -66,8 +64,7 @@ fn risk_of_type(content_type: &str) -> Option<Risk> {
     is_a(&RUNS_SCRIPTS).then_some(Risk::Scripts)
 }
 
-/// The sender chose the name, so the content counts as much as the extension. A file that
-/// can't be read counts as a program and asks the user.
+/// The sender chose the name, so content counts too. An unreadable file counts as a program.
 pub(super) fn file_risk(path: &std::path::Path) -> Option<Risk> {
     use std::io::Read;
     let mut head = Vec::new();

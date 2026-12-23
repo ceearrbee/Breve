@@ -1,6 +1,3 @@
-//! Runs one export from start to end. It reads the history, downloads a web page's files and writes
-//! a staging file for the dialog to move into place. A stop or failure removes what it wrote.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -17,7 +14,6 @@ use super::package::{self, EmbedBudget, Sink, EMBED_BUDGET};
 use super::progress::ExportProgress;
 use super::{Export, ExportFormat};
 
-// The shared media limiter caps these too.
 const PARALLEL_DOWNLOADS: usize = 4;
 
 #[derive(Debug, Clone)]
@@ -35,7 +31,6 @@ pub(crate) struct Summary {
     pub(crate) files: usize,
     pub(crate) over_cap: usize,
     pub(crate) failed: usize,
-    /// Files that downloaded but weren't written. They stay links.
     pub(crate) unsaved: usize,
     pub(crate) over_budget: usize,
     pub(crate) folder: Option<PathBuf>,
@@ -50,7 +45,6 @@ struct Job {
     mime: Option<String>,
 }
 
-/// `progress` gets the counts, and a true `stop` ends the export with [`Failure::Stopped`].
 pub(crate) async fn run(
     room: Room,
     plan: Plan,
@@ -89,8 +83,8 @@ pub(crate) async fn run(
     Ok(summary)
 }
 
-// Removes what a crashed export left in the chosen file's folder: stale staging files and hidden
-// export folders. Every export checks, including one that makes no folder.
+// Removes what a crashed export left in the chosen file's folder. Every export checks, including
+// one that makes no folder.
 async fn sweep_target(plan: &Plan) {
     let Some(parent) = plan.parent.clone() else {
         return;
@@ -120,7 +114,6 @@ fn open_sink(plan: &Plan) -> Result<Sink, Failure> {
     }
 }
 
-// Returns the folder of files. A stop or failure removes what the export wrote.
 async fn with_files(
     room: &Room,
     mut export: Export,
@@ -148,7 +141,6 @@ async fn with_files(
     while let Some((job, fetched)) = downloads.next().await {
         let (back, stored) = store_one(sink, job, fetched, plan, &mut budget).await?;
         sink = back;
-        // A skipped file doesn't check for a stop. The next download does.
         let check_stop = match stored {
             Stored::Put { index, href, size } => {
                 if let Some(attachment) = &mut export.messages[index].attachment {
@@ -170,8 +162,8 @@ async fn with_files(
     }
     drop(downloads);
     let (staging, stem) = (plan.staging.clone(), naming::stem_of(&plan.chosen_name));
-    // Building the page of a large room takes long. Do it on the blocking pool so a runtime
-    // worker stays free for sync.
+    // Building the page of a large room takes long, so use the blocking pool and keep runtime
+    // workers free for sync.
     blocking(move || {
         let page = export.render(ExportFormat::Html);
         sink.finish(&staging, &stem, &page)
@@ -207,7 +199,6 @@ impl Skip {
     }
 }
 
-// A stop, or a write the sink can't survive, abandons the export.
 async fn store_one(
     sink: Sink,
     job: Job,
@@ -244,7 +235,7 @@ async fn store_one(
     }
 }
 
-// A panic in `put` keeps the sink, and cleanup still removes the decrypted files written so far.
+// A panic in `put` keeps the sink, so cleanup still removes the decrypted files written so far.
 fn put_kept<T>(
     mut sink: Sink,
     put: impl FnOnce(&mut Sink) -> Result<T, Failure>,
@@ -256,13 +247,10 @@ fn put_kept<T>(
 
 async fn abandon(sink: Sink, plan: &Plan, failure: Failure) -> Failure {
     let staging = plan.staging.clone();
-    // A panic in the cleanup leaves the files behind. The failure is the same.
     let _ = blocking(move || sink.discard(&staging)).await;
     failure
 }
 
-// Returns the files to download and how many the stated size puts over the limit. Each gets its
-// own name.
 fn jobs_of(export: &Export, options: ExportOptions) -> (Vec<Job>, usize) {
     let mut names = Names::default();
     let (mut jobs, mut over_cap) = (Vec::new(), 0);
@@ -292,7 +280,6 @@ fn jobs_of(export: &Export, options: ExportOptions) -> (Vec<Job>, usize) {
     (jobs, over_cap)
 }
 
-// Runs `work` on a thread that can block, and a panic in it fails the export.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, Failure> {

@@ -6,6 +6,7 @@ pub(crate) mod chip;
 pub(crate) mod choice_set;
 pub(crate) mod crop;
 pub(crate) mod earlier_room;
+pub(crate) mod encryption_explained;
 pub(crate) mod forward_message;
 pub(crate) mod invite_users;
 pub(crate) mod join_sheet;

@@ -191,3 +191,86 @@ fn room_switch_drops_send_picker() {
     assert!(view.imp().picker.shell.borrow().is_none());
     assert!(view.imp().expression_button.popover().is_none());
 }
+
+fn picker_stack(shell: &gtk::Widget) -> adw::ViewStack {
+    let child = shell
+        .downcast_ref::<gtk::Popover>()
+        .and_then(gtk::prelude::PopoverExt::child)
+        .expect("the picker's content");
+    crate::support::widgets::descendant(&child).expect("the tabs")
+}
+
+#[test]
+fn blocked_search_asks_consent_first() {
+    if !crate::test_support::use_build_schema() {
+        return;
+    }
+    skip_without_gtk!();
+    crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+    crate::support::parent_lock::lock();
+    let (view, _rx) = super::view_with_command();
+    let window = adw::Window::builder().content(&view).build();
+    window.present();
+    let shell = view.build_expression_shell(&crate::chat::PickTarget::Send);
+    picker_stack(&shell.widget()).set_visible_child_name("search");
+    let child = shell.0.child().expect("the picker's content");
+    let search =
+        crate::support::widgets::descendant::<gtk::SearchEntry>(&child).expect("a search box");
+    search.set_text("cats");
+    let generation = &view.imp().picker.search_generation;
+    let before = generation.current();
+
+    crate::settings::SEARCH_CONSENT.set(false);
+    search.emit_activate();
+    let question =
+        adw::prelude::AdwWindowExt::visible_dialog(&window).expect("the consent question");
+    adw::prelude::AdwDialogExt::force_close(&question);
+
+    crate::settings::SEARCH_CONSENT.set(true);
+    search.emit_activate();
+    assert!(generation.is_current(before), "no search started");
+    window.destroy();
+    crate::support::parent_lock::hold(None);
+}
+
+#[test]
+fn blocked_reaction_picker_hides_search() {
+    if !crate::test_support::use_build_schema() {
+        return;
+    }
+    skip_without_gtk!();
+    crate::settings::IMAGE_REACTIONS_ENABLED.set(true);
+    let (view, _rx) = super::view_with_command();
+    let shows = |target| {
+        let shell = view.build_expression_shell(&target);
+        let stack = picker_stack(&shell.widget());
+        let child = stack.child_by_name("search").expect("the Search tab");
+        // The page's own flag hides its button too.
+        stack.page(&child).is_visible()
+    };
+    let react = || crate::chat::PickTarget::React(super::an_id());
+    crate::support::parent_lock::hold(None);
+    assert!(shows(react()));
+    crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+    assert!(!shows(react()));
+    assert!(shows(crate::chat::PickTarget::Send));
+    crate::support::parent_lock::hold(None);
+}
+
+#[test]
+fn blocked_gif_tab_names_parent() {
+    if !crate::test_support::use_build_schema() {
+        return;
+    }
+    skip_without_gtk!();
+    crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+    let view = crate::chat::ChatView::default();
+    let tab = crate::chat::ChatView::build_gif_tab();
+    let search = gtk::SearchEntry::new();
+    view.picker_refresh_gifs(&tab, &search)();
+    assert_eq!(
+        tab.container.visible_child_name().as_deref(),
+        Some("blocked")
+    );
+    crate::support::parent_lock::hold(None);
+}

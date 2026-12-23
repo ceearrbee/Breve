@@ -1,6 +1,3 @@
-//! The account's media preview settings (MSC4278) in account data, shared with other clients.
-//! Keeps the copy that rows and invite avatars read synchronously.
-
 use crate::support::generation::SharedGeneration;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
@@ -16,7 +13,6 @@ use crate::domain::media_preview::{room_is_private, should_preview, Config, Medi
 static CURRENT: Mutex<Option<Config>> = Mutex::new(None);
 static WATCH: Mutex<Option<tokio::task::AbortHandle>> = Mutex::new(None);
 static REVEALED: Mutex<BTreeSet<(OwnedRoomId, String)>> = Mutex::new(BTreeSet::new());
-// Bumped per session so a stale answer is dropped.
 static EPOCH: SharedGeneration = SharedGeneration::new();
 
 pub(crate) fn current() -> Option<Config> {
@@ -35,11 +31,11 @@ pub(crate) fn hold(config: Config) {
     store(config);
 }
 
-/// `None` while the settings are unknown, in which case the fetch waits and re-runs when the copy
-/// changes. Own media always shows.
+/// `None` while the settings are unknown, so the fetch waits and re-runs when the copy changes. Own
+/// media always shows.
 pub(crate) fn media_allowed(room: &Room, sender_is_self: bool) -> Option<bool> {
     verdict(
-        current(),
+        with_limits(current()),
         room_is_private(room.join_rule().as_ref()),
         sender_is_self,
     )
@@ -53,10 +49,45 @@ fn verdict(config: Option<Config>, private: bool, sender_is_self: bool) -> Optio
 }
 
 pub(crate) fn invite_avatars_allowed() -> Option<bool> {
-    current().map(|config| config.invite_avatars)
+    with_limits(current()).map(|config| config.invite_avatars)
 }
 
-/// `changed` runs on the GTK thread after each new copy.
+pub(crate) fn with_limits_now() -> Option<Config> {
+    with_limits(current())
+}
+
+fn with_limits(config: Option<Config>) -> Option<Config> {
+    use crate::domain::parental::Limit;
+    use crate::support::parent_lock::blocks;
+    let mut config = config?;
+    if blocks(Limit::PrivateMedia) && config.media == MediaPolicy::Always {
+        config.media = MediaPolicy::Private;
+    }
+    if blocks(Limit::InvitePictures) {
+        config.invite_avatars = false;
+    }
+    Some(config)
+}
+
+pub(crate) fn parent_hides(room: &Room) -> bool {
+    crate::support::parent_lock::blocks(crate::domain::parental::Limit::PrivateMedia)
+        && !room_is_private(room.join_rule().as_ref())
+}
+
+/// Own files, revealed files, audio and documents stay open.
+pub(crate) fn parent_hides_file(room: &Room, file: &super::RoomFile) -> bool {
+    use matrix_sdk::media::UniqueKey;
+    (file.kind.is_image_or_gif() || file.kind == super::FileKind::Video)
+        && file.sender_id != room.own_user_id().as_str()
+        && parent_hides(room)
+        && !revealed(room.room_id(), &file.source.unique_key())
+}
+
+pub(crate) fn forget_revealed() {
+    crate::support::locks::lock(&REVEALED).clear();
+}
+
+/// `changed` runs on the GTK thread.
 pub(crate) fn set_client(client: Client, changed: fn()) {
     clear_client();
     let epoch = EPOCH.current();
@@ -114,7 +145,7 @@ async fn follow(client: Client, tx: UnboundedSender<Config>) {
 }
 
 /// The SDK reads the stable and unstable types and writes the unstable one. Reads the event first
-/// so the other choice stays. The copy updates at once and the sync echo changes nothing.
+/// so the other choice stays.
 pub(crate) async fn set_media_policy(
     client: &Client,
     policy: MediaPolicy,
@@ -146,8 +177,8 @@ pub(crate) async fn set_invite_avatars(
     Ok(())
 }
 
-// With no copy yet the other choice is unknown, so the event is read first and the edit applied on
-// top. `epoch` is the session that sent the write, and a later session keeps its own copy.
+// With no copy yet the other choice is unknown, so read the event first. `epoch` is the session
+// that sent the write, and a later session keeps its own copy.
 async fn update(client: &Client, epoch: u64, edit: impl FnOnce(&mut Config)) {
     let current_session = || EPOCH.is_current(epoch);
     if !current_session() {
@@ -165,7 +196,7 @@ async fn update(client: &Client, epoch: u64, edit: impl FnOnce(&mut Config)) {
             .unwrap_or_default(),
     };
     edit(&mut config);
-    // Check under the lock. `clear_client` bumps the epoch before it empties the copy.
+    // `clear_client` bumps the epoch before emptying, so check under the lock.
     let mut held = crate::support::locks::lock(&CURRENT);
     if current_session() {
         *held = Some(config);
@@ -174,7 +205,7 @@ async fn update(client: &Client, epoch: u64, edit: impl FnOnce(&mut Config)) {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use serde_json::json;
     use wiremock::matchers::{body_json, method, path_regex};
@@ -208,6 +239,75 @@ mod tests {
         assert!(!store(Config::default()));
         assert!(store(config(MediaPolicy::Never, true)));
         assert_eq!(current(), Some(config(MediaPolicy::Never, true)));
+    }
+
+    #[test]
+    fn parental_limits_tighten_copy() {
+        let open = config(MediaPolicy::Always, true);
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        assert_eq!(
+            with_limits(Some(open)),
+            Some(config(MediaPolicy::Private, false))
+        );
+        assert_eq!(
+            with_limits(Some(config(MediaPolicy::Never, true))),
+            Some(config(MediaPolicy::Never, false)),
+            "a stricter choice stays"
+        );
+        assert_eq!(with_limits(None), None);
+        crate::support::parent_lock::hold(None);
+        assert_eq!(with_limits(Some(open)), Some(open));
+    }
+
+    #[async_test]
+    async fn test_parent_hides_public_room_media() {
+        use matrix_sdk::ruma::events::room::join_rules::JoinRule;
+        use matrix_sdk::ruma::room_id;
+        use matrix_sdk_test::{event_factory::EventFactory, JoinedRoomBuilder};
+
+        use crate::matrix::FileKind;
+        let (server, client) = crate::test_support::mock_client().await;
+        let me = client.user_id().expect("signed in").to_owned();
+        let f = EventFactory::new().sender(&me);
+        let (open, closed) = (room_id!("!open:localhost"), room_id!("!closed:localhost"));
+        server
+            .mock_sync()
+            .ok_and_run(&client, |builder| {
+                for (id, rule) in [(open, JoinRule::Public), (closed, JoinRule::Invite)] {
+                    builder.add_joined_room(
+                        JoinedRoomBuilder::new(id).add_state_event(f.room_join_rules(rule)),
+                    );
+                }
+            })
+            .await;
+        let (open, closed) = (client.get_room(open), client.get_room(closed));
+        let (open, closed) = (open.expect("a room"), closed.expect("a room"));
+        let file = |kind, sender: &str| crate::matrix::RoomFile {
+            event_id: Some("$a".to_owned()),
+            sender: String::new(),
+            sender_id: sender.to_owned(),
+            timestamp_ms: 1,
+            ..crate::test_support::room_file(kind)
+        };
+        let theirs = file(FileKind::Image, "@bob:localhost");
+        crate::support::parent_lock::hold(None);
+        assert!(!parent_hides_file(&open, &theirs), "no controls");
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        assert!(parent_hides_file(&open, &theirs));
+        assert!(!parent_hides_file(&closed, &theirs), "a private room");
+        assert!(!parent_hides_file(
+            &open,
+            &file(FileKind::Image, me.as_str())
+        ));
+        assert!(!parent_hides_file(
+            &open,
+            &file(FileKind::Document, "@bob:localhost")
+        ));
+        reveal(open.room_id(), "mxc://hs/a");
+        assert!(!parent_hides_file(&open, &theirs), "a parent showed it");
+        forget_revealed();
+        assert!(parent_hides_file(&open, &theirs), "changed limits hide it");
+        crate::support::parent_lock::hold(None);
     }
 
     #[test]
@@ -258,8 +358,7 @@ mod tests {
     // The write uses the unstable type, which Element reads.
     #[async_test]
     async fn test_policy_write_preserves_other_choice() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(STABLE))
             .respond_with(not_found())
@@ -290,8 +389,7 @@ mod tests {
 
     #[async_test]
     async fn test_refused_write_changes_no_copy() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         for kind in [STABLE, UNSTABLE] {
             Mock::given(method("GET"))
                 .and(path_regex(kind))
@@ -315,8 +413,7 @@ mod tests {
     // A sign-out and the next sign-in happen while the write of the old account is in flight.
     #[async_test]
     async fn test_ended_write_spares_next() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         for kind in [STABLE, UNSTABLE] {
             Mock::given(method("GET"))
                 .and(path_regex(kind))

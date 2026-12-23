@@ -1,3 +1,5 @@
+use gettextrs::gettext;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Problem {
     SwitchOff,
@@ -7,7 +9,7 @@ pub(crate) enum Problem {
     QuitsOnClose,
 }
 
-/// Check results; `None` means this system cannot tell.
+/// `None` means this system cannot tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Facts {
     pub switch_on: bool,
@@ -17,7 +19,7 @@ pub(crate) struct Facts {
     pub quits_on_close: bool,
 }
 
-/// Lists problems from most to least disruptive. An unknown fact is not a problem.
+/// Most disruptive first.
 pub(crate) fn problems(facts: Facts) -> Vec<Problem> {
     [
         (!facts.switch_on, Problem::SwitchOff),
@@ -33,26 +35,26 @@ pub(crate) fn problems(facts: Facts) -> Vec<Problem> {
 
 pub(crate) fn words(problem: Problem) -> String {
     match problem {
-        Problem::SwitchOff => gettextrs::gettext(
+        Problem::SwitchOff => gettext(
             "Show notifications is off. Turn it on here.",
         ),
-        Problem::NoService => gettextrs::gettext(
+        Problem::NoService => gettext(
             "No notification service is running on this system. Start your desktop's notification service.",
         ),
-        Problem::NotPermitted => gettextrs::gettext(
+        Problem::NotPermitted => gettext(
             "System notifications are disabled for Breve. Allow them in your system's notification settings.",
         ),
-        Problem::DoNotDisturb => gettextrs::gettext(
+        Problem::DoNotDisturb => gettext(
             "Do Not Disturb is on. Notifications are silenced and sent to your notification list without banners.",
         ),
-        Problem::QuitsOnClose => gettextrs::gettext(
+        Problem::QuitsOnClose => gettext(
             "Closing the window quits the app. To receive notifications after closing, set After you close the buddy list to Run in the background.",
         ),
     }
 }
 
 pub(crate) fn all_clear() -> String {
-    gettextrs::gettext("No issues found. Send a test notification to verify.")
+    gettext("No issues found. Send a test notification to verify.")
 }
 
 #[cfg(test)]

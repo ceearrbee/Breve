@@ -1,13 +1,8 @@
-//! Dialog that asks for the account password before an action the homeserver guards, plus the
-//! fields shared by dialogs that ask for a secret.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::widgets::confirm_dialog;
 
-/// A password dialog over [`confirm_dialog`]. Enter confirms, and the verb stays off while the
-/// field is empty. `on_password` gets the text only on consent. The caller presents the dialog
-/// and can connect to its response to learn about a cancel.
 pub(crate) fn password_dialog(
     heading: &str,
     body: &str,
@@ -15,7 +10,7 @@ pub(crate) fn password_dialog(
     appearance: adw::ResponseAppearance,
     on_password: impl Fn(String) + 'static,
 ) -> adw::AlertDialog {
-    let row = password_row(&gettextrs::gettext("Password"));
+    let row = password_row(&gettext("Password"));
     let field = row.clone();
     let dialog = confirm_dialog(heading, body, verb, appearance, move || {
         on_password(field.text().to_string());
@@ -28,7 +23,22 @@ pub(crate) fn password_dialog(
     dialog
 }
 
-/// A titled password field for a list in a dialog; Enter confirms.
+pub(crate) fn show_problem(dialog: &adw::AlertDialog, words: &str) {
+    let Some(fields) = dialog.extra_child() else {
+        return;
+    };
+    let label = problem_label();
+    set_label(&label, Some(words));
+    if let Some(row) = super::widgets::descendant::<adw::PasswordEntryRow>(&fields) {
+        mark(&row, Some(words));
+    }
+    dialog.set_extra_child(gtk::Widget::NONE);
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    column.append(&fields);
+    column.append(&label);
+    dialog.set_extra_child(Some(&column));
+}
+
 pub(crate) fn password_row(title: &str) -> adw::PasswordEntryRow {
     let row = adw::PasswordEntryRow::new();
     row.set_title(title);
@@ -36,8 +46,6 @@ pub(crate) fn password_row(title: &str) -> adw::PasswordEntryRow {
     row
 }
 
-/// A boxed list of `rows` for the extra child of a dialog. Each row's title names it, and no
-/// field relies on a placeholder as its only label.
 pub(crate) fn field_list(rows: &[&gtk::Widget]) -> gtk::ListBox {
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::None);
@@ -50,14 +58,11 @@ pub(crate) fn field_list(rows: &[&gtk::Widget]) -> gtk::ListBox {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PairProblem {
-    /// The first field has fewer than this many characters.
     TooShort(usize),
     NotSame,
 }
 
 impl PairProblem {
-    /// The problem with `first` and `again`, or `None`. An empty repeat field isn't an error yet.
-    /// `min` counts characters.
     pub(crate) fn of(first: &str, again: &str, min: usize) -> Option<Self> {
         let count = first.chars().count();
         if count > 0 && count < min {
@@ -78,12 +83,11 @@ impl PairProblem {
                 u32::try_from(min).unwrap_or(u32::MAX),
             )
             .replace("{count}", &min.to_string()),
-            Self::NotSame => gettextrs::gettext("The two fields don't match."),
+            Self::NotSame => gettext("The two fields don't match."),
         }
     }
 }
 
-/// Shows the problem of a pair under it and on the field at fault, or clears it.
 pub(crate) fn show_pair_problem(
     label: &gtk::Label,
     first: &impl IsA<gtk::Widget>,

@@ -1,5 +1,4 @@
-//! The pending-invite row (`InviteRow`) shown in the roster's invites section.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 
 use super::*;
@@ -107,13 +106,12 @@ impl Default for InviteRow {
 }
 
 thread_local! {
-    // Invites with a join or decline in flight, so a row rebound to one keeps its buttons off.
     static RESPONDING: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::default();
 }
 
-// Marks an invite answered until dropped. The key includes the session. The same invite on the
-// next account is not held.
+// Holds an invite as answered until dropped. The key includes the session, so the next account's
+// same invite is not held.
 struct Responding(String);
 
 fn responding_key(room_id: &str) -> String {
@@ -149,7 +147,6 @@ impl InviteRow {
         imp.stranger_label.set_visible(false);
         imp.risk_button.set_visible(false);
 
-        // Show who invited us (resolved on the SDK runtime).
         if let Some(sdk_room) = room.room() {
             let bound = room.room_id();
             crate::support::widgets::on_tokio_ok(
@@ -162,9 +159,7 @@ impl InviteRow {
                     }
                     if let Some(inviter) = inviter {
                         let label = &row.imp().inviter_label;
-                        label.set_label(
-                            &gettextrs::gettext("Invited by {user}").replace("{user}", &inviter),
-                        );
+                        label.set_label(&gettext("Invited by {user}").replace("{user}", &inviter));
                         label.set_visible(true);
                     }
                     row.check_stranger();
@@ -183,8 +178,6 @@ impl InviteRow {
             .is_some_and(|bound| bound.room_id() == room_id)
     }
 
-    // Shows the stranger line when the inviter shares no room with you, and the warning when a
-    // ban or rule about the inviter is known locally. A homeserver that can't say shows nothing.
     fn check_stranger(&self) {
         let Some(room) = self.imp().room.borrow().clone() else {
             return;
@@ -192,14 +185,13 @@ impl InviteRow {
         let Some(sdk_room) = room.room() else {
             return;
         };
-        // Rows rebind on every scroll and sort. One answer serves the rebinds for a while. A wave
-        // of invites asks the homeserver once per invite.
+        // Rows rebind on every scroll and sort, so the answer is cached and a wave of invites asks
+        // the homeserver once per invite.
         let lookup = crate::models::invite_risk::shared_rooms(&sdk_room);
         let risk =
             crate::models::invite_risk::stored(&sdk_room, crate::shell::invite_risk::list_rooms);
         glib::spawn_future_local(weak!(self as row, async move {
             let shared = lookup.await;
-            // The row may hold another invite by now.
             if row.is_bound_to_room(&room.room_id()) {
                 row.imp().stranger_label.set_visible(is_stranger(shared));
             }
@@ -228,7 +220,6 @@ impl InviteRow {
             &body,
             &verb,
             // Strong ref so a confirmed decline runs even if the list dropped the row.
-            // The dialog holds the row only while it is open.
             glib::clone!(
                 #[strong(rename_to = row)]
                 self,
@@ -238,14 +229,13 @@ impl InviteRow {
                     if block {
                         row.decline_and_block(&room);
                     } else {
-                        row.respond(&room, false);
+                        row.respond_with_choices(&room, false, None);
                     }
                 }
             ),
         );
     }
 
-    // A ban or rule naming the inviter makes the dialog say so and offer Decline and Block first.
     fn ask_decline(&self, room: &RoomObject, sdk_room: &matrix_sdk::Room) {
         // No second dialog, and no join, while this one loads or shows.
         self.set_busy(room, true);
@@ -254,7 +244,6 @@ impl InviteRow {
             self,
             sdk_room,
             words,
-            // Strong ref for the reason given at `confirm_decline`.
             glib::clone!(
                 #[strong(rename_to = row)]
                 self,
@@ -262,22 +251,21 @@ impl InviteRow {
                 room,
                 move |choice| match choice {
                     Some(true) => row.decline_and_block(&room),
-                    Some(false) => row.respond(&room, false),
+                    Some(false) => row.respond_with_choices(&room, false, None),
                     None => row.set_busy(&room, false),
                 }
             ),
         );
     }
 
-    // Blocks the inviter, then declines. A failed block still declines and says so.
-    // One task runs both requests. Neither depends on this row, which can be recycled.
+    // A failed block still declines and says so. One task runs both requests as the row can be
+    // recycled.
     fn decline_and_block(&self, invite: &RoomObject) {
         let Some(room) = invite.room() else {
             return;
         };
         self.set_busy(invite, true);
         let bound = invite.room_id();
-        // Held by the answer on the GTK thread. A rebound row keeps its buttons off.
         let marked = Responding::start(&bound);
         crate::support::widgets::on_tokio(
             self,
@@ -293,26 +281,23 @@ impl InviteRow {
             move |row, outcome| {
                 drop(marked);
                 let Ok((blocked, declined)) = outcome else {
-                    row.response_failed(&bound, false);
+                    row.response_failed(&bound, &gettext("Couldn't decline the invite"));
                     return;
                 };
                 if !blocked {
-                    row.toast_message(&gettextrs::gettext(
-                        "Breve couldn't block the person who invited you",
-                    ));
+                    row.toast_message(&gettext("Breve couldn't block the person who invited you"));
                 }
                 match declined {
                     Ok(()) => crate::models::refilter_dropped_invites(),
                     Err(error) => {
                         tracing::warn!(%error, "invitation decline failed");
-                        row.response_failed(&bound, false);
+                        row.response_failed(&bound, &gettext("Couldn't decline the invite"));
                     }
                 }
             },
         );
     }
 
-    // Does nothing when the row has been rebound to another invite.
     fn set_busy(&self, invite: &RoomObject, busy: bool) {
         if !self.is_bound_to_room(&invite.room_id()) {
             return;
@@ -321,7 +306,6 @@ impl InviteRow {
         self.imp().decline_button.set_sensitive(!busy);
     }
 
-    // Falls back to the active window when the list dropped the row.
     fn toast_message(&self, message: &str) {
         if self.root().is_some() {
             crate::support::widgets::toast_near(self, message);
@@ -372,7 +356,6 @@ impl InviteRow {
         let Some(sdk_room) = room.room() else {
             return;
         };
-        // Every join path shows this sheet first, and the buttons wait for it.
         self.set_busy(&room, true);
         let went = std::rc::Rc::new(std::cell::Cell::new(false));
         let marked = went.clone();
@@ -407,10 +390,6 @@ impl InviteRow {
         ));
     }
 
-    fn respond(&self, invite: &RoomObject, accept: bool) {
-        self.respond_with_choices(invite, accept, None);
-    }
-
     fn respond_with_choices(
         &self,
         invite: &RoomObject,
@@ -429,16 +408,14 @@ impl InviteRow {
         glib::spawn_future_local(async move {
             let result = crate::shell::invite::respond(room.clone(), reply).await;
             drop(marked);
-            // The next account's list knows nothing of this answer.
             if !crate::matrix::session_is(session) {
                 return;
             }
-            if result.is_err() {
+            if let Err(why) = &result {
+                let words = crate::shell::invite::failure(accept, why);
                 match row.upgrade() {
-                    Some(row) => row.response_failed(&bound, accept),
-                    None => crate::support::widgets::toast_in_active_window(
-                        &crate::shell::invite::failure(accept),
-                    ),
+                    Some(row) => row.response_failed(&bound, &words),
+                    None => crate::support::widgets::toast_in_active_window(&words),
                 }
                 return;
             }
@@ -448,17 +425,14 @@ impl InviteRow {
         });
     }
 
-    // Re-enables the buttons after a refused join or decline, and toasts so the failure doesn't
-    // look like a lost click.
-    fn response_failed(&self, room_id: &str, accept: bool) {
+    fn response_failed(&self, room_id: &str, words: &str) {
         if self.is_bound_to_room(room_id) {
             self.imp().join_button.set_sensitive(true);
             self.imp().decline_button.set_sensitive(true);
         }
-        self.toast_message(&crate::shell::invite::failure(accept));
+        self.toast_message(words);
     }
 
-    /// Hides all but the avatar, and the name becomes a tooltip.
     pub(crate) fn collapse_to_avatar(&self, avatars: bool) {
         let imp = self.imp();
         for part in [
@@ -476,11 +450,8 @@ impl InviteRow {
 
 const NAME_CHARS: usize = 128;
 
-/// Text of the invite's list item, which takes focus. The homeserver supplies the room
-/// name. It is capped at `NAME_CHARS`.
 pub(crate) fn invite_words(room: &str) -> String {
-    gettextrs::gettext("Invite to {room}")
-        .replace("{room}", crate::support::chars::prefix(room, NAME_CHARS))
+    gettext("Invite to {room}").replace("{room}", crate::support::chars::prefix(room, NAME_CHARS))
 }
 
 // `None` (a homeserver that can't say) is not a stranger.

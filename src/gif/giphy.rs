@@ -1,4 +1,4 @@
-//! The GIPHY API. The key travels as a query parameter, so log URLs only through
+//! The key travels as a query parameter, so log URLs only through
 //! [`crate::support::net::describe`]. No analytics: no `random_id`, `customer_id` or pingback.
 
 use serde::Deserialize;
@@ -7,9 +7,7 @@ use super::{Gif, KeyCheck};
 
 const LIMIT: &str = "24";
 const RATING: &str = "pg-13";
-// The GIF renditions of a result, without clips.
 const BUNDLE: &str = "messaging_non_clips";
-// The largest original that a send uses. A larger one sends `fixed_height` instead.
 const SEND_MAX: u64 = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -50,7 +48,6 @@ struct Images {
 struct Rendition {
     #[serde(default)]
     url: String,
-    // The size of the GIF in bytes, which GIPHY writes as text.
     #[serde(default)]
     size: Option<serde_json::Value>,
 }
@@ -74,7 +71,6 @@ fn grid_url(images: &Images) -> Option<&str> {
     url_of(images.fixed_width.as_ref()).or_else(|| url_of(images.fixed_width_small.as_ref()))
 }
 
-// The rendition a send uploads: the original if small enough, else fixed-height, else any.
 fn send_url(images: &Images) -> Option<&str> {
     let original = images.original.as_ref();
     url_of(original.filter(|r| r.bytes().is_some_and(|bytes| bytes <= SEND_MAX)))
@@ -83,7 +79,6 @@ fn send_url(images: &Images) -> Option<&str> {
         .or_else(|| grid_url(images))
 }
 
-// The caption under a GIF: the user's display name, else the user name, else nothing.
 fn creator_caption(user: Option<&User>, username: &str) -> Option<String> {
     let user = user.map_or(["", ""], |user| [&user.display_name, &user.username]);
     user.into_iter()
@@ -93,7 +88,6 @@ fn creator_caption(user: Option<&User>, username: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-// Endpoint and parameters of a search, or of trending for a blank `query`, without the key.
 fn search_params(query: &str, lang: Option<&str>) -> (&'static str, Vec<(&'static str, String)>) {
     let query = query.trim();
     let mut params = vec![
@@ -111,7 +105,6 @@ fn search_params(query: &str, lang: Option<&str>) -> (&'static str, Vec<(&'stati
     ("search", params)
 }
 
-// The GIFs of a page, in the order GIPHY gave them. A result with no image to show is dropped.
 fn parse(json: &str) -> Result<Vec<Gif>, String> {
     let response: Response = serde_json::from_str(json).map_err(|error| error.to_string())?;
     Ok(response
@@ -131,7 +124,6 @@ fn parse(json: &str) -> Result<Vec<Gif>, String> {
 
 const IDS_PER_CALL: usize = 100;
 
-// Returns `fetched` in the order of `requested` and drops an id that didn't come back.
 fn order_by(requested: &[String], mut fetched: Vec<Gif>) -> Vec<Gif> {
     requested
         .iter()
@@ -142,7 +134,6 @@ fn order_by(requested: &[String], mut fetched: Vec<Gif>) -> Vec<Gif> {
         .collect()
 }
 
-// Sends one request to `endpoint` (blank for the by-id endpoint) with `key` and returns the body.
 async fn get(key: &str, endpoint: &str, params: &[(&str, String)]) -> Result<String, String> {
     let mut url = format!("{}/gifs", crate::config::GIPHY_API_BASE);
     if !endpoint.is_empty() {
@@ -154,14 +145,12 @@ async fn get(key: &str, endpoint: &str, params: &[(&str, String)]) -> Result<Str
     .await
 }
 
-/// Searches GIPHY for `query` in `lang`, and a blank `query` gets the trending GIFs.
 pub(super) async fn search(key: &str, query: &str, lang: Option<&str>) -> Result<Vec<Gif>, String> {
     let (endpoint, params) = search_params(query, lang);
     parse(&get(key, endpoint, &params).await?)
 }
 
-/// The GIFs of `ids`, in that order, looked up again. GIPHY forbids keeping copies of its URLs.
-/// An id that GIPHY no longer has is dropped.
+/// GIPHY forbids keeping copies of its URLs, so the ids are looked up again.
 pub(crate) async fn by_ids(key: &str, ids: &[String]) -> Result<Vec<Gif>, String> {
     let mut fetched = Vec::new();
     for chunk in ids.chunks(IDS_PER_CALL) {
@@ -171,7 +160,7 @@ pub(crate) async fn by_ids(key: &str, ids: &[String]) -> Result<Vec<Gif>, String
     Ok(order_by(ids, fetched))
 }
 
-/// Checks `key` with one request that sends no search terms and asks for one trending GIF.
+/// Checks `key` with a request that sends no search terms.
 pub(super) async fn check_key(key: &str) -> KeyCheck {
     let url = format!("{}/gifs/trending", crate::config::GIPHY_API_BASE);
     let status = crate::support::net::status_of(&url, |request| {

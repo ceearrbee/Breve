@@ -1,5 +1,4 @@
-//! Local aliases of a room (`GET /rooms/{id}/aliases`), alias availability checks and alias
-//! deletion. A homeserver answers only for its own aliases.
+//! A homeserver answers only for its own aliases.
 
 use matrix_sdk::ruma::api::client::room::aliases;
 use matrix_sdk::ruma::api::error::ErrorKind;
@@ -13,14 +12,10 @@ use super::RoomSettingsError;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum LocalAliasList {
     Listed(Vec<String>),
-    /// 403 (list shown only to members, or anyone for a world-readable room), or `M_UNRECOGNIZED`
-    /// from a homeserver without the route.
     NotReadable,
-    /// No answer, or an answer a new read could change.
     Failed,
 }
 
-/// A homeserver without the route counts as hiding the list, and isn't asked again.
 pub(crate) async fn list_local_aliases(room: &Room) -> LocalAliasList {
     let homeserver = room.client().homeserver().to_string();
     if support::not_served(&homeserver, Endpoint::LocalAliases) {
@@ -54,12 +49,10 @@ pub(crate) async fn list_local_aliases(room: &Room) -> LocalAliasList {
 pub(crate) enum NameCheck {
     Free,
     Taken,
-    /// The check failed, but adding the alias can still be tried.
     Unknown,
 }
 
-/// A free result is advisory: the homeserver can still refuse a name reserved by a bridge or its
-/// own rules.
+/// A free result is advisory: the homeserver can still refuse the name.
 pub(crate) async fn check_alias(client: &Client, alias: &RoomAliasId) -> NameCheck {
     match client.is_room_alias_available(alias).await {
         Ok(true) => NameCheck::Free,
@@ -68,7 +61,6 @@ pub(crate) async fn check_alias(client: &Client, alias: &RoomAliasId) -> NameChe
     }
 }
 
-/// An alias on another server can change without notice. Each server answers only for its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Lead {
     Here,
@@ -88,7 +80,7 @@ pub(crate) async fn alias_lead(room: &Room, alias: &RoomAliasId) -> Lead {
     }
 }
 
-/// The room stops listing the alias first. No listed alias leads nowhere.
+/// The room stops listing the alias first, so no listed alias leads nowhere.
 pub(crate) async fn delete_local_alias(room: &Room, alias: &str) -> Result<(), RoomSettingsError> {
     let alias = matrix_sdk::ruma::OwnedRoomAliasId::try_from(alias)
         .map_err(|_| RoomSettingsError::Alias)?;
@@ -103,7 +95,6 @@ pub(crate) async fn delete_local_alias(room: &Room, alias: &str) -> Result<(), R
     }
     match room.client().remove_room_alias(&alias).await {
         Ok(()) => Ok(()),
-        // Already gone.
         Err(error) if matches!(error.client_api_error_kind(), Some(ErrorKind::NotFound)) => Ok(()),
         Err(error) => Err(error.into()),
     }
@@ -124,8 +115,7 @@ mod tests {
 
     #[async_test]
     async fn test_alias_lead_here_elsewhere_nowhere() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id!("!r:localhost")).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id!("!r:localhost")).await;
         let alias = room_alias_id!("#team:localhost");
         for (answer, lead) in [
             (Some("!r:localhost"), Lead::Here),
@@ -159,8 +149,7 @@ mod tests {
 
     #[async_test]
     async fn test_local_names_come_sorted() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id!("!r:localhost")).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id!("!r:localhost")).await;
         aliases_answer(
             &server,
             ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -176,8 +165,7 @@ mod tests {
 
     #[async_test]
     async fn test_403_not_readable_404_failed() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id!("!r:localhost")).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id!("!r:localhost")).await;
         aliases_answer(
             &server,
             ResponseTemplate::new(403)
@@ -198,8 +186,7 @@ mod tests {
 
     #[async_test]
     async fn test_failed_check_unknown_not_taken() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let alias = room_alias_id!("#team:localhost");
         server
             .mock_room_directory_resolve_alias()
@@ -230,8 +217,7 @@ mod tests {
 
     #[async_test]
     async fn test_listed_alias_removed_first() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id!("!r:localhost")).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id!("!r:localhost")).await;
         Mock::given(method("GET"))
             .and(path_regex(r"/rooms/.*/state/m\.room\.canonical_alias"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -267,8 +253,7 @@ mod tests {
 
     #[async_test]
     async fn test_unlisted_alias_deleted_without_state() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id!("!r:localhost")).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id!("!r:localhost")).await;
         Mock::given(method("GET"))
             .and(path_regex(r"/rooms/.*/state/m\.room\.canonical_alias"))
             .respond_with(
@@ -296,8 +281,7 @@ mod tests {
 
     #[async_test]
     async fn test_unrecognized_list_is_asked_once() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id!("!r:localhost")).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id!("!r:localhost")).await;
         Mock::given(method("GET"))
             .and(path_regex(r"/rooms/[^/]+/aliases$"))
             .respond_with(

@@ -5,14 +5,11 @@ use super::RoomObject;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum AvatarChange {
-    /// URL unchanged, or the first one seen.
     Keep,
     Fetch,
-    /// The room has no avatar now. Show the initials, or the other user's avatar in a DM.
     Drop,
 }
 
-/// Compares the held avatar URL with the current one. `seen` is false before the first sync pass.
 pub(super) fn avatar_change(seen: bool, held: Option<&str>, now: Option<&str>) -> AvatarChange {
     if !seen || held == now {
         AvatarChange::Keep
@@ -23,7 +20,6 @@ pub(super) fn avatar_change(seen: bool, held: Option<&str>, now: Option<&str>) -
     }
 }
 
-/// The room's own avatar URL, else the other user's in a DM.
 pub(super) fn watched_avatar_url(
     room_url: Option<String>,
     partner_url: Option<String>,
@@ -33,10 +29,8 @@ pub(super) fn watched_avatar_url(
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum InviteAvatarAction {
-    /// Not an invite, or the settings aren't known yet.
     Keep,
     Fetch,
-    /// The settings hide it, so show the initials.
     Drop,
 }
 
@@ -50,7 +44,6 @@ pub(super) fn invite_avatar_action(invite: bool, allowed: Option<bool>) -> Invit
 }
 
 impl RoomObject {
-    /// The settings hide this invite's avatar, or aren't known yet. No request is sent then.
     pub(super) fn invite_avatar_hidden(&self) -> bool {
         self.is_invite() && crate::matrix::media_preview::invite_avatars_allowed() != Some(true)
     }
@@ -70,7 +63,6 @@ impl RoomObject {
         }
     }
 
-    /// A DM with no avatar of its own follows the other user's avatar.
     pub(super) fn follow_avatar_url(&self, room: &Room) {
         let own = room.avatar_url().map(|url| url.to_string());
         let partner = (own.is_none() && room.is_dm())

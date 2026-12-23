@@ -1,7 +1,6 @@
-//! Shared helpers with no Matrix or product logic.
-
 pub(crate) mod account_data;
 pub(crate) mod actions;
+pub(crate) mod advanced;
 pub(crate) mod announce;
 pub(crate) mod audio_stream;
 pub(crate) mod away_wait;
@@ -43,6 +42,8 @@ pub(crate) mod one_window;
 mod owner_tasks;
 pub(crate) mod pack_zip;
 pub(crate) mod paged;
+pub(crate) mod parent_lock;
+pub(crate) mod parent_prompt;
 pub(crate) mod password_dialog;
 pub(crate) mod paths;
 pub(crate) mod performance;
@@ -63,7 +64,6 @@ pub(crate) mod toast;
 pub(crate) mod ttl;
 pub(crate) mod uri;
 pub(crate) mod widgets;
-// Compiled in tests on every system to test its file store off Windows too.
 #[cfg(any(windows, test))]
 #[cfg_attr(not(windows), expect(dead_code))]
 pub(crate) mod windows_keyring;

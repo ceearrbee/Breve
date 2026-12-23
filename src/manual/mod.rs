@@ -1,6 +1,3 @@
-//! The manual: every help page, in an application window. It reads the Mallard pages of `help/C/`
-//! through [`pages`] and [`parse`], and [`present`] opens it on a page or section.
-
 #[cfg(test)]
 mod coverage;
 mod figure;
@@ -16,7 +13,6 @@ use std::cell::RefCell;
 use adw::prelude::*;
 
 thread_local! {
-    // The open manual. A second request reuses it instead of opening another window.
     static OPEN: RefCell<Option<glib::WeakRef<adw::Window>>> = const { RefCell::new(None) };
 }
 
@@ -38,7 +34,6 @@ pub(crate) fn window_on(target: &str) -> adw::Window {
     window
 }
 
-/// Opens the manual on `target` as `page` or `page#section`, or on Learn Breve.
 pub(crate) fn present(parent: Option<&gtk::Window>, target: Option<&str>) {
     let open = OPEN.with(|slot| slot.borrow().as_ref().and_then(glib::WeakRef::upgrade));
     let window = open.unwrap_or_else(|| {
@@ -46,8 +41,8 @@ pub(crate) fn present(parent: Option<&gtk::Window>, target: Option<&str>) {
         OPEN.with(|slot| slot.replace(Some(window.downgrade())));
         window
     });
-    // A window of the application is its active window while it has focus, so a toast for an action
-    // from Help shows in Help. The application hook also fits the window on screen.
+    // Joins the application, so a toast for an action from Help shows in Help and the window is
+    // fitted on screen.
     crate::support::platform::join_application(&window, parent);
     view::show(&window, target.unwrap_or(learn::ID));
     window.present();

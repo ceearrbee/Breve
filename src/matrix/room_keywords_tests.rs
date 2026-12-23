@@ -67,8 +67,7 @@ async fn rule_writes_succeed(server: &MatrixMockServer) {
 }
 
 async fn joined() -> (MatrixMockServer, Room) {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     // The settings of a signed-in session are kept. Each call builds on the write before.
     crate::matrix::set_session_active(true);
     rule_writes_succeed(&server).await;
@@ -231,8 +230,7 @@ async fn test_removal_takes_only_its_keyword() {
 
 #[async_test]
 async fn test_refused_write_is_error() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     crate::matrix::set_session_active(true);
     Mock::given(method("PUT"))
         .and(path_regex(r"^/_matrix/client/v3/pushrules/global/"))
@@ -252,8 +250,7 @@ async fn test_refused_write_is_error() {
 
 #[async_test]
 async fn test_keyword_add_writes_one_rule() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     crate::matrix::set_session_active(true);
     Mock::given(method("PUT"))
         .and(path_regex(

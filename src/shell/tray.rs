@@ -1,5 +1,4 @@
-//! System tray icon (`StatusNotifierItem`) for desktops that show one.
-
+use gettextrs::gettext;
 use ksni::menu::{MenuItem, StandardItem};
 use ksni::{Tray, TrayMethods};
 use tokio::sync::mpsc::UnboundedSender;
@@ -9,8 +8,7 @@ pub(crate) enum TrayCommand {
     Quit,
 }
 
-// Whether a status-notifier host shows the icon (GNOME has none without an extension), plus a
-// count of host answers. Both sit under one lock so a spawn's "up" can't land between a later
+// `(up, count of host answers)` sit under one lock, so a spawn's "up" can't land between a later
 // "offline" count and its store.
 struct Host {
     notes: u32,
@@ -36,7 +34,6 @@ fn host_notes() -> u32 {
     crate::support::locks::lock(&HOST).notes
 }
 
-// After the spawn ends the icon is up, unless the host answered since `notes_before`.
 fn note_spawned(notes_before: u32) {
     let mut host = crate::support::locks::lock(&HOST);
     if host.notes == notes_before {
@@ -52,12 +49,11 @@ struct BreveTray {
 
 static HANDLE: std::sync::OnceLock<ksni::Handle<BreveTray>> = std::sync::OnceLock::new();
 
-// Last unread total, for an icon that starts after the count is known.
 static UNREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn tooltip_text(unread: u32) -> String {
     if unread == 0 {
-        return gettextrs::gettext("Click to show Breve.");
+        return gettext("Click to show Breve.");
     }
     crate::support::i18n::ngettext(
         "{n} unread message. Click to show Breve.",
@@ -109,7 +105,6 @@ impl Tray for BreveTray {
         note_host(true);
     }
 
-    // Keep the service: the host can come back.
     fn watcher_offline(&self, _reason: ksni::OfflineReason) -> bool {
         note_host(false);
         true
@@ -118,7 +113,7 @@ impl Tray for BreveTray {
     fn menu(&self) -> Vec<MenuItem<Self>> {
         vec![
             StandardItem {
-                label: gettextrs::gettext("Show Breve"),
+                label: gettext("Show Breve"),
                 activate: Box::new(|tray: &mut Self| {
                     let _ = tray.tx.send(TrayCommand::Show);
                 }),
@@ -127,7 +122,7 @@ impl Tray for BreveTray {
             .into(),
             MenuItem::Separator,
             StandardItem {
-                label: gettextrs::gettext("Quit"),
+                label: gettext("Quit"),
                 activate: Box::new(|tray: &mut Self| {
                     let _ = tray.tx.send(TrayCommand::Quit);
                 }),
@@ -142,8 +137,8 @@ pub(crate) fn spawn(tx: UnboundedSender<TrayCommand>) {
     crate::support::runtime::spawn_detached(async move {
         let unread = UNREAD.load(std::sync::atomic::Ordering::Relaxed);
         let notes = host_notes();
-        // ksni waits for a watcher that starts after Breve.
-        // Flatpak grants no `--own-name` for the item's bus name.
+        // ksni waits for a watcher that starts after Breve. Flatpak grants no `--own-name` for the
+        // item's bus name.
         #[cfg(unix)]
         let sandboxed = ashpd::is_sandboxed();
         #[cfg(not(unix))]
@@ -155,7 +150,6 @@ pub(crate) fn spawn(tx: UnboundedSender<TrayCommand>) {
             Ok(handle) => {
                 note_spawned(notes);
                 let _ = HANDLE.set(handle.clone());
-                // Apply a count that arrived while the tray was starting.
                 handle
                     .update(|tray| tray.unread = UNREAD.load(std::sync::atomic::Ordering::Relaxed))
                     .await;

@@ -1,5 +1,3 @@
-//! Card for `m.server_notice` rooms, which take no user messages: a line replaces the message box.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
@@ -7,7 +5,6 @@ use super::ChatView;
 use crate::models::RoomObject;
 
 impl ChatView {
-    /// `is-server-notice` resolves after the room opens.
     pub(super) fn watch_server_notice(&self, room: &RoomObject) {
         self.stop_server_notice_watch();
         self.show_server_notice(room.is_server_notice());

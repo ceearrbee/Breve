@@ -1,5 +1,5 @@
-//! Repairs image sends that stop after upload: a cached mxc copy breaks `replace_media_key`.
-//! The SDK's `UNIQUE` rename fails, so the watch clears the copies and wakes the queue.
+//! A cached mxc copy breaks `replace_media_key`: the SDK's `UNIQUE` rename fails, so image sends
+//! stop after upload. The watch clears the copies and wakes the queue.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -7,8 +7,6 @@ use std::time::{Duration, Instant};
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::{OwnedMxcUri, OwnedTransactionId};
 
-/// The SDK queues the event right after the upload, so a send still waiting after this has
-/// stalled.
 pub(crate) const FINISH_WAIT: Duration = Duration::from_secs(4);
 
 pub(crate) const MAX_REPAIRS: u8 = 3;
@@ -25,7 +23,6 @@ pub(crate) struct FinishWatch {
 }
 
 impl FinishWatch {
-    /// Records an upload of `txn` to `address` and resets its repair count.
     pub(crate) fn uploaded(&mut self, txn: OwnedTransactionId, address: OwnedMxcUri, now: Instant) {
         let pending = self.pending.entry(txn).or_insert_with(|| Pending {
             mxc_uris: Vec::new(),
@@ -45,7 +42,6 @@ impl FinishWatch {
         }
     }
 
-    /// A user retry of `txn` resets its repairs and its wait.
     pub(crate) fn retried(&mut self, txn: &OwnedTransactionId, now: Instant) {
         if let Some(pending) = self.pending.get_mut(txn) {
             pending.repairs = 0;
@@ -57,8 +53,7 @@ impl FinishWatch {
         self.pending.remove(txn);
     }
 
-    /// Sends that waited [`FINISH_WAIT`] at `now`, with the URIs to clear. Capped at
-    /// [`MAX_REPAIRS`] per send. The entry stays so a retry can repair again.
+    /// Capped at [`MAX_REPAIRS`] per send. The entry stays so a retry can repair again.
     pub(crate) fn due(&mut self, now: Instant) -> Vec<(OwnedTransactionId, Vec<OwnedMxcUri>)> {
         let mut due = Vec::new();
         for (txn, pending) in &mut self.pending {
@@ -90,8 +85,7 @@ pub(crate) fn mxc_uris_of(info: &matrix_sdk::store::SentMediaInfo) -> Vec<OwnedM
         .collect()
 }
 
-/// Repairs stored sends whose upload finished but whose event is still queued and that no watch
-/// saw (restart, or no open timeline). Returns the repair count. Only cached copies are dropped.
+/// Only cached copies are dropped.
 pub(crate) async fn repair_stored(room: &matrix_sdk::Room) -> usize {
     use matrix_sdk::store::{DependentQueuedRequestKind, SentRequestKey};
 
@@ -134,8 +128,7 @@ pub(crate) fn mxc_uri_of(source: &MediaSource) -> OwnedMxcUri {
     }
 }
 
-/// Drops cached copies of `mxc_uris`, while the send's local copy keeps its own key until the
-/// next rename.
+/// The send's local copy keeps its own key until the next rename.
 pub(crate) async fn clear_cached(
     media: &matrix_sdk::media::store::MediaStoreLock,
     mxc_uris: &[OwnedMxcUri],

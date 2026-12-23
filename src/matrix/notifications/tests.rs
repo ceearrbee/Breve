@@ -120,6 +120,7 @@ fn mention_entry_carries_emote_flag() {
         message_image: None,
         room_avatar: None,
         event_id: Some(matrix_sdk::ruma::event_id!("$e:localhost").to_owned()),
+        thread_root: None,
         sender: "Ana".to_owned(),
         sender_id: "@alice:example.org".to_owned(),
         timestamp_ms: 1,
@@ -301,15 +302,50 @@ fn avatar_sent_only_where_decodable() {
     assert!(usable_avatar(None).is_none());
 }
 
+// A sticker has no text and a late key leaves none, but both belong to their thread.
+#[matrix_sdk_test::async_test]
+async fn test_textless_thread_reply_keeps_root() {
+    let (_server, room) =
+        crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!sticker:localhost"))
+            .await;
+    let relation = serde_json::json!({ "rel_type": "m.thread", "event_id": "$root:localhost" });
+    let sticker = serde_json::json!({
+        "body": "wave", "url": "mxc://localhost/s", "info": {}, "m.relates_to": relation,
+    });
+    let encrypted = serde_json::json!({
+        "algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "AwgA", "sender_key": "abc",
+        "device_id": "DEV", "session_id": "sess", "m.relates_to": relation,
+    });
+    let _taken = KEY_WAITS
+        .try_acquire_many(KEY_WAIT_LIMIT)
+        .expect("no other wait");
+    for (kind, content) in [("m.sticker", sticker), ("m.room.encrypted", encrypted)] {
+        let event: Raw<AnySyncTimelineEvent> = Raw::new(&serde_json::json!({
+            "type": kind,
+            "event_id": "$e:localhost",
+            "sender": "@other:localhost",
+            "origin_server_ts": 1,
+            "content": content,
+        }))
+        .unwrap()
+        .cast_unchecked();
+        let layout = layout::Layout::current();
+        let built = build_notification(&room, &event, &[], true, UNIX_EPOCH, layout)
+            .await
+            .expect("a notification");
+        assert_eq!(
+            built.thread_root.as_ref().map(|root| root.as_str()),
+            Some("$root:localhost"),
+            "{kind}"
+        );
+    }
+}
+
 // Waits for a late key are bounded. With every wait taken, the event gets one try.
 #[matrix_sdk_test::async_test]
 async fn test_missing_key_waits_within_bound() {
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let room = crate::test_support::mock_joined_room(
-        &server,
-        matrix_sdk::ruma::room_id!("!e2e:localhost"),
-    )
-    .await;
+    let (_server, room) =
+        crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!e2e:localhost")).await;
     let event: Raw<AnySyncTimelineEvent> = Raw::new(&serde_json::json!({
         "type": "m.room.encrypted",
         "event_id": "$e:localhost",
@@ -356,8 +392,7 @@ async fn test_room_notice_names_room_space() {
     use matrix_sdk::ruma::room_id;
     use matrix_sdk_test::JoinedRoomBuilder;
 
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let design = room_id!("!design:localhost");
     server
         .sync_room(
@@ -411,8 +446,7 @@ async fn test_unlisted_parent_adds_no_space() {
     use matrix_sdk::ruma::room_id;
     use matrix_sdk_test::JoinedRoomBuilder;
 
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let space = room_id!("!finance:localhost");
     server
         .sync_room(
@@ -475,19 +509,85 @@ fn image_message() -> Message {
     }
 }
 
-#[test]
-fn picture_fetched_only_when_shown() {
-    let message = image_message();
-    assert!(picture_source(Some(&message), true).is_some());
-    assert!(picture_source(Some(&message), false).is_none());
-}
+#[matrix_sdk_test::async_test]
+async fn test_picture_fetched_only_when_shown() {
+    use crate::domain::media_preview::Config;
+    use crate::matrix::media_preview;
 
-#[test]
-fn picture_needs_image_message() {
+    let (server, room) =
+        crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!pictures:localhost"))
+            .await;
+    let message = image_message();
     let text = Message {
         image_source: None,
         ..image_message()
     };
-    assert!(picture_source(Some(&text), true).is_none());
-    assert!(picture_source(None, true).is_none());
+    media_preview::hold(Config::default());
+    assert!(picture_source(&room, Some(&message), true).is_some());
+    assert!(picture_source(&room, Some(&message), false).is_none());
+    assert!(picture_source(&room, Some(&text), true).is_none());
+    assert!(picture_source(&room, None, true).is_none());
+
+    // The room has no join rule, which counts as public.
+    crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+    assert!(picture_source(&room, Some(&message), true).is_none());
+
+    let id = matrix_sdk::ruma::room_id!("!private:localhost");
+    let invite_only = matrix_sdk_test::event_factory::EventFactory::new()
+        .room(id)
+        .sender(matrix_sdk::ruma::user_id!("@alice:localhost"))
+        .room_join_rules(matrix_sdk::ruma::events::room::join_rules::JoinRule::Invite);
+    let private = server
+        .sync_room(
+            &room.client(),
+            matrix_sdk_test::JoinedRoomBuilder::new(id).add_state_event(invite_only),
+        )
+        .await;
+    assert!(picture_source(&private, Some(&message), true).is_some());
+    crate::support::parent_lock::hold(None);
+}
+
+#[matrix_sdk_test::async_test]
+async fn test_invite_picture_follows_setting() {
+    use crate::domain::media_preview::Config;
+    use wiremock::matchers::{method, path_regex};
+    use wiremock::{Mock, ResponseTemplate};
+
+    let (server, client) = crate::test_support::mock_client().await;
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend([64_u32, 64].map(u32::to_be_bytes).concat());
+    Mock::given(method("GET"))
+        .and(path_regex("/media/"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(png, "image/png"))
+        .mount(server.server())
+        .await;
+    let invite = Raw::new(&serde_json::json!({
+        "type": "m.room.avatar", "state_key": "", "sender": "@carol:localhost",
+        "content": { "url": "mxc://localhost/pic" },
+    }))
+    .expect("an event")
+    .cast_unchecked();
+    let room = server
+        .sync_room(
+            &client,
+            matrix_sdk_test::InvitedRoomBuilder::new(matrix_sdk::ruma::room_id!(
+                "!invited:localhost"
+            ))
+            .add_state_event(invite),
+        )
+        .await;
+    let shown = layout::Layout {
+        room: true,
+        space: false,
+        show_sender_avatar: true,
+    };
+    let picture = |invite_avatars| {
+        crate::matrix::media_preview::hold(Config {
+            invite_avatars,
+            ..Config::default()
+        });
+        room_notice(&room, shown)
+    };
+    assert!(picture(true).await.2.is_some());
+    assert!(picture(false).await.2.is_none());
 }

@@ -1,5 +1,4 @@
-//! Video ID, thumbnail and official player URL for a `YouTube` or Vimeo link. Each site's
-//! terms allow only that player in another application.
+//! Each site's terms allow only its own player in another application.
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SiteVideo {
@@ -7,8 +6,7 @@ pub(crate) enum SiteVideo {
     Vimeo { id: String, hash: Option<String> },
 }
 
-/// A link to a channel, a playlist or another site gives `None`, and so does an ID that
-/// could change the path or host of a request.
+/// `None` for an ID that could change the path or host of a request.
 pub(crate) fn site_video(url: &str) -> Option<SiteVideo> {
     let parsed = url::Url::parse(url).ok()?;
     if parsed.scheme() != "https" && parsed.scheme() != "http" {
@@ -69,7 +67,6 @@ fn vimeo(id: &str, hash: Option<&str>) -> Option<SiteVideo> {
     })
 }
 
-// True if the `YouTube` ID cannot change the path or host of a URL.
 fn plain_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 32
@@ -78,7 +75,7 @@ fn plain_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-// Parses a `YouTube` start time: `42`, `42s` or `1h2m3s`.
+// `42`, `42s` or `1h2m3s`.
 fn seconds(text: &str) -> Option<u32> {
     if let Ok(plain) = text.parse::<u32>() {
         return Some(plain);
@@ -104,8 +101,7 @@ fn seconds(text: &str) -> Option<u32> {
 }
 
 impl SiteVideo {
-    /// `YouTube` only. Vimeo serves its thumbnails through its `oEmbed` API, with no
-    /// predictable path.
+    /// Vimeo has no predictable thumbnail path.
     pub(crate) fn thumbnail(&self) -> Option<String> {
         match self {
             Self::YouTube { id, .. } => Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg")),
@@ -118,8 +114,6 @@ impl SiteVideo {
 pub(crate) mod player {
     use super::SiteVideo;
 
-    /// True only for a URL of the player itself. Any other URL, such as the video's page,
-    /// opens in the browser.
     pub(crate) fn stays_in_player(uri: &str) -> bool {
         url::Url::parse(uri).is_ok_and(|url| {
             url.scheme() == "https"
@@ -130,8 +124,7 @@ pub(crate) mod player {
         })
     }
 
-    /// True for `about:blank` and for the page Breve generated, at the `address` Breve gave it.
-    /// The main frame shows nothing else.
+    /// True for `about:blank` and for the page Breve generated. The main frame shows nothing else.
     pub(crate) fn own_page(uri: Option<&str>, address: &str) -> bool {
         let parse = |text: &str| url::Url::parse(text).ok();
         uri.is_some_and(|uri| {
@@ -140,9 +133,8 @@ pub(crate) mod player {
     }
 
     impl SiteVideo {
-        /// Official player URL, set to play at once. `YouTube` plays from its no-cookie host
-        /// and Vimeo is asked not to track. `origin` is the origin of the page that holds
-        /// the player, which the player's message API needs.
+        /// `origin` is the origin of the page that holds the player, which the player's message API
+        /// needs.
         pub(crate) fn player(&self, origin: &str) -> String {
             match self {
                 Self::YouTube { id, start } => {
@@ -161,10 +153,8 @@ pub(crate) mod player {
             }
         }
 
-        /// A page at `address` that holds the player in a frame. `YouTube`'s player refuses
-        /// a page with no referrer. The page sends its origin. A player does not start
-        /// without a click inside it. The page reports when the player is ready and
-        /// [`PLAY`] starts it through the message API.
+        /// `YouTube`'s player refuses a page with no referrer, so the page sends its origin. A
+        /// player does not start without a click, so [`PLAY`] starts it through the message API.
         pub(crate) fn page(&self, address: &str) -> String {
             format!(
                 "<!doctype html><html><head><meta charset=\"utf-8\">\
@@ -185,14 +175,10 @@ pub(crate) mod player {
             .map_or_else(|_| String::new(), |url| url.origin().ascii_serialization())
     }
 
-    /// Name of the message that tells Breve the player is ready.
     pub(crate) const READY_HANDLER: &str = "breve";
-    /// Breve runs this call to start the player. A script the page runs on its own
-    /// has no click, and the player waits for one.
     pub(crate) const PLAY: &str = "brevePlay()";
 
-    // Reports the player as ready and plays when Breve asks. Only messages from a player
-    // host are accepted.
+    // Only messages from a player host are accepted.
     const PLAY_WHEN_READY: &str = "(function(){var f=document.querySelector('iframe'),site='';\
     function send(m){f.contentWindow.postMessage(JSON.stringify(m),'*');}\
     window.brevePlay=function(){if(site==='youtube')send({event:'command',func:'playVideo',args:''});\

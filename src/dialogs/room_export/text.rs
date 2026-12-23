@@ -1,4 +1,4 @@
-//! Text of the export dialog that depends on state: progress, result and failure reason.
+use gettextrs::gettext;
 
 use crate::matrix::{
     ExportCap, ExportFailure, ExportPackaging, ExportSnapshot, ExportStage, ExportSummary,
@@ -7,18 +7,17 @@ use crate::support::i18n::ngettext;
 
 pub(super) fn stage_title(stage: ExportStage) -> String {
     match stage {
-        ExportStage::Reading => gettextrs::gettext("Reading the messages"),
-        ExportStage::Downloading => gettextrs::gettext("Downloading the files"),
+        ExportStage::Reading => gettext("Reading the messages"),
+        ExportStage::Downloading => gettext("Downloading the files"),
     }
 }
 
 pub(super) fn messages_read(count: usize) -> String {
-    gettextrs::gettext("{n} read").replace("{n}", &count.to_string())
+    gettext("{n} read").replace("{n}", &count.to_string())
 }
 
-/// For example "34 of 120 · 82.0 MB".
 pub(super) fn files_line(snapshot: &ExportSnapshot) -> String {
-    gettextrs::gettext("{done} of {total} · {size}")
+    gettext("{done} of {total} · {size}")
         .replace("{done}", &snapshot.files_done.to_string())
         .replace("{total}", &snapshot.files_total.to_string())
         .replace("{size}", &glib::format_size(snapshot.bytes_done))
@@ -26,27 +25,25 @@ pub(super) fn files_line(snapshot: &ExportSnapshot) -> String {
 
 pub(super) fn cap_label(cap: ExportCap) -> String {
     match cap {
-        ExportCap::Mb25 => gettextrs::gettext("25 MB"),
-        ExportCap::Mb100 => gettextrs::gettext("100 MB"),
-        ExportCap::None => gettextrs::gettext("No limit"),
+        ExportCap::Mb25 => gettext("25 MB"),
+        ExportCap::Mb100 => gettext("100 MB"),
+        ExportCap::None => gettext("No limit"),
     }
 }
 
 pub(super) fn packaging_subtitle(packaging: ExportPackaging) -> String {
     match packaging {
-        ExportPackaging::PageAndFolder => gettextrs::gettext("A page with a folder beside it"),
-        ExportPackaging::OnePage => gettextrs::gettext("Each file is embedded in the page"),
-        ExportPackaging::Zip => gettextrs::gettext("The page and its folder in one ZIP file"),
+        ExportPackaging::PageAndFolder => gettext("A page with a folder beside it"),
+        ExportPackaging::OnePage => gettext("Each file is embedded in the page"),
+        ExportPackaging::Zip => gettext("The page and its folder in one ZIP file"),
     }
 }
 
-/// A notification body is parsed as markup and needs escaping. A room name in the file name stays
-/// plain text.
+/// A notification body is parsed as markup and needs escaping.
 pub(super) fn notice_body(body: &str) -> String {
     glib::markup_escape_text(body).into()
 }
 
-/// `page` is the saved file's name and `folder` is the folder's name.
 pub(super) fn result_body(
     summary: &ExportSummary,
     page: &str,
@@ -56,11 +53,11 @@ pub(super) fn result_body(
     let messages = ngettext("{n} message", "{n} messages", summary.messages);
     let files = ngettext("{n} file", "{n} files", summary.files);
     let template = match (summary.files, folder) {
-        (0, _) => gettextrs::gettext("{messages} saved in “{page}”."),
-        (_, Some(_)) => gettextrs::gettext(
-            "{messages} and {files} saved in “{page}” and the folder “{folder}”.",
-        ),
-        (_, None) => gettextrs::gettext("{messages} and {files} saved in “{page}”."),
+        (0, _) => gettext("{messages} saved in “{page}”."),
+        (_, Some(_)) => {
+            gettext("{messages} and {files} saved in “{page}” and the folder “{folder}”.")
+        }
+        (_, None) => gettext("{messages} and {files} saved in “{page}”."),
     };
     // Fill all keys in one pass, so a page or folder name that contains a key stays as it is.
     let mut body = crate::support::i18n::fill(
@@ -109,7 +106,7 @@ pub(super) fn result_body(
     }
     if !summary.complete {
         body.push(' ');
-        body.push_str(&gettextrs::gettext(
+        body.push_str(&gettext(
             "The export stopped before it reached the room's first message.",
         ));
     }
@@ -118,19 +115,19 @@ pub(super) fn result_body(
 
 pub(super) fn failure_reason(failure: ExportFailure) -> String {
     match failure {
-        ExportFailure::NoSpace => gettextrs::gettext(
+        ExportFailure::NoSpace => gettext(
             "There isn't enough space to save the export. Free up some space, or export fewer files.",
         ),
-        ExportFailure::NoPermission => gettextrs::gettext(
+        ExportFailure::NoPermission => gettext(
             "Can't write to that folder. Select another folder.",
         ),
-        ExportFailure::Network => gettextrs::gettext(
+        ExportFailure::Network => gettext(
             "Can't connect to the homeserver. Check your connection and try again.",
         ),
-        ExportFailure::Stopped => gettextrs::gettext(
+        ExportFailure::Stopped => gettext(
             "Export stopped. Partial files were removed.",
         ),
-        ExportFailure::Other => gettextrs::gettext(
+        ExportFailure::Other => gettext(
             "Couldn't save the conversation. Try again or select another folder.",
         ),
     }

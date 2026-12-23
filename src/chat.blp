@@ -11,6 +11,12 @@ template $ChatView: Adw.Bin {
   Gtk.Box {
   orientation: vertical;
 
+  // The other person of a direct message hasn't accepted the invite, or declined it. Outside the
+  // stack, so an empty conversation shows it too.
+  $BreveNotice invite_note {
+    styles ["notice-card"]
+  }
+
   Gtk.Stack stack {
   vexpand: true;
     // Gentle crossfade between loading / empty / chat (GTK skips it automatically under the
@@ -471,7 +477,7 @@ template $ChatView: Adw.Bin {
     }
 
     // A person in the room has a new encryption identity: one person at a time, a verified one
-    // first. Placed above the message box, because the risk affects the next message.
+    // first. Placed above the message box, as the risk affects the next message.
     $BreveNotice identity_note {
       styles ["notice-attached"]
     }
@@ -550,6 +556,42 @@ template $ChatView: Adw.Bin {
         styles ["flat", "action-attach"]
       }
 
+        // Whether the messages are encrypted. Hidden while unknown
+        // (`chat/composer/encryption_badge.rs`).
+        Gtk.MenuButton lock_button {
+          visible: false;
+          direction: up;
+          valign: end;
+
+          styles ["flat"]
+
+          popover: Gtk.Popover lock_popover {
+            Gtk.Box lock_box {
+              orientation: vertical;
+              spacing: 6;
+              margin-top: 6;
+              margin-bottom: 6;
+              margin-start: 8;
+              margin-end: 8;
+
+              Gtk.Label lock_meaning {
+                wrap: true;
+                xalign: 0;
+                max-width-chars: 36;
+              }
+
+              Gtk.Label lock_verified {
+                visible: false;
+                wrap: true;
+                xalign: 0;
+                max-width-chars: 36;
+
+                styles ["dimmed", "caption"]
+              }
+            }
+          };
+        }
+
         // The input field, with a placeholder over it while it is empty. The label takes no input.
         // A `GtkSourceView` provides the spell check.
         Gtk.Overlay {
@@ -594,7 +636,7 @@ template $ChatView: Adw.Bin {
           }
         }
 
-        // Emoji, GIFs, stickers and search, in one tabbed popover (`chat.rs`).
+        // Emoji, GIFs, stickers and search, in one tabbed popover (`chat/expression.rs`).
         Gtk.MenuButton expression_button {
           icon-name: "face-smile-symbolic";
           tooltip-text: _("Emoji, GIFs, stickers and search");
@@ -889,7 +931,7 @@ template $ChatView: Adw.Bin {
 
   // Replaces the message box when the user can't write here: the room was replaced, or another
   // person removed or banned the user. Outside the stack and the composer column, so a timeline
-  // that didn't load still shows it. No markup, because the title contains a name and a reason.
+  // that didn't load still shows it. No markup, as the title contains a name and a reason.
   $BreveNotice successor_card {
     styles ["notice-card"]
   }

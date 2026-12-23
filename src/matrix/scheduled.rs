@@ -1,5 +1,5 @@
-//! Send Later works through MSC4140 delayed events. The homeserver holds the content as written, so
-//! only unencrypted rooms qualify. An `M_UNRECOGNIZED` answer is noted once (see `super::support`).
+//! The homeserver holds an MSC4140 delayed event's content as written, so only unencrypted rooms
+//! qualify.
 
 use std::time::Duration;
 
@@ -20,7 +20,6 @@ pub(crate) struct Scheduled {
     pub text: String,
 }
 
-/// `None` if Send Later is available in `room`.
 pub(crate) fn refusal(room: &Room) -> Option<Refusal> {
     let homeserver = room.client().homeserver().to_string();
     if support::not_served(&homeserver, Endpoint::DelayedEvents) {
@@ -33,10 +32,9 @@ pub(crate) fn refusal(room: &Room) -> Option<Refusal> {
     }
 }
 
-/// Without this flag a homeserver may ignore the delay and send at once.
 pub(super) const FEATURE: &str = "org.matrix.msc4140";
 
-// Reads `/versions` (cached by the SDK); `None` if it did not answer.
+// `None` if `/versions` did not answer.
 async fn advertised(client: &Client) -> Option<bool> {
     let versions = client.supported_versions().await.ok()?;
     Some(
@@ -62,7 +60,6 @@ async fn advertised_or_noted(client: &Client) -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Refusal {
-    /// Delayed content is stored unencrypted.
     Encrypted,
     NotKnown,
     NotServed,
@@ -110,7 +107,6 @@ async fn send_held(room: &Room, body: String, delay: Duration) -> Result<(), Fai
     result.map(drop).map_err(Failure::from)
 }
 
-/// Delayed messages held for `room`, soonest first.
 pub(crate) async fn list(room: &Room) -> Result<Vec<Scheduled>, Failure> {
     let client = room.client();
     let homeserver = client.homeserver().to_string();
@@ -141,7 +137,6 @@ pub(crate) async fn list(room: &Room) -> Result<Vec<Scheduled>, Failure> {
     Ok(found)
 }
 
-/// Sends a held message now if `send_now`, else cancels it.
 pub(crate) async fn act(client: &Client, delay_id: String, send_now: bool) -> Result<(), Failure> {
     use update_delayed_event::UpdateAction;
     let action = if send_now {

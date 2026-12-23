@@ -1,8 +1,6 @@
-//! Home of one space (see `space_view.blp`), as a page of the docked pane or a Classic window.
-//! Home lists rooms and sub-spaces and People lists members. Back and the path walk the parents.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use crate::models::RoomObject;
 use crate::roster::RosterView;
@@ -114,35 +112,26 @@ mod imp {
         #[template_child]
         pub detail_box: TemplateChild<gtk::Box>,
         pub(crate) manage: RefCell<Option<std::rc::Rc<super::manage_tab::ManageData>>>,
-        /// Stamp of the Manage load. A late answer for another space draws nothing.
         pub(crate) manage_load: crate::support::generation::Generation,
-        /// `set_space` reruns for the same space, which means the ID can't tell an old load from
-        /// the new.
+        /// `set_space` reruns for the same space, so the space ID can't tell an old load from the
+        /// new.
         pub(crate) load: crate::support::generation::Generation,
         pub(crate) can_manage: Cell<bool>,
-        /// Follows the space's avatar, which can arrive after the page.
         pub(crate) avatar_binding: RefCell<Option<glib::Binding>>,
         pub(crate) rooms_shown: Cell<usize>,
         pub(crate) suggested: RefCell<std::collections::HashSet<String>>,
-        /// Source of the room lists, to redraw them after a move.
         pub(super) children: RefCell<Option<super::children::ChildrenData>>,
-        /// Rooms of each list in page order, with each key. A move works in one list.
         pub(crate) room_groups: RefCell<Vec<Vec<crate::domain::child_order::Slot>>>,
-        /// A move is in flight, so a second one waits.
         pub(crate) reordering: Cell<bool>,
         pub(crate) join_all_rooms: RefCell<super::join_all::JoinAll>,
-        /// Stops a running Join All; `None` while none runs.
         pub(crate) join_all_stop_flag:
             RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>>,
-        /// Space of the running Join All. Its bar shows only on that page.
         pub(crate) join_all_space: RefCell<Option<String>>,
         pub(crate) space: RefCell<Option<RoomObject>>,
-        /// Parents of the space as `(id, name)`, top first.
         pub(crate) parents: RefCell<Vec<(String, String)>>,
-        /// Number of `/hierarchy` pages to read; Show More adds to it.
         pub(crate) pages: Cell<usize>,
-        /// The member list loads on the first open of People. A space new to this device
-        /// fetches every member.
+        /// The member list loads on the first open of People. A space new to this device fetches
+        /// every member.
         pub(crate) members_requested: Cell<bool>,
         pub(crate) roster: glib::WeakRef<RosterView>,
     }
@@ -185,7 +174,6 @@ mod imp {
                 .connect_visible_child_name_notify(weak!(obj, move |sections| {
                     match sections.visible_child_name().as_deref() {
                         Some("people") => obj.show_members(),
-                        // The badge reads only the member lists on this device.
                         Some("manage") => {
                             let space = obj.imp().space.borrow().clone();
                             if let Some(space) = space {
@@ -222,7 +210,6 @@ impl SpaceView {
         self.imp().roster.upgrade()
     }
 
-    /// `parents` are `(id, name)` pairs from the top. Home shows first.
     pub(crate) fn show_space(&self, space: &RoomObject, parents: Vec<(String, String)>) {
         let imp = self.imp();
         if !self.is_showing(space) {
@@ -243,8 +230,6 @@ impl SpaceView {
         }
     }
 
-    /// Goes through the rail so the tile takes the ring, and the docked page follows. In Classic
-    /// each space has one window. A second open raises it.
     pub(super) fn go_to(&self, space_id: &str) {
         let Some(roster) = self.roster() else {
             return;
@@ -258,7 +243,6 @@ impl SpaceView {
         }
     }
 
-    // Back and one button per parent. A root space shows neither.
     fn show_path(&self) {
         let imp = self.imp();
         crate::support::widgets::empty_box(&imp.path_box);
@@ -274,7 +258,7 @@ impl SpaceView {
             button.add_css_class("flat");
             crate::support::widgets::name_control(
                 &button,
-                &gettextrs::gettext("Open {space}").replace("{space}", name),
+                &gettext("Open {space}").replace("{space}", name),
             );
             let id = id.clone();
             button.connect_clicked(weak!(self as view, move |_| view.go_to(&id)));
@@ -289,18 +273,15 @@ impl SpaceView {
             imp.topic_label.set_lines(-1);
             imp.topic_label
                 .set_ellipsize(gtk::pango::EllipsizeMode::None);
-            imp.topic_more_button
-                .set_label(&gettextrs::gettext("Show Less"));
+            imp.topic_more_button.set_label(&gettext("Show Less"));
         } else {
             imp.topic_label.set_lines(TOPIC_LINES);
             imp.topic_label
                 .set_ellipsize(gtk::pango::EllipsizeMode::End);
-            imp.topic_more_button
-                .set_label(&gettextrs::gettext("Show More"));
+            imp.topic_more_button.set_label(&gettext("Show More"));
         }
     }
 
-    /// A result that arrives after the user went to another space must change nothing.
     pub(crate) fn is_showing(&self, space: &RoomObject) -> bool {
         self.imp().space.borrow().as_ref() == Some(space)
     }
@@ -317,7 +298,7 @@ impl SpaceView {
         self.imp().space.borrow().as_ref().map(RoomObject::room_id)
     }
 
-    // Until the next load arrives, no button or move acts on what the previous space showed.
+    // Until the next load arrives, no button or move may act on what the previous space showed.
     fn forget_the_space_before(&self) {
         let imp = self.imp();
         imp.can_manage.set(false);
@@ -340,8 +321,7 @@ impl SpaceView {
         imp.topic_label.set_lines(TOPIC_LINES);
         imp.topic_label
             .set_ellipsize(gtk::pango::EllipsizeMode::End);
-        imp.topic_more_button
-            .set_label(&gettextrs::gettext("Show More"));
+        imp.topic_more_button.set_label(&gettext("Show More"));
         imp.topic_more_button.set_visible(topic_is_long(&topic));
     }
 
@@ -366,7 +346,6 @@ impl SpaceView {
         imp.menu_button.set_visible(popover.is_some());
     }
 
-    /// Reruns after a join, a move or Show More.
     pub(crate) fn set_space(&self, space: &RoomObject) {
         let imp = self.imp();
         imp.space.replace(Some(space.clone()));
@@ -410,7 +389,6 @@ impl SpaceView {
             self,
             async move { crate::matrix::space_overview(&room, pages).await },
             move |view, overview| {
-                // A later `set_space` owns the lists now.
                 if let Some(space) = space
                     .upgrade()
                     .filter(|_| view.imp().load.is_current(stamp))
@@ -433,7 +411,6 @@ impl SpaceView {
         let overview = match overview {
             Ok(overview) => overview,
             Err(error) => {
-                // People loads separately from the hierarchy. It keeps what it has.
                 tracing::warn!(%error, "failed to load space overview");
                 self.offer_retry(&imp.rooms_list, space);
                 if imp.sections.visible_child_name().as_deref() == Some("people") {
@@ -455,7 +432,6 @@ impl SpaceView {
         };
         self.render_children(&sdk_room.client(), &data);
         imp.children.replace(Some(data));
-        // The homeserver's count, until the member list arrives.
         self.show_member_count(sdk_room.joined_members_count());
         self.start_manage(space, false);
         if imp.sections.visible_child_name().as_deref() == Some("people") {
@@ -475,7 +451,7 @@ impl SpaceView {
 
     fn offer_retry(&self, list: &gtk::ListBox, space: &RoomObject) {
         let row = crate::support::widgets::retry_row(
-            &gettextrs::gettext("Couldn't Load This Part of the Space"),
+            &gettext("Couldn't Load This Part of the Space"),
             glib::clone!(
                 #[weak(rename_to = view)]
                 self,
@@ -493,7 +469,7 @@ impl SpaceView {
             .unwrap_or_default()
     }
 
-    // A row shares the buddy list's watch and starts none of its own.
+    // A row shares the buddy list's watch and must start none of its own.
     fn known_objects(
         &self,
         ids: &std::collections::HashSet<String>,
@@ -503,8 +479,16 @@ impl SpaceView {
             .unwrap_or_default()
     }
 
-    // After the join, the space shows again with the room in the joined list.
     fn show_join_preview(&self, room_id: &str, name: &str, ask: bool) {
+        let (id, title) = (room_id.to_owned(), name.to_owned());
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::Joining,
+            weak!(self as view, move || view
+                .show_join_preview(&id, &title, ask)),
+        ) {
+            return;
+        }
         let Some(space_room) = self.shown_sdk_space() else {
             return;
         };
@@ -540,7 +524,6 @@ impl SpaceView {
         );
     }
 
-    // Ask to Join sends a knock that a room member can accept.
     fn ask_child(
         &self,
         space_room: &matrix_sdk::Room,
@@ -555,13 +538,11 @@ impl SpaceView {
             self,
             async move { crate::matrix::knock_space_child(&space, &room_id, &via, reason).await },
             move |view, result| {
-                if result.is_ok() {
-                    crate::dialogs::join_sheet::apply_after_ask(&asked, &choices);
-                }
                 let words = if result.is_ok() {
-                    gettextrs::gettext("Request to join sent.")
+                    crate::dialogs::join_sheet::apply_after_ask(&asked, &choices);
+                    gettext("Request to join sent.")
                 } else {
-                    gettextrs::gettext("The request to join couldn't be sent")
+                    gettext("The request to join couldn't be sent")
                 };
                 crate::support::widgets::toast_near(view, &words);
             },
@@ -575,7 +556,7 @@ impl SpaceView {
         via: Vec<matrix_sdk::ruma::OwnedServerName>,
         choices: crate::dialogs::join_sheet::Choices,
     ) {
-        // The click starts the work. A pending lookup for a hit is stale.
+        // A pending lookup for an earlier hit is stale after this click.
         let stamp = crate::support::generation::start_open();
         let (space_room, opened) = (space_room.clone(), room_id.to_owned());
         let room_id = room_id.to_owned();
@@ -593,16 +574,14 @@ impl SpaceView {
                         view.ask_child(&space, &opened, &servers, choices);
                     }
                 );
+                let error = crate::matrix::DirectoryError::from(error);
                 if !crate::dialogs::join_sheet::offer_request(
                     Some(view),
                     choices,
-                    crate::matrix::DirectoryError::from(error).join_failure(),
+                    error.join_failure(),
                     request,
                 ) {
-                    crate::support::widgets::toast_near(
-                        view,
-                        &gettextrs::gettext("Couldn't join the room"),
-                    );
+                    crate::support::widgets::toast_near(view, &error.join_words());
                 }
                 return;
             }
@@ -612,7 +591,7 @@ impl SpaceView {
             {
                 crate::dialogs::join_sheet::apply_after_join(room, &choices);
             }
-            // End the borrow first. `set_space` replaces the space.
+            // End the borrow first, as `set_space` replaces the space.
             let space = view.imp().space.borrow().clone();
             if let Some(space) = space {
                 view.set_space(&space);
@@ -623,7 +602,6 @@ impl SpaceView {
 }
 
 impl SpaceView {
-    /// `None` while no space shows.
     pub(super) fn shown_sdk_space(&self) -> Option<matrix_sdk::Room> {
         self.imp()
             .space
@@ -635,7 +613,6 @@ impl SpaceView {
 
 const TOPIC_LINES: i32 = 4;
 
-// Assumes about 50 characters per collapsed line.
 fn topic_is_long(topic: &str) -> bool {
     let lines = usize::try_from(TOPIC_LINES).unwrap_or(4);
     topic.trim().lines().count() > lines || topic.trim().chars().count() > lines * 50

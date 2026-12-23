@@ -1,6 +1,3 @@
-//! A voice message the send queue refused stays in the voice cache. It returns to the kept
-//! folder and, while its conversation shows an empty bar, to the bar for Send or Delete.
-
 use adw::subclass::prelude::*;
 
 use super::phase::Phase;
@@ -9,8 +6,8 @@ use super::{delete_file, kept};
 use crate::chat::ChatView;
 
 thread_local! {
-    // Recordings handed to the send queue with their conversation, oldest first. The queue
-    // deletes the file of each one it took, so a file still there failed or is in flight.
+    // The send queue deletes the file of each recording it took, so a file still there failed or is
+    // in flight.
     static SENDING: std::cell::RefCell<Vec<(String, Recording)>> = std::cell::RefCell::default();
 }
 
@@ -25,8 +22,6 @@ impl ChatView {
         });
     }
 
-    /// The send queue refused a voice message. A sent one's file is gone, so the oldest
-    /// recording of this conversation whose file still exists failed.
     pub(in crate::chat) fn voice_send_failed(&self) {
         let Some(here) = self.draft_key() else {
             return;
@@ -56,8 +51,6 @@ impl ChatView {
     }
 }
 
-/// Keeps each voice message whose send no view settled, before a quit or an expiry sweeps the
-/// voice cache.
 pub(crate) fn keep_unsettled_sends() {
     for (key, recording) in SENDING.take() {
         if recording.path.exists() && kept::stash(&key, &recording) {
@@ -66,7 +59,6 @@ pub(crate) fn keep_unsettled_sends() {
     }
 }
 
-/// On sign-out, the voice cache sweep deletes the files.
 pub(crate) fn forget_unsettled_sends() {
     SENDING.take();
 }

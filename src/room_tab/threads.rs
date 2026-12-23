@@ -1,5 +1,4 @@
-//! A thread in its room's side panel or taking over the tab's main chat, plus the look of a
-//! single conversation. Either way the header, member list and tools belong to the room.
+use gettextrs::gettext;
 
 use super::*;
 use crate::support::widgets::SetClass;
@@ -12,21 +11,18 @@ impl RoomTab {
         tab
     }
 
-    /// Call again when the app skin changes, as a tab that follows the app carries the skin's
-    /// class.
     pub(crate) fn apply_room_look(&self) {
         let room_id = self.room_id();
         for (id, _) in crate::appearance::ROOM_TINTS {
             self.remove_css_class(&format!("room-tint-{id}"));
         }
-        let chosen = crate::settings::room_chat_colour(&room_id);
+        let chosen = crate::settings::ROOM_CHAT_COLOUR.get(&room_id);
         if let Some(class) = chosen.as_deref().and_then(crate::appearance::tint_class) {
             self.add_css_class(&class);
         }
         for id in crate::appearance::SKIN_IDS {
             self.remove_css_class(&format!("room-skin-{id}"));
         }
-        // Low performance mode removes the skin and the room's background image.
         let low = crate::support::performance::active();
         let own = crate::settings::room_skin(&room_id).filter(|_| !low);
         let app_skin = crate::appearance::app_skin();
@@ -35,12 +31,12 @@ impl RoomTab {
         {
             self.add_css_class(&class);
         }
-        // The CSS rule for the background image is registered on the display under a
-        // class specific to this conversation. The tab only adds the class.
         let background = crate::appearance::background_class(&room_id);
         self.set_class(
             &background,
-            !low && crate::settings::room_background(&room_id).is_some_and(|path| !path.is_empty()),
+            !low && crate::settings::ROOM_BACKGROUND
+                .get(&room_id)
+                .is_some_and(|path| !path.is_empty()),
         );
     }
 
@@ -48,8 +44,6 @@ impl RoomTab {
         self.imp().thread_root.borrow().is_some()
     }
 
-    /// False for a tab opened as a thread until it goes back to the room. True for a room tab that
-    /// shows a thread in its main chat, and opening the room raises it.
     pub(crate) fn is_room_view(&self) -> bool {
         !self.imp().thread_tab.get()
     }
@@ -58,11 +52,6 @@ impl RoomTab {
         self.imp().view.get()
     }
 
-    pub(crate) fn set_view_number(&self, view: u32) {
-        self.imp().view.set(view);
-    }
-
-    /// Root event of the thread in this tab's main chat, which saved tab records store.
     pub(crate) fn thread_root(&self) -> Option<String> {
         self.imp()
             .thread_root
@@ -71,8 +60,7 @@ impl RoomTab {
             .map(ToString::to_string)
     }
 
-    /// Closes the panel, as one thread on screen is enough. One question covers the panel's
-    /// recording and the main chat's. Cancel keeps both.
+    /// One question covers the panel's recording and the main chat's. Cancel keeps both.
     pub(super) fn send_thread_to_main(&self) {
         let imp = self.imp();
         let (Some(thread), Some(holder)) = (
@@ -89,16 +77,16 @@ impl RoomTab {
             return;
         }
         let body = if imp.thread_chat.has_recording() {
-            gettextrs::gettext("Moving the thread deletes both unsent voice messages.")
+            gettext("Moving the thread deletes both unsent voice messages.")
         } else {
-            gettextrs::gettext("Opening a conversation deletes the unsent voice message.")
+            gettext("Opening a conversation deletes the unsent voice message.")
         };
         let tab = self.downgrade();
         crate::support::widgets::confirm(
             self,
-            &gettextrs::gettext("Delete the Recording?"),
+            &gettext("Delete the Recording?"),
             &body,
-            &gettextrs::gettext("Delete"),
+            &gettext("Delete"),
             move || {
                 let Some(tab) = tab.upgrade() else {
                     return;
@@ -202,7 +190,6 @@ impl RoomTab {
         true
     }
 
-    /// Does nothing for a tab that opened as a thread, as it has no room timeline.
     pub(crate) fn show_room_timeline(&self) {
         if self.is_thread() && self.is_room_view() {
             self.back_to_the_room();
@@ -214,7 +201,6 @@ impl RoomTab {
         self.imp().side_split.set_show_sidebar(false);
     }
 
-    /// Runs `then` now, or once the user agrees to delete the panel thread's unsent voice message.
     pub(super) fn after_leaving_panel_recording(&self, then: impl Fn(&Self) + 'static) {
         let imp = self.imp();
         if imp.panel_thread_root.borrow().is_none() || !imp.thread_chat.has_recording() {
@@ -224,7 +210,7 @@ impl RoomTab {
         let shown = imp.panel_thread_root.borrow().clone();
         let (tab, asked) = (self.downgrade(), self.downgrade());
         imp.thread_chat.after_deleting_recording(
-            &gettextrs::gettext("Leaving the thread deletes the unsent voice message."),
+            &gettext("Leaving the thread deletes the unsent voice message."),
             move |_| {
                 asked
                     .upgrade()

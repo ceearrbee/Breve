@@ -1,14 +1,13 @@
-//! Keyboard shortcuts overlay (Ctrl+?) for the `app.shortcuts` action. GTK 4.18 deprecates
-//! `GtkShortcuts*`, so it is an [`adw::ShortcutsDialog`] built from the catalog below.
+//! GTK 4.18 deprecates `GtkShortcuts*`, hence [`adw::ShortcutsDialog`].
 
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use crate::support::i18n::N_;
 
 struct Shortcut {
     title: &'static str,
     accels: &'static [&'static str],
-    /// Shows the accelerators as a span ("Alt+1 … Alt+9") rather than alternatives.
     span: bool,
 }
 
@@ -28,15 +27,14 @@ const fn span(title: &'static str, accels: &'static [&'static str]) -> Shortcut 
     }
 }
 
-// Accelerators registered in [`crate::application`] must appear here, and vice versa. Each title
-// is marked with [`N_`] and translated where the dialog shows it.
+// Accelerators registered in [`crate::application`] must appear here, and vice versa. Titles are
+// translated at display.
 const CATALOG: [(&str, &[Shortcut]); 8] = [
     (
         N_("General"),
         &[
             key(N_("Switch conversation"), &["<Control>k"]),
             key(N_("Search chats"), &["<Control>l"]),
-            // Matches the "Open Next Unread" button: mentions first, then the newest.
             key(
                 N_("Open next unread, mentions first"),
                 &["<Control><Shift>j"],
@@ -137,7 +135,6 @@ const CATALOG: [(&str, &[Shortcut]); 8] = [
                 &["<Control>Page_Up", "<Control><Shift>Tab"],
             ),
             span(N_("Switch to tab"), &["<Alt>1", "<Alt>9"]),
-            // Home isn't a tab and the tab shortcuts don't apply to it.
             key(N_("Show Home (Home layout only)"), &["<Alt>Home"]),
             key(N_("Close the tab or window"), &["<Control>w"]),
             key(N_("Reopen the closed tab"), &["<Control><Shift>t"]),
@@ -159,7 +156,6 @@ const CATALOG: [(&str, &[Shortcut]); 8] = [
     (
         N_("Reading"),
         &[
-            // Both use the same keys, and focus decides whether the conversation or the app zooms.
             key(
                 N_("Zoom this conversation"),
                 &["<Control>plus", "<Control>minus"],
@@ -188,7 +184,7 @@ const CATALOG: [(&str, &[Shortcut]); 8] = [
     ),
 ];
 
-// In the format of `AdwShortcutLabel`: alternatives separated by a space, a range as `<Alt>1...9`.
+// `AdwShortcutLabel` format: alternatives separated by a space, a range as `<Alt>1...9`.
 fn accelerator(shortcut: &Shortcut) -> String {
     match (shortcut.span, shortcut.accels) {
         (true, [first, .., last]) => {
@@ -210,10 +206,9 @@ pub(crate) fn title_of(action: &str) -> Option<String> {
         .iter()
         .flat_map(|(_, shortcuts)| shortcuts.iter())
         .find(|shortcut| action_of(shortcut) == Some(action))
-        .map(|shortcut| gettextrs::gettext(shortcut.title))
+        .map(|shortcut| gettext(shortcut.title))
 }
 
-// The keys the user chose for the row's action, or its defaults. `None` if the key is off.
 fn shown_accelerator(shortcut: &Shortcut) -> Option<String> {
     let Some(action) = action_of(shortcut) else {
         return Some(accelerator(shortcut));
@@ -225,15 +220,12 @@ fn shown_accelerator(shortcut: &Shortcut) -> Option<String> {
 fn build() -> adw::ShortcutsDialog {
     let dialog = adw::ShortcutsDialog::new();
     for (title, shortcuts) in &CATALOG {
-        let section = adw::ShortcutsSection::new(Some(&gettextrs::gettext(*title)));
+        let section = adw::ShortcutsSection::new(Some(&gettext(*title)));
         for shortcut in *shortcuts {
             let Some(keys) = shown_accelerator(shortcut) else {
                 continue;
             };
-            section.add(adw::ShortcutsItem::new(
-                &gettextrs::gettext(shortcut.title),
-                &keys,
-            ));
+            section.add(adw::ShortcutsItem::new(&gettext(shortcut.title), &keys));
         }
         dialog.add(section);
     }
@@ -241,7 +233,6 @@ fn build() -> adw::ShortcutsDialog {
     dialog
 }
 
-/// The overlay, for rendering a screenshot.
 #[cfg(test)]
 pub(crate) fn dialog() -> adw::ShortcutsDialog {
     build()

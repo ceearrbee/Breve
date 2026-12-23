@@ -1,6 +1,3 @@
-//! Closes the menus that `WSLg` leaves open on Wayland. [`crate::domain::popup_guard`] holds the
-//! rules and this module applies them to every window.
-
 mod closed_hook;
 #[cfg(test)]
 mod tests;
@@ -12,8 +9,6 @@ use crate::domain::popup_guard::{claims_press, closes, PopupFacts, Trigger};
 const SWITCH: &str = "BREVE_POPUP_GUARD";
 const TRACE: &str = "BREVE_POPUP_TRACE";
 
-// On by default under WSL on Wayland. `switch` is the value of `BREVE_POPUP_GUARD`: `1` turns the
-// guard on anywhere on Wayland and `0` turns it off.
 fn wanted_from(switch: Option<&str>, wsl: bool, wayland: bool) -> bool {
     match switch.map(str::trim) {
         Some("0") => false,
@@ -32,8 +27,8 @@ pub(crate) fn tracing_on() -> bool {
     *ON.get_or_init(|| std::env::var_os(TRACE).is_some_and(|value| value == "1"))
 }
 
-/// Watches each window of `app` from now on. Call once, after GTK starts. `BREVE_POPUP_TRACE=1`
-/// logs what the compositor sends, without any widget text.
+/// Call once, after GTK starts. `BREVE_POPUP_TRACE=1` logs what the compositor sends, without
+/// widget text.
 pub(crate) fn install(app: &impl IsA<gtk::Application>) {
     let switch = std::env::var(SWITCH).ok();
     if !wanted_from(
@@ -51,8 +46,6 @@ pub(crate) fn install(app: &impl IsA<gtk::Application>) {
     app.as_ref().connect_window_added(|_, window| guard(window));
 }
 
-// The visible popovers in the mapped part of the tree under `root`, including nested ones. A
-// popover is a child of the widget it points at and walking the mapped widgets finds them all.
 pub(crate) fn open_popovers(root: &gtk::Widget) -> Vec<gtk::Popover> {
     let mut found = Vec::new();
     let mut stack = vec![root.clone()];
@@ -94,7 +87,6 @@ fn app_active(window: &gtk::Window) -> bool {
         .is_some_and(|app| app.windows().iter().any(GtkWindowExt::is_active))
 }
 
-// The windows whose popovers a trigger in `window` can affect: `window` first, then the others.
 fn windows_from(window: &gtk::Window) -> Vec<gtk::Window> {
     let mut all = vec![window.clone()];
     all.extend(
@@ -106,7 +98,6 @@ fn windows_from(window: &gtk::Window) -> Vec<gtk::Window> {
     all
 }
 
-/// Closes each popover that `trigger` in `window` closes, in all windows. Returns whether any did.
 pub(super) fn apply(window: &gtk::Window, trigger: Trigger, app_active: bool) -> bool {
     let mut closed = false;
     let popovers = windows_from(window)
@@ -173,8 +164,6 @@ fn guard(window: &gtk::Window) {
     });
 }
 
-/// A press on `window`'s own surface (`own`, not a popup's) closes the window's menus. A press that
-/// closed one does nothing else.
 pub(super) fn pressed(window: &gtk::Window, gesture: &gtk::Gesture, own: bool) -> bool {
     if !own {
         return false;
@@ -193,8 +182,7 @@ fn app_active_now() -> bool {
         .any(GtkWindowExt::is_active)
 }
 
-/// After the wait, closes the menus of `window` if `still_away` says the application still lacks
-/// focus. A menu that holds the keyboard stays open: its grab made the window inactive.
+/// A menu that holds the keyboard stays open, as its grab made the window inactive.
 pub(super) fn lost_focus(window: &gtk::Window, still_away: impl Fn() -> bool + 'static) {
     crate::support::away_wait::after_wait(window, still_away, |window| {
         apply(&window, Trigger::AppLostFocus, app_active(&window));

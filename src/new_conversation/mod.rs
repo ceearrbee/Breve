@@ -1,6 +1,3 @@
-//! Dialogs for starting and managing conversations (new room or space, profiles, pickers).
-//! Holds the New Space form and the shared form helpers.
-
 mod new_room;
 mod new_room_rows;
 mod pickers;
@@ -21,19 +18,46 @@ pub(crate) use user_messages::{present_user_messages, OnOpen};
 pub(crate) use user_search::present_new_dm;
 
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
+pub(crate) fn has_dm(client: &Client, user_id: &str) -> bool {
+    matrix_sdk::ruma::UserId::parse(user_id).is_ok_and(|user| client.get_dm_room(&user).is_some())
+}
+
+pub(crate) fn refuses_message(
+    widget: Option<&gtk::Widget>,
+    client: &Client,
+    user_id: &str,
+    again: impl FnOnce() + 'static,
+) -> bool {
+    let limit = crate::domain::parental::Limit::NewConversations;
+    !has_dm(client, user_id) && crate::support::parent_prompt::refuses(widget, limit, again)
+}
+
 pub(crate) fn present_new_space(parent: &impl IsA<gtk::Widget>, client: Client) {
+    let (again, held) = (parent.clone(), client.clone());
+    if crate::support::parent_prompt::refuses(
+        Some(parent.upcast_ref()),
+        crate::domain::parental::Limit::NewConversations,
+        move || present_new_space(&again, held),
+    ) {
+        return;
+    }
     new_space_form(client, None).0.present(Some(parent));
 }
 
-/// New Space form for a sub-space. The new space is added to `space` after creation.
 pub(crate) fn present_new_sub_space(
     parent: &impl IsA<gtk::Widget>,
     client: Client,
     space: matrix_sdk::ruma::OwnedRoomId,
 ) {
-    new_space_form(client, Some(space)).0.present(Some(parent));
+    let anchor = parent.clone();
+    crate::support::parent_prompt::when_allowed(
+        parent.upcast_ref(),
+        crate::domain::parental::Limit::NewConversations,
+        move || new_space_form(client, Some(space)).0.present(Some(&anchor)),
+    );
 }
 
 fn new_space_form(
@@ -42,23 +66,19 @@ fn new_space_form(
 ) -> (adw::Dialog, adw::EntryRow, gtk::Button) {
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::builder()
-        .description(gettextrs::gettext(
+        .description(gettext(
             "A space groups rooms together. Add rooms to it after creating it.",
         ))
         .build();
 
-    let name_row = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Name"))
-        .build();
+    let name_row = adw::EntryRow::builder().title(gettext("Name")).build();
     let topic_row = adw::EntryRow::builder()
-        .title(gettextrs::gettext("Description"))
+        .title(gettext("Description"))
         .input_hints(crate::support::widgets::PROSE)
         .build();
     let public_row = adw::SwitchRow::builder()
-        .title(gettextrs::gettext("Public"))
-        .subtitle(gettextrs::gettext(
-            "Anyone can find this space in the room directory",
-        ))
+        .title(gettext("Public"))
+        .subtitle(gettext("Anyone can find this space in the room directory"))
         .build();
     let server = client
         .user_id()
@@ -71,11 +91,7 @@ fn new_space_form(
     group.add(&address.row);
 
     page.add(&group);
-    let form = action_form(
-        &gettextrs::gettext("New Space"),
-        &gettextrs::gettext("_Create"),
-        &page,
-    );
+    let form = action_form(&gettext("New Space"), &gettext("_Create"), &page);
     let (window, create) = (form.dialog, form.action);
     new_room::connect_form_rules(&name_row, &public_row, None, &address, &create);
     create.connect_clicked(glib::clone!(
@@ -95,8 +111,8 @@ fn new_space_form(
             let (name, topic) = (name_row.text().to_string(), topic_row.text().to_string());
             let public = public_row.is_active();
             let address = address.alias_localpart(public);
-            // Disable the form so a second click can't create a second space. The new stamp also
-            // invalidates any pending hit lookup.
+            // Disabled so a second click can't create a second space. The new stamp also
+            // invalidates pending hit lookups.
             let stamp = crate::support::generation::start_open();
             let (form, button) = (page, button.clone());
             form.set_sensitive(false);
@@ -106,7 +122,6 @@ fn new_space_form(
                 let made = crate::matrix::create_space(&client, &name, &topic, public, &address)
                     .await
                     .map(|room| room.room_id().to_owned())?;
-                // The space exists even if the parent refuses it, and a toast tells the user.
                 if let Some(space) = in_space {
                     if let Err(error) =
                         crate::matrix::add_room_to_space(&client, &space, &made).await
@@ -117,14 +132,14 @@ fn new_space_form(
                 }
                 Ok((made, true))
             });
-            // Hold strong references across the request. The space exists even if the user closed
-            // the form, and it still opens.
+            // Strong references: the space exists even if the user closed the form, and it still
+            // opens.
             glib::spawn_future_local(async move {
                 let result = work.await;
                 form.set_sensitive(true);
                 button.set_sensitive(true);
                 if let Ok((_, false)) = &result {
-                    crate::support::toast::toast_in_active_window(&gettextrs::gettext(
+                    crate::support::toast::toast_in_active_window(&gettext(
                         "Created the space, but couldn't add it to the parent space.",
                     ));
                 }
@@ -148,23 +163,17 @@ fn show_space_result(
         Err(crate::matrix::CreateError::AddressTaken) => {
             crate::support::widgets::toast_near(
                 window,
-                &gettextrs::gettext(
-                    "Another room already has this address. Enter a different address.",
-                ),
+                &gettext("Another room already has this address. Enter a different address."),
             );
         }
         Err(error) => {
-            // The dialog stays open. A silent failure would look like a request still running.
             tracing::warn!(%error, "failed to create space");
-            crate::support::widgets::toast_near(
-                window,
-                &gettextrs::gettext("Couldn't create the space"),
-            );
+            crate::support::widgets::toast_near(window, &gettext("Couldn't create the space"));
         }
     }
 }
 
-// Goes through the application action so it still works after the form closes.
+// Goes through the application action, so it works after the form closes.
 fn open_created(room_id: &matrix_sdk::ruma::RoomId, stamp: u64) {
     if let Some(app) = gtk::gio::Application::default() {
         app.activate_action(
@@ -217,7 +226,6 @@ pub(crate) fn action_form(
     form
 }
 
-/// Wraps `page` in an `Adw.ToastOverlay`, which [`crate::support::widgets::toast_near`] finds.
 pub(crate) fn set_page(dialog: &adw::Dialog, page: &impl IsA<gtk::Widget>) {
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
@@ -312,6 +320,36 @@ mod tests {
     }
 
     #[test]
+    fn sub_space_and_verify_need_parent() {
+        skip_without_gtk!();
+        let (_server, client) = homeserver();
+        let host = adw::Window::new();
+        host.present();
+        let space = matrix_sdk::ruma::owned_room_id!("!space:example.org");
+        let bob = matrix_sdk::ruma::user_id!("@bob:example.org");
+        let open_space = || present_new_sub_space(&host, client.clone(), space.clone());
+        let verify = || {
+            crate::dialogs::verification::confirm_user_verification(&host, &client, bob, || {});
+        };
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        crate::support::parent_lock::lock();
+        open_space();
+        assert!(host.visible_dialog().is_none(), "new space refused");
+        verify();
+        assert!(host.visible_dialog().is_none(), "new contact refused");
+        crate::support::parent_lock::hold(None);
+        for open in [&open_space as &dyn Fn(), &verify] {
+            open();
+            let dialog = host.visible_dialog().expect("opens without the limit");
+            dialog.force_close();
+            assert!(crate::test_support::pump_until(|| host
+                .visible_dialog()
+                .is_none()));
+        }
+        host.destroy();
+    }
+
+    #[test]
     fn enter_click_create_one_space() {
         skip_without_gtk!();
         let (server, client) = homeserver();
@@ -329,5 +367,29 @@ mod tests {
         assert!(crate::test_support::pump_until(|| closed.get()));
         assert_eq!(rooms_made(&server), 1);
         host.destroy();
+    }
+
+    #[matrix_sdk_test::async_test]
+    async fn test_held_dm_opens_under_limit() {
+        use matrix_sdk::ruma::{room_id, user_id};
+        let (server, client) = crate::test_support::mock_client().await;
+        let (bob, dm) = (user_id!("@bob:localhost"), room_id!("!dm:localhost"));
+        let f = matrix_sdk_test::event_factory::EventFactory::new().sender(bob);
+        server
+            .mock_sync()
+            .ok_and_run(&client, |builder| {
+                builder
+                    .add_joined_room(
+                        matrix_sdk_test::JoinedRoomBuilder::new(dm).add_state_event(f.member(bob)),
+                    )
+                    .add_global_account_data(f.direct().add_user(bob.to_owned(), dm));
+            })
+            .await;
+        crate::support::parent_lock::hold(Some(crate::domain::parental::Settings::default()));
+        crate::support::parent_lock::lock();
+        assert!(!refuses_message(None, &client, bob.as_str(), || {}));
+        assert!(!has_dm(&client, "@carol:localhost"), "new one refused");
+        assert!(!has_dm(&client, "bob"), "a bad ID holds none");
+        crate::support::parent_lock::hold(None);
     }
 }

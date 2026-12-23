@@ -1,13 +1,9 @@
-//! Dialog state that lives as long as the dialog. Widget handlers hold it weakly, so no cycle
-//! keeps a closed dialog in memory.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::prelude::*;
 
-/// Keeps `value` until `dialog` closes or is destroyed. Handlers of its widgets must hold
-/// `value` through a `Weak`. An `Rc` makes a cycle.
+/// Widget handlers must hold `value` through a `Weak`: an `Rc` makes a cycle.
 pub(crate) fn hold_until_closed<T: 'static>(dialog: &adw::Dialog, value: T) {
     let held = Rc::new(RefCell::new(Some(value)));
     let on_close = Rc::clone(&held);

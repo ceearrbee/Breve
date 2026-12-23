@@ -1,4 +1,3 @@
-//! The user's GIF key: where it is kept and which key a search uses.
 //! The key is a credential. It goes to the keyring and never reaches a log.
 
 use crate::support::generation::SharedGeneration;
@@ -7,16 +6,12 @@ use std::sync::{Mutex, OnceLock};
 
 use super::provider::{Provider, PROVIDERS};
 
-// The keyring key of each provider, by id, after [`load`] or [`save`].
 static STORED: Mutex<BTreeMap<&'static str, String>> = Mutex::new(BTreeMap::new());
 
-// Keys from the environment and from a file.
 type FixedKeys = (Option<String>, Option<String>);
 
 static FIXED_KEYS: OnceLock<BTreeMap<&'static str, FixedKeys>> = OnceLock::new();
 
-// The key a search uses: the environment, then the keyring, then the file,
-// then the build. A blank key counts as no key.
 fn pick_key(
     env: Option<&str>,
     stored: Option<&str>,
@@ -31,7 +26,6 @@ fn pick_key(
         .map(str::to_owned)
 }
 
-/// The key of `provider`, or `None`. A key saved in Settings applies at once, with no restart.
 pub(crate) fn api_key(provider: &Provider) -> Option<String> {
     let fixed = FIXED_KEYS.get_or_init(|| {
         PROVIDERS
@@ -48,15 +42,13 @@ pub(crate) fn api_key(provider: &Provider) -> Option<String> {
     )
 }
 
-/// Whether this build has a baked-in key for `provider`. A key the user adds replaces it.
 pub(crate) fn baked(provider: &Provider) -> bool {
     super::baked::key(provider.env_var).is_some()
 }
 
-// The key in a key file in the working directory (development only) or the config directory.
 fn file_key(provider: &Provider) -> Option<String> {
     let mut candidates = Vec::new();
-    // A released binary doesn't control its working directory.
+    // Development only: a released binary doesn't control its working directory.
     if crate::config::PROFILE == "development" {
         candidates.push(std::path::PathBuf::from(provider.dev_file));
     }
@@ -78,11 +70,9 @@ pub(crate) fn stored(provider: &Provider) -> Option<String> {
         .and_then(|stored| stored.get(provider.id).cloned())
 }
 
-// Counts the saves so far, so a load that a later save overtook doesn't store its value.
 static SAVES: SharedGeneration = SharedGeneration::new();
 
-// Calls [`remember`] with the `key` of a load that started after `saves` saves. A save during
-// the read has a newer key, so nothing is stored then.
+// Calls [`remember`] only if no save ran since `saves`. A save during the load has a newer key.
 fn remember_loaded(provider: &Provider, key: Option<String>, saves: u64) {
     if SAVES.is_current(saves) {
         remember(provider, key);
@@ -98,8 +88,7 @@ fn remember(provider: &Provider, key: Option<String>) {
     }
 }
 
-/// Reads each provider's key from the keyring into memory. Run it on the tokio runtime. If one
-/// provider fails, the others still load and the first failure is returned.
+/// Run it on the tokio runtime.
 pub(crate) async fn load() -> Result<(), String> {
     let mut failure = None;
     for provider in PROVIDERS {
@@ -114,21 +103,18 @@ pub(crate) async fn load() -> Result<(), String> {
     failure.map_or(Ok(()), Err)
 }
 
-/// Keeps `key` of `provider` in the keyring. A blank `key` deletes the key there.
-/// Run it on the tokio runtime.
+/// A blank `key` deletes the key in the keyring. Run it on the tokio runtime.
 pub(crate) async fn save(provider: &Provider, key: &str) -> Result<(), String> {
     let key = key.trim();
     save_through(provider, key, write(provider, key)).await
 }
 
-// Like [`save`], with the keyring write passed in as the `written` future, which runs only
-// when awaited.
 async fn save_through(
     provider: &Provider,
     key: &str,
     written: impl std::future::Future<Output = Result<(), String>>,
 ) -> Result<(), String> {
-    // Counted before and after the write. A load that overlaps either edge can read the old key,
+    // Counted before and after the write: a load that overlaps either edge can read the old key,
     // and its value is refused.
     SAVES.bump();
     let written = written.await;

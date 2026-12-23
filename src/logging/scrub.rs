@@ -1,16 +1,12 @@
-//! Cuts request URLs, email addresses and Matrix IDs from log lines. A request path names a room,
-//! a user or account data, and a homeserver answer can name them too.
+//! A request path names a room, a user or account data, and a homeserver answer can name them too.
 
 use std::borrow::Cow;
 use std::io::Write;
 
 const MARK: &str = "for url (";
 
-// Fields that hold a whole request URL: a span field, and the `Debug` form of a `reqwest`
-// error that the SDK logs.
 const FIELDS: [&str; 4] = ["uri=", "url=", "uri: ", "url: "];
 
-/// Removes the URLs after "for url (…)", `uri=` and `url=`, and cuts each Matrix ID to its sigil.
 pub(super) fn scrub_urls(line: &str) -> Cow<'_, str> {
     let line = scrub_marks(line);
     let line = if FIELDS.iter().any(|field| line.contains(field)) {
@@ -32,8 +28,6 @@ pub(super) fn scrub_urls(line: &str) -> Cow<'_, str> {
     }
 }
 
-// `line` with each `http(s)://` URL cut at a space, quote or closing bracket.
-// `None` if `line` has none.
 fn scrub_bare(line: &str) -> Option<String> {
     let mut out = String::new();
     let mut rest = line;
@@ -61,7 +55,6 @@ fn scrub_bare(line: &str) -> Option<String> {
     Some(out)
 }
 
-// `line` with each email address cut to `…@…`, or `None` when `line` has none.
 fn scrub_emails(line: &str) -> Option<String> {
     let is_local = |c: char| c.is_ascii_alphanumeric() || "._%+-".contains(c);
     let is_domain = |c: char| c.is_ascii_alphanumeric() || ".-".contains(c);
@@ -100,9 +93,8 @@ fn scrub_emails(line: &str) -> Option<String> {
 
 const HASH_LEN: usize = 43;
 
-// The length of the Matrix identifier at the start of `text`, after its sigil. A
-// room, user or alias has the form `localpart:server`. An event ID (eight or more
-// characters) or a version 12 room ID (forty or more) is a bare hash.
+// A room, user or alias is `localpart:server`. An event ID (8 or more characters) or a version 12
+// room ID (40 or more) is a bare hash.
 fn id_len(sigil: char, text: &str) -> Option<usize> {
     let local = text
         .find(|c: char| !(c.is_ascii_alphanumeric() || "._=-/+".contains(c)))
@@ -116,17 +108,14 @@ fn id_len(sigil: char, text: &str) -> Option<usize> {
             }
         }
     }
-    // An event ID from room version 3 or later, and a version 12 room ID, is 43 characters
-    // of base64. Ordinary words almost never look like that.
     let base64 = text
         .find(|c: char| !(c.is_ascii_alphanumeric() || "+/_-".contains(c)))
         .unwrap_or(text.len());
     if base64 == HASH_LEN && matches!(sigil, '$' | '!') {
         return Some(HASH_LEN);
     }
-    // A hash mixes digits and lowercase letters and contains no path `/`. A variable
-    // such as `$XDG_RUNTIME_DIR` or a path such as `$HOME/x` stays. The hash ends at a
-    // period or at a `/` after it.
+    // A hash mixes digits and lowercase letters and has no `/`, so `$XDG_RUNTIME_DIR` or `$HOME/x`
+    // stays.
     let word = text[..local].split(['/', '.']).next().unwrap_or("");
     let hash =
         word.chars().any(|c| c.is_ascii_digit()) && word.chars().any(|c| c.is_ascii_lowercase());
@@ -137,8 +126,6 @@ fn id_len(sigil: char, text: &str) -> Option<usize> {
     }
 }
 
-// The server name length at the start of `text`: a host or bracketed IPv6 literal, optional port.
-// A trailing period or colon belongs to the sentence.
 fn server_len(text: &str) -> usize {
     let host = if text.starts_with('[') {
         text.find(']').map_or(0, |close| close + 1)
@@ -161,8 +148,6 @@ fn server_len(text: &str) -> usize {
     end
 }
 
-// `line` with each `!room:server`, `@user:server`, `#alias:server` and
-// `$event` cut to its sigil. Returns `None` when `line` has none of them.
 fn scrub_ids(line: &str) -> Option<String> {
     let mut out = String::new();
     let mut copied = 0;
@@ -217,7 +202,6 @@ fn closing_paren(text: &str) -> Option<usize> {
     None
 }
 
-// Cuts the value of each URL field, up to its closing quote or the next space. Whole names only.
 fn scrub_fields(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut rest = line;
@@ -242,7 +226,6 @@ fn scrub_fields(line: &str) -> String {
         out.push('…');
         rest = match value.strip_prefix('"') {
             Some(quoted) => quoted.find('"').map_or("", |close| &quoted[close + 1..]),
-            // The `Debug` form of a `Url`: up to its closing brace.
             None if value.starts_with("Url {") => {
                 value.find('}').map_or("", |close| &value[close + 1..])
             }

@@ -30,6 +30,7 @@ help_pages = files(
   'C/media.page',
   'C/appearance.page',
   'C/privacy.page',
+  'C/parental-controls.page',
   'C/troubleshooting.page',
 )
 

@@ -1,6 +1,3 @@
-//! Spaces icon strip arrangement (tile order, pinned and muted sets), kept in global account
-//! data. `crate::roster::spaces` supplies the hierarchy and shows the result.
-
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -14,7 +11,6 @@ use crate::support::account_data::{self, Synced};
 #[derive(Clone, Debug, Default, Serialize, Deserialize, EventContent)]
 #[ruma_event(type = "io.github.ceearrbee.space_order", kind = GlobalAccountData)]
 pub(crate) struct SpaceOrderEventContent {
-    /// Root spaces in the user's order. Other spaces follow in hierarchy order.
     #[serde(default)]
     order: Vec<String>,
     #[serde(default)]
@@ -25,8 +21,7 @@ pub(crate) struct SpaceOrderEventContent {
 
 thread_local! {
     static STORE: RefCell<Synced<SpaceOrderEventContent>> = RefCell::default();
-    // Mutes still being applied to their rooms. The icon strip shows them, but the store
-    // does not hold them yet.
+    // The icon strip shows these before the store holds them.
     static PENDING_MUTE: RefCell<HashMap<String, bool>> = RefCell::default();
 }
 
@@ -35,7 +30,6 @@ pub(crate) fn set_client(client: Client, changed: fn()) {
     account_data::attach(&STORE, client, changed);
 }
 
-/// Called on sign-out so the next account starts empty.
 pub(crate) fn clear_client() {
     account_data::detach(&STORE);
     PENDING_MUTE.with(|p| p.borrow_mut().clear());
@@ -57,7 +51,7 @@ pub(crate) fn pinned() -> HashSet<String> {
     read(|s| s.pinned.iter().cloned().collect())
 }
 
-/// For the icon strip order only. See `crate::matrix::set_room_muted`.
+/// For the icon strip order only.
 pub(crate) fn muted() -> HashSet<String> {
     let mut muted: HashSet<String> = read(|s| s.muted.iter().cloned().collect());
     PENDING_MUTE.with(|p| {
@@ -82,7 +76,7 @@ pub(crate) fn is_muted(space_id: &str) -> bool {
         .unwrap_or_else(|| read(|s| s.muted.iter().any(|id| id == space_id)))
 }
 
-/// Saves the root order from a drag. False while the arrangement is not loaded.
+/// False while the arrangement is not loaded.
 #[must_use]
 pub(crate) fn set_order(order: Vec<String>) -> bool {
     edit(|s| s.order = order)
@@ -98,9 +92,8 @@ pub(crate) fn set_muted(space_id: &str, muted: bool) -> bool {
     edit(|s| toggle_membership(&mut s.muted, space_id, muted))
 }
 
-/// Shows `space_id` as muted (or not) while its rooms change. Returns false and changes
-/// nothing if the arrangement is not loaded or any space's change is running. A parent and
-/// its sub-space share rooms, which lets two changes leave those rooms in either state.
+/// False if the arrangement is not loaded or any space's change is running. A parent and its
+/// sub-space share rooms, and two changes could leave those rooms in either state.
 #[must_use]
 pub(crate) fn begin_mute(space_id: &str, muted: bool) -> bool {
     if !account_data::writable(&STORE) || mute_running() {
@@ -114,8 +107,7 @@ pub(crate) fn mute_running() -> bool {
     PENDING_MUTE.with(|p| !p.borrow().is_empty())
 }
 
-/// Ends the mute that [`begin_mute`] showed. Stores it if every room `changed`, else the old
-/// state shows again. Returns false if the store refused.
+/// False if the store refused.
 #[must_use]
 pub(crate) fn end_mute(space_id: &str, muted: bool, changed: bool) -> bool {
     PENDING_MUTE.with(|p| p.borrow_mut().remove(space_id));
@@ -137,10 +129,7 @@ const RANK_PINNED: usize = 0;
 const RANK_NORMAL: usize = 1;
 const RANK_MUTED: usize = 2;
 
-/// Applies the arrangement to `hierarchy`, the SDK's `(space_id, depth)` list.
-///
-/// Only a root moves, with its whole subtree. In each rank bucket, roots listed in `order`
-/// come first, then the others in hierarchy order.
+/// `hierarchy` is the SDK's `(space_id, depth)` list. Only a root moves, with its whole subtree.
 pub(crate) fn ordered_spaces(
     hierarchy: &[(String, usize)],
     order: &[String],
@@ -161,8 +150,7 @@ pub(crate) fn ordered_spaces(
     runs.into_iter().flatten().collect()
 }
 
-// One run per root: the depth-0 entry and the deeper entries after it. Entries before the
-// first root form one more run.
+// Entries before the first root form one more run.
 fn split_roots(hierarchy: &[(String, usize)]) -> Vec<Vec<(String, usize)>> {
     let mut runs: Vec<Vec<(String, usize)>> = Vec::new();
     for entry in hierarchy {
@@ -192,8 +180,7 @@ fn rank_of(id: &str, pinned: &HashSet<String>, muted: &HashSet<String>) -> usize
     }
 }
 
-// Index of the root `id` swaps with, if any. The neighbor must have the same rank. Rank
-// decides the bucket.
+// The neighbor must have the same rank, which decides the bucket.
 fn nudge_neighbour(
     order: &[String],
     id: &str,
@@ -223,7 +210,7 @@ pub(crate) fn can_nudge_space(
     nudge_neighbour(current, id, direction, pinned, muted).is_some()
 }
 
-/// `current` is the order on screen. With no neighbor of the same rank, nothing moves.
+/// `current` is the order on screen.
 pub(crate) fn nudge_space(
     current: &[String],
     id: &str,
@@ -242,7 +229,6 @@ pub(crate) fn nudge_space(
     order
 }
 
-/// `from` goes to the position of `to`. A missing ID or the same tile moves nothing.
 pub(crate) fn move_space(current: &[String], from: &str, to: &str) -> Vec<String> {
     let mut order = current.to_vec();
     if from == to {
@@ -254,8 +240,7 @@ pub(crate) fn move_space(current: &[String], from: &str, to: &str) -> Vec<String
     let Some(target) = order.iter().position(|id| id == to) else {
         return order;
     };
-    // Insert at the target's original index. A drag down then drops after it and a drag up before
-    // it.
+    // At the target's original index, a drag down drops after it and a drag up before it.
     let moved = order.remove(from_index);
     order.insert(target.min(order.len()), moved);
     order
@@ -284,24 +269,79 @@ mod tests {
     }
 
     #[test]
-    fn empty_arrangement_uses_server_order() {
-        let h = hierarchy(&[("a", 0), ("b", 0), ("c", 0)]);
-        let out = ordered_spaces(&h, &[], &set(&[]), &set(&[]));
-        assert_eq!(ids(&out), ["a", "b", "c"]);
+    fn roots_follow_pins_order_mutes() {
+        // Each case: roots from the homeserver, stored order, pinned, muted, result.
+        type Case = (&'static str, [&'static [&'static str]; 5]);
+        let cases: [Case; 8] = [
+            (
+                "homeserver order",
+                [&["a", "b", "c"], &[], &[], &[], &["a", "b", "c"]],
+            ),
+            (
+                "stored order",
+                [
+                    &["a", "b", "c"],
+                    &["c", "a", "b"],
+                    &[],
+                    &[],
+                    &["c", "a", "b"],
+                ],
+            ),
+            (
+                "left space",
+                [&["a", "b"], &["gone", "b", "a"], &[], &[], &["b", "a"]],
+            ),
+            (
+                "new spaces last",
+                [
+                    &["new", "a", "b", "newer"],
+                    &["b", "a"],
+                    &[],
+                    &[],
+                    &["b", "a", "new", "newer"],
+                ],
+            ),
+            (
+                "pinned and muted",
+                [
+                    &["a", "b", "c", "d"],
+                    &[],
+                    &["c"],
+                    &["a"],
+                    &["c", "b", "d", "a"],
+                ],
+            ),
+            (
+                "pin beats mute",
+                [&["a", "b"], &[], &["a"], &["a"], &["a", "b"]],
+            ),
+            (
+                "order among pins",
+                [
+                    &["a", "b", "c"],
+                    &["c", "b", "a"],
+                    &["a", "b"],
+                    &[],
+                    &["b", "a", "c"],
+                ],
+            ),
+            (
+                "unjoined pin",
+                [&["a", "b"], &[], &["gone"], &[], &["a", "b"]],
+            ),
+        ];
+        for (name, [roots, order, pinned, muted, shown]) in cases {
+            let roots: Vec<_> = roots.iter().map(|id| (*id, 0)).collect();
+            let order: Vec<_> = order.iter().map(|id| (*id).to_owned()).collect();
+            let out = ordered_spaces(&hierarchy(&roots), &order, &set(pinned), &set(muted));
+            assert_eq!(ids(&out), shown, "{name}");
+        }
     }
 
     #[test]
     fn empty_hierarchy_yields_nothing() {
         let out = ordered_spaces(&[], &["a".to_owned()], &set(&["a"]), &set(&[]));
         assert!(out.is_empty());
-    }
-
-    #[test]
-    fn custom_order_reorders_roots() {
-        let h = hierarchy(&[("a", 0), ("b", 0), ("c", 0)]);
-        let order = ["c".to_owned(), "a".to_owned(), "b".to_owned()];
-        let out = ordered_spaces(&h, &order, &set(&[]), &set(&[]));
-        assert_eq!(ids(&out), ["c", "a", "b"]);
     }
 
     #[test]
@@ -317,51 +357,6 @@ mod tests {
     }
 
     #[test]
-    fn left_space_in_order_ignored() {
-        let h = hierarchy(&[("a", 0), ("b", 0)]);
-        let order = ["gone".to_owned(), "b".to_owned(), "a".to_owned()];
-        let out = ordered_spaces(&h, &order, &set(&[]), &set(&[]));
-        assert_eq!(ids(&out), ["b", "a"]);
-    }
-
-    #[test]
-    fn new_space_follows_ordered_spaces() {
-        let h = hierarchy(&[("new", 0), ("a", 0), ("b", 0), ("newer", 0)]);
-        let order = ["b".to_owned(), "a".to_owned()];
-        let out = ordered_spaces(&h, &order, &set(&[]), &set(&[]));
-        assert_eq!(ids(&out), ["b", "a", "new", "newer"]);
-    }
-
-    #[test]
-    fn pinned_float_and_muted_sink() {
-        let h = hierarchy(&[("a", 0), ("b", 0), ("c", 0), ("d", 0)]);
-        let out = ordered_spaces(&h, &[], &set(&["c"]), &set(&["a"]));
-        assert_eq!(ids(&out), ["c", "b", "d", "a"]);
-    }
-
-    #[test]
-    fn pinning_wins_over_muting() {
-        let h = hierarchy(&[("a", 0), ("b", 0)]);
-        let out = ordered_spaces(&h, &[], &set(&["a"]), &set(&["a"]));
-        assert_eq!(ids(&out), ["a", "b"]);
-    }
-
-    #[test]
-    fn pinned_spaces_order_among_themselves() {
-        let h = hierarchy(&[("a", 0), ("b", 0), ("c", 0)]);
-        let order = ["c".to_owned(), "b".to_owned(), "a".to_owned()];
-        let out = ordered_spaces(&h, &order, &set(&["a", "b"]), &set(&[]));
-        assert_eq!(ids(&out), ["b", "a", "c"]);
-    }
-
-    #[test]
-    fn unjoined_pin_ignored() {
-        let h = hierarchy(&[("a", 0), ("b", 0)]);
-        let out = ordered_spaces(&h, &[], &set(&["gone"]), &set(&[]));
-        assert_eq!(ids(&out), ["a", "b"]);
-    }
-
-    #[test]
     fn hierarchy_below_root_lists_all() {
         let h = hierarchy(&[("orphan", 1), ("a", 0)]);
         let out = ordered_spaces(&h, &[], &set(&[]), &set(&[]));
@@ -370,86 +365,65 @@ mod tests {
 
     #[test]
     fn move_space_inserts_at_target() {
-        let order = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
-        assert_eq!(move_space(&order, "c", "a"), ["c", "a", "b"]);
-        assert_eq!(move_space(&order, "a", "c"), ["b", "c", "a"]);
+        let cases: [(&[&str], &str, &str, &[&str]); 6] = [
+            (&["a", "b", "c"], "c", "a", &["c", "a", "b"]),
+            (&["a", "b", "c"], "a", "c", &["b", "c", "a"]),
+            (&["a", "b"], "a", "a", &["a", "b"]),
+            (&["a", "b"], "gone", "a", &["a", "b"]),
+            (&["a", "b"], "a", "gone", &["a", "b"]),
+            (&[], "a", "b", &[]),
+        ];
+        for (order, moved, target, out) in cases {
+            let order: Vec<_> = order.iter().map(|id| (*id).to_owned()).collect();
+            assert_eq!(
+                move_space(&order, moved, target),
+                out,
+                "{moved} to {target}"
+            );
+        }
     }
 
     #[test]
-    fn move_onto_itself_keeps_order() {
-        let order = ["a".to_owned(), "b".to_owned()];
-        assert_eq!(move_space(&order, "a", "a"), ["a", "b"]);
-    }
-
-    #[test]
-    fn move_unknown_id_ignored() {
-        let order = ["a".to_owned(), "b".to_owned()];
-        assert_eq!(move_space(&order, "gone", "a"), ["a", "b"]);
-        assert_eq!(move_space(&order, "a", "gone"), ["a", "b"]);
-    }
-
-    #[test]
-    fn move_in_empty_order_stays_empty() {
-        assert!(move_space(&[], "a", "b").is_empty());
-    }
-
-    #[test]
-    fn nudge_front_swaps_tile_above() {
-        let order = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
-        let out = nudge_space(&order, "c", Nudge::Front, &set(&[]), &set(&[]));
-        assert_eq!(out, ["a", "c", "b"]);
-    }
-
-    #[test]
-    fn nudge_back_swaps_tile_below() {
-        let order = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
-        let out = nudge_space(&order, "a", Nudge::Back, &set(&[]), &set(&[]));
-        assert_eq!(out, ["b", "a", "c"]);
-    }
-
-    #[test]
-    fn nudge_past_edge_stays_put() {
-        let order = ["a".to_owned(), "b".to_owned()];
-        assert_eq!(
-            nudge_space(&order, "a", Nudge::Front, &set(&[]), &set(&[])),
-            ["a", "b"]
-        );
-        assert_eq!(
-            nudge_space(&order, "b", Nudge::Back, &set(&[]), &set(&[])),
-            ["a", "b"]
-        );
-    }
-
-    #[test]
-    fn nudge_unknown_id_leaves_order() {
-        let order = ["a".to_owned(), "b".to_owned()];
-        assert_eq!(
-            nudge_space(&order, "gone", Nudge::Front, &set(&[]), &set(&[])),
-            ["a", "b"]
-        );
-    }
-
-    #[test]
-    fn nudge_never_crosses_rank_boundary() {
-        let order = ["pin".to_owned(), "a".to_owned(), "mute".to_owned()];
-        let pinned = set(&["pin"]);
-        let muted = set(&["mute"]);
-        assert_eq!(
-            nudge_space(&order, "a", Nudge::Front, &pinned, &muted),
-            ["pin", "a", "mute"]
-        );
-        assert_eq!(
-            nudge_space(&order, "a", Nudge::Back, &pinned, &muted),
-            ["pin", "a", "mute"]
-        );
-    }
-
-    #[test]
-    fn nudge_moves_within_bucket() {
-        let order = ["p1".to_owned(), "p2".to_owned(), "a".to_owned()];
-        let pinned = set(&["p1", "p2"]);
-        let out = nudge_space(&order, "p2", Nudge::Front, &pinned, &set(&[]));
-        assert_eq!(out, ["p2", "p1", "a"]);
+    fn nudge_swaps_within_rank() {
+        use Nudge::{Back, Front};
+        // Each case: order, moved space, direction, pinned, muted, result.
+        type Ids = &'static [&'static str];
+        let cases: [(Ids, &str, Nudge, Ids, Ids, Ids); 8] = [
+            (&["a", "b", "c"], "c", Front, &[], &[], &["a", "c", "b"]),
+            (&["a", "b", "c"], "a", Back, &[], &[], &["b", "a", "c"]),
+            (&["a", "b"], "a", Front, &[], &[], &["a", "b"]),
+            (&["a", "b"], "b", Back, &[], &[], &["a", "b"]),
+            (&["a", "b"], "gone", Front, &[], &[], &["a", "b"]),
+            (
+                &["pin", "a", "mute"],
+                "a",
+                Front,
+                &["pin"],
+                &["mute"],
+                &["pin", "a", "mute"],
+            ),
+            (
+                &["pin", "a", "mute"],
+                "a",
+                Back,
+                &["pin"],
+                &["mute"],
+                &["pin", "a", "mute"],
+            ),
+            (
+                &["p1", "p2", "a"],
+                "p2",
+                Front,
+                &["p1", "p2"],
+                &[],
+                &["p2", "p1", "a"],
+            ),
+        ];
+        for (order, moved, way, pinned, muted, out) in cases {
+            let order: Vec<_> = order.iter().map(|id| (*id).to_owned()).collect();
+            let nudged = nudge_space(&order, moved, way, &set(pinned), &set(muted));
+            assert_eq!(nudged, out, "{moved} {way:?} in {order:?}");
+        }
     }
 
     #[test]

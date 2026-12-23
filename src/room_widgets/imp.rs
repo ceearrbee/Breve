@@ -34,7 +34,6 @@ pub struct RoomWidgetsView {
     pub(crate) can_edit_layout: Cell<bool>,
     pub(crate) layout: RefCell<crate::matrix::WidgetLayout>,
     pub(crate) pinned_count: Cell<usize>,
-    /// Encrypted rooms get an extra consent sentence. A widget is outside the encryption.
     pub(crate) encrypted: Cell<bool>,
     pub(crate) refresh_gate: RefCell<super::RefreshGate>,
 }

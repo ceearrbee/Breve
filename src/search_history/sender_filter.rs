@@ -1,5 +1,4 @@
-//! User filter: matches a member by part of the name or user ID, or a whole ID of someone who left.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -15,7 +14,6 @@ pub(super) struct UserField {
     sender_choices: Rc<RefCell<Vec<(String, String)>>>,
     offered: Rc<RefCell<Vec<String>>>,
     picked: Rc<RefCell<Option<(String, String)>>>,
-    // Set while the field writes its own text. The pick then doesn't change.
     writing: Rc<Cell<bool>>,
     changed: Listeners,
 }
@@ -23,10 +21,10 @@ pub(super) struct UserField {
 impl UserField {
     pub(super) fn new() -> Rc<Self> {
         let entry = gtk::SearchEntry::builder()
-            .placeholder_text(gettextrs::gettext("Anyone"))
+            .placeholder_text(gettext("Anyone"))
             .build();
-        crate::support::widgets::name_control(&entry, &gettextrs::gettext("Sender"));
-        entry.set_tooltip_text(Some(&gettextrs::gettext("Type part of a name or user ID")));
+        crate::support::widgets::name_control(&entry, &gettext("Sender"));
+        entry.set_tooltip_text(Some(&gettext("Type part of a name or user ID")));
         let list = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["navigation-sidebar"])
@@ -83,22 +81,7 @@ impl UserField {
                     field.pick(&id);
                 }
             }));
-        let keys = gtk::EventControllerKey::new();
-        let list = self.list.downgrade();
-        keys.connect_key_pressed(move |_, key, _, _| {
-            if key != gtk::gdk::Key::Down {
-                return glib::Propagation::Proceed;
-            }
-            match list.upgrade().and_then(|list| list.row_at_index(0)) {
-                Some(row) => {
-                    row.grab_focus();
-                    glib::Propagation::Stop
-                }
-                None => glib::Propagation::Proceed,
-            }
-        });
-        self.entry.add_controller(keys);
-        // After focus leaves the field and its list, the picks are hidden.
+        super::down_to_first_row(&self.entry, &self.list);
         let focus = gtk::EventControllerFocus::new();
         focus.connect_leave(weak!(self as field, move |_| {
             let popover = field.popover.clone();
@@ -111,7 +94,6 @@ impl UserField {
         self.root.add_controller(focus);
     }
 
-    // A pick that no longer matches the text is dropped, and the list follows the text.
     fn on_text(&self) {
         if self.writing.get() {
             return;
@@ -188,7 +170,6 @@ impl UserField {
         self.offered.borrow().clone()
     }
 
-    /// `None` is anyone.
     pub(super) fn picked_user_id(&self) -> Option<String> {
         self.picked.borrow().as_ref().map(|(id, _)| id.clone())
     }
@@ -197,7 +178,6 @@ impl UserField {
         self.picked.borrow().as_ref().map(|(_, name)| name.clone())
     }
 
-    /// Each is a user ID and a name. A pick stays.
     pub(super) fn set_users(&self, sender_choices: &[(String, String)]) {
         self.sender_choices.replace(sender_choices.to_vec());
     }
@@ -243,7 +223,6 @@ fn offer_row(name: &str, id: &str) -> gtk::ListBoxRow {
 
 pub(super) const MAX_OFFERS: usize = 8;
 
-/// Each member is a user ID and a name, and both can match. An empty query gives none.
 pub(super) fn rank_members(sender_choices: &[(String, String)], query: &str) -> Vec<String> {
     let query = query.trim();
     if query.is_empty() {
@@ -260,7 +239,6 @@ pub(super) fn rank_members(sender_choices: &[(String, String)], query: &str) -> 
         .collect()
 }
 
-/// Only if the text is a complete user ID.
 pub(super) fn typed_user_id(text: &str) -> Option<String> {
     let text = text.trim();
     matrix_sdk::ruma::UserId::parse(text)

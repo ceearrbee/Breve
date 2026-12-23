@@ -18,19 +18,10 @@ fn file(kind: FileKind, name: &str, sender: &str, ts: u64) -> RoomFile {
         sender: sender.to_owned(),
         sender_id: format!("@{}:example.org", sender.to_lowercase()),
         timestamp_ms: ts,
-        kind,
         file_name: name.to_owned(),
         mime: Some("image/png".to_owned()),
         size: Some(1024),
-        caption: None,
-        source: matrix_sdk::ruma::events::room::MediaSource::Plain(
-            matrix_sdk::ruma::OwnedMxcUri::from("mxc://hs/a"),
-        ),
-        thumbnail_source: None,
-        dimensions: None,
-        duration: None,
-        voice: false,
-        sticker: false,
+        ..crate::test_support::room_file(kind)
     }
 }
 
@@ -552,11 +543,9 @@ fn new_scan_retires_older() {
     skip_without_gtk!();
     let (_server, room) =
         glib::MainContext::new().block_on(crate::test_support::on_runtime(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(
-                &server,
-                matrix_sdk::ruma::room_id!("!files:localhost"),
-            )
+            let (server, room) = crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!(
+                "!files:localhost"
+            ))
             .await;
             (server, room)
         }));

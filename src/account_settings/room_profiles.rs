@@ -1,8 +1,6 @@
-//! Rooms where the user's name or avatar differs from the account profile, on the Account page.
-//! A row opens "You in this room" in Room Settings, and its button restores the account profile.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
 use crate::matrix::RoomProfile;
@@ -25,7 +23,7 @@ impl super::AccountPages {
         );
     }
 
-    /// Reloads on the user's own member events, debounced since a profile change hits every room.
+    /// Debounced, as a profile change sends the user's member event in every room.
     pub(super) fn follow_room_profiles(&self, client: &Client) {
         let (mut changes, guard) = crate::matrix::watch_own_member(client);
         let weak = self.downgrade();
@@ -75,7 +73,7 @@ impl super::AccountPages {
         let reset = gtk::Button::from_icon_name("edit-clear-symbolic");
         reset.add_css_class("flat");
         reset.set_valign(gtk::Align::Center);
-        let label = gettextrs::gettext("Use Account Profile");
+        let label = gettext("Use Account Profile");
         reset.set_tooltip_text(Some(&label));
         reset.update_property(&[gtk::accessible::Property::Label(&label)]);
         let (page, room_name) = (self.downgrade(), profile.room_name.clone());
@@ -83,6 +81,13 @@ impl super::AccountPages {
         let room_id = profile.room_id.clone();
         let client_for_reset = client.clone();
         reset.connect_clicked(weak!(row, move |button| {
+            if crate::support::parent_prompt::refuses(
+                Some(button.upcast_ref()),
+                crate::domain::parental::Limit::Profile,
+                weak!(button, move || button.emit_clicked()),
+            ) {
+                return;
+            }
             let Some(page) = page.upgrade() else {
                 return;
             };
@@ -117,8 +122,8 @@ impl super::AccountPages {
         name: bool,
         reset_avatar: bool,
     ) {
-        let heading = gettextrs::gettext("Use Account Profile in This Room?");
-        let body = gettextrs::gettext(
+        let heading = gettext("Use Account Profile in This Room?");
+        let body = gettext(
             "{room} will use your account name and picture. Your account profile won't change.",
         )
         .replace("{room}", room_name);
@@ -128,7 +133,7 @@ impl super::AccountPages {
             self,
             &heading,
             &body,
-            &gettextrs::gettext("Use Account Profile"),
+            &gettext("Use Account Profile"),
             move || {
                 let (Some(page), Some(button), Some(row)) =
                     (page.upgrade(), button.upgrade(), row.upgrade())
@@ -156,7 +161,7 @@ impl super::AccountPages {
                             tracing::warn!(%error, "failed to reset room profile");
                             button.set_sensitive(true);
                             page.toast(
-                                &gettextrs::gettext("Couldn't update your profile in {room}")
+                                &gettext("Couldn't update your profile in {room}")
                                     .replace("{room}", &room_name),
                             );
                         }
@@ -167,14 +172,13 @@ impl super::AccountPages {
     }
 }
 
-/// Subtitle of a room row: the user's name there, and whether the avatar there is their own.
 pub(super) fn profile_line(profile: &RoomProfile) -> String {
     let mut parts = Vec::new();
     if let Some(name) = &profile.name {
-        parts.push(gettextrs::gettext("Name: {name}").replace("{name}", name));
+        parts.push(gettext("Name: {name}").replace("{name}", name));
     }
     if profile.avatar_mxc.is_some() {
-        parts.push(gettextrs::gettext("Custom picture"));
+        parts.push(gettext("Custom picture"));
     }
     parts.join(" · ")
 }

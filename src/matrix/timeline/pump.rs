@@ -1,5 +1,3 @@
-//! Task that owns one timeline, forwards its diff batches and serves commands.
-
 use std::sync::Arc;
 
 use futures_util::{FutureExt, Stream, StreamExt};
@@ -15,7 +13,6 @@ type Loading = futures_util::future::BoxFuture<'static, Loaded>;
 
 struct Loaded {
     repaired: bool,
-    // The run of the initial fill, or `None` for a load the view asked for.
     fill: Option<Fill>,
 }
 
@@ -25,7 +22,6 @@ enum Event {
     Loaded(Loaded),
 }
 
-/// Older history loads beside the command loop, so a send never waits for a page.
 #[expect(clippy::expect_used, reason = "build invariant")]
 pub(super) async fn forward(
     timeline: Timeline,
@@ -37,10 +33,9 @@ pub(super) async fn forward(
     futures_util::pin_mut!(stream);
     let timeline = Arc::new(timeline);
     let mut pump = Pump::new(&timeline, diff_tx, status_tx);
-    // Pagination needs a `prev_batch` token, which can arrive after the room
-    // opens. The fill runs again after each batch until it is done.
+    // The `prev_batch` token can arrive after the room opens, so the fill runs again after each
+    // batch.
     let mut loading = Some(pump.fill(&timeline));
-    // The commands that run beside the loop. A close lets them end. See `release`.
     let mut side = tokio::task::JoinSet::new();
     let members = super::member_fetch::claim(timeline.room()).then(|| {
         let timeline = Arc::clone(&timeline);
@@ -103,8 +98,8 @@ pub(super) async fn forward(
     release(side, [pump.typing.take(), members]);
 }
 
-// Lets side commands finish after a close. A delete, pin or read marker sent just before the
-// tab closed still reaches the homeserver. Typing notices and the member fetch are aborted.
+// Lets side commands finish after a close, so a delete, pin or read marker sent just before the tab
+// closed still reaches the homeserver.
 fn release(mut side: tokio::task::JoinSet<()>, stops: [Option<tokio::task::AbortHandle>; 2]) {
     for handle in stops.into_iter().flatten() {
         handle.abort();
@@ -115,7 +110,6 @@ fn release(mut side: tokio::task::JoinSet<()>, stops: [Option<tokio::task::Abort
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Dispatch {
     InOrder,
-    // Runs in its own task. It waits on the network and order does not matter.
     Concurrent,
     ReplacesPrevious,
 }
@@ -134,7 +128,6 @@ fn dispatch_of(command: &TimelineCommand) -> Dispatch {
     }
 }
 
-// Page requests that arrived while another load ran.
 #[derive(Debug, Default, Clone, Copy)]
 struct Wanted {
     older: bool,
@@ -145,7 +138,6 @@ struct Pump {
     room_id: matrix_sdk::ruma::OwnedRoomId,
     diff_tx: UnboundedSender<Vec<VectorDiff<Arc<TimelineItem>>>>,
     status_tx: UnboundedSender<TimelineStatus>,
-    // One reset of the event cache per open timeline. See `cache_repair`.
     repaired: bool,
     fill: Fill,
     first_batch: bool,
@@ -227,7 +219,6 @@ impl Pump {
     }
 
     fn on_batch(&mut self, batch: Option<Vec<VectorDiff<Arc<TimelineItem>>>>) -> bool {
-        // The SDK feed ended while the room is open and nothing restarts it.
         let Some(diffs) = batch else {
             tracing::warn!(room = self.room(), "timeline feed ended");
             return false;
@@ -259,7 +250,6 @@ impl Pump {
         side: &mut tokio::task::JoinSet<()>,
         command: TimelineCommand,
     ) {
-        // Reap what ended, so the set does not grow.
         while side.try_join_next().is_some() {}
         let latest = dispatch_of(&command) == Dispatch::ReplacesPrevious;
         let (timeline, status_tx) = (Arc::clone(timeline), self.status_tx.clone());
@@ -320,8 +310,8 @@ async fn fill_once(
     }
 }
 
-// A room whose events fold into other items (reactions) never reaches the item target, so the
-// total page budget ends the fill. Scrolling up loads the rest.
+// A room whose events fold into other items (reactions) never reaches the item target, so the total
+// page budget ends the fill.
 fn initial_fill_done(
     reached_start: bool,
     items: usize,

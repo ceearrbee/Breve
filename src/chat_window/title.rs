@@ -5,7 +5,6 @@ use crate::window::MatrixClientWindow;
 
 use super::ChatWindow;
 
-/// With Home or no tab selected, the title shows the unread-conversation count instead.
 pub(crate) fn retitle(window: &gtk::Window) {
     let (tab, unread) = if let Some(chat) = window.downcast_ref::<ChatWindow>() {
         (chat.selected_tab(), 0)

@@ -1,9 +1,3 @@
-//! Converts the `formatted_body` of a Matrix message ([spec]) into [Pango markup].
-//! `ruma-html` sanitizes the HTML first and removes the `<mx-reply>` fallback.
-//!
-//! [spec]: https://spec.matrix.org/v1.18/client-server-api/#mroommessage-msgtypes
-//! [Pango markup]: https://docs.gtk.org/Pango/pango_markup.html
-
 mod clamp;
 mod contrast;
 mod highlight;
@@ -25,18 +19,14 @@ pub(crate) use preview::preview_markup;
 use render::{current_look, render_children, render_node, CodeColors, Render};
 pub(crate) use render::{set_look_source, Look};
 
-/// Empty when the result is only whitespace. The caller shows the plain body.
 pub(crate) fn html_to_pango(html: &str) -> String {
-    html_to_pango_inner(html, false)
+    html_to_pango_with(html, false, current_look(), None, CodeColors::Live)
 }
 
-/// [`html_to_pango`] for an attachment caption. Also returns whether the caps in [`clamp`] cut
-/// the markup. With `capped` false only the source limit applies and the flag stays false.
 pub(crate) fn caption_to_pango(html: &str, capped: bool) -> (String, bool) {
     caption_with(html, capped, CodeColors::Live)
 }
 
-/// [`caption_to_pango`] capped, with plain code, for the quoted message of a reply.
 pub(crate) fn reply_to_pango(html: &str) -> String {
     caption_with(html, true, CodeColors::Off).0
 }
@@ -64,8 +54,6 @@ fn caption_with(html: &str, capped: bool, code: CodeColors) -> (String, bool) {
     }
 }
 
-// The part of `html` to parse, and whether it was cut. See `clamp::clamp_source`. The
-// whole-message limit is higher and counts tags only.
 fn head_of(html: &str, capped: bool) -> (&str, bool) {
     let head = if capped {
         clamp::clamp_source(html)
@@ -78,27 +66,21 @@ fn head_of(html: &str, capped: bool) -> (&str, bool) {
     }
 }
 
-/// Pango markup has no block model. The quote is split out for the row to show in its own
-/// block.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Body {
     pub markup: String,
     pub quote: String,
     pub quote_leads: bool,
-    /// One avatar per mention in [`Body::markup`].
     pub mention_avatars: Vec<MentionAvatar>,
-    /// Whether the caps in [`clamp`] cut the markup or the quote.
     pub clamped: bool,
 }
 
-/// Several quotes join into one block, separated by a blank line. A nested quote keeps the line
-/// marker that [`html_to_pango`] uses. A long message is cut to its first part. See [`clamp`].
 pub(crate) fn html_to_body(html: &str, revealed: bool) -> Body {
     body_of(html, revealed, true)
 }
 
-/// [`html_to_body`] without the cut. Parsing runs on a thread with a runtime worker's stack size.
-/// The source can nest thousands of levels, and the parse tree frees itself recursively.
+/// [`html_to_body`] without the cut. Parses on a worker-sized stack: the source can nest thousands
+/// of levels, and the tree frees itself recursively.
 pub(crate) fn html_to_body_full(html: &str, revealed: bool) -> Body {
     let look = current_look();
     let links = std::sync::Arc::new(render::LinkNames::of(html));
@@ -115,7 +97,6 @@ pub(crate) fn html_to_body_full(html: &str, revealed: bool) -> Body {
     })
 }
 
-// The worker lists the code blocks and the GTK thread colors them.
 fn colors_before_worker(html: &str, look: render::Look, code: CodeColors) -> CodeColors {
     // Take the same part the render parses. Tag names are case-insensitive.
     let html = clamp::clamp_source_full(html).unwrap_or(html);
@@ -158,7 +139,6 @@ fn body_of(html: &str, revealed: bool, capped: bool) -> Body {
     )
 }
 
-// `links` holds the link names when the render runs off the GTK thread.
 fn body_of_with(
     html: &str,
     revealed: bool,
@@ -202,7 +182,6 @@ fn body_of_with(
             body.clamped = true;
         }
     } else if source_cut {
-        // The user already asked for the full message, so this only marks where the source was cut.
         markup.push(clamp::ELLIPSIS);
     }
     let markup = parsable(markup);
@@ -213,8 +192,6 @@ fn body_of_with(
     body
 }
 
-// Quotes go to `Body::quote`, everything else to `Body::markup`. The parser's `html` and
-// `body` wrappers are walked through.
 fn split_quotes(node: &NodeRef, ctx: &Render, body: &mut Body) {
     let name = node
         .as_element()
@@ -231,16 +208,10 @@ fn split_quotes(node: &NodeRef, ctx: &Render, body: &mut Body) {
             } else {
                 body.quote.push_str("\n\n");
             }
-            // A mention in the quote block has no avatar.
             render_children(node, &ctx.plain_in(ctx.revealed), &mut body.quote);
         }
-        // The `mx-reply` fallback renders nothing here. The row has its own reply block.
         _ => render_node(node, ctx, &mut body.markup),
     }
-}
-
-fn html_to_pango_inner(html: &str, revealed: bool) -> String {
-    html_to_pango_with(html, revealed, current_look(), None, CodeColors::Live)
 }
 
 fn html_to_pango_with(
@@ -269,13 +240,12 @@ fn html_to_pango_with(
     }
 }
 
-// Falls back to the plain text if Pango can't parse it. A label given unparsable markup keeps
-// its old text, and a recycled row would show another message. Links don't count as tags.
+// Falls back to plain text: a label given unparsable markup keeps its old text, and a recycled row
+// would show another message.
 fn parsable(markup: String) -> String {
     if gtk::pango::parse_markup(&mention_avatars::without_links(&markup), '\0').is_ok() {
         return markup;
     }
-    // The text is escaped, so every `<` starts a tag and every tag ends at a `>`.
     let mut text = String::with_capacity(markup.len());
     let mut in_tag = false;
     for character in markup.chars() {
@@ -293,18 +263,14 @@ pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// For a row subtitle, where a link wouldn't be routed. Clicking a row selects it.
 pub(crate) fn topic_to_pango_unlinked(topic: &str) -> String {
     mention_avatars::without_links(&topic_to_pango(topic))
 }
 
-// Longer topics show as plain text, cut at this size.
 const TOPIC_PARSE_BYTES: usize = 4096;
 
-/// An HTML topic goes through the message converter. A plain topic renders as Markdown if it has
-/// formatting, else it gets links and is escaped.
 pub(crate) fn topic_to_pango(topic: &str) -> String {
-    // A topic can contain a text-direction override or a zero-width character. Remove them.
+    // A topic can contain a text-direction override or a zero-width character.
     let topic = crate::matrix::clean_topic(topic);
     let trimmed = topic.trim();
     if trimmed.is_empty() {
@@ -333,8 +299,6 @@ pub(crate) fn topic_to_pango(topic: &str) -> String {
     linkify_plain(trimmed).unwrap_or_else(|| glib::markup_escape_text(trimmed).to_string())
 }
 
-// Reuses the SDK's Markdown converter (the `markdown` feature). `None` if `text` has no
-// formatting.
 fn markdown_to_html(text: &str) -> Option<String> {
     use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
     match RoomMessageEventContent::text_markdown(text).msgtype {

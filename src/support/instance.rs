@@ -1,6 +1,7 @@
-//! One process per profile. The bus makes `GApplication` unique. Without a bus, a lock file in the
-//! profile directory stops two processes from opening one crypto store (the SDK's lease doesn't).
+//! The bus makes `GApplication` unique. Without a bus, a lock file stops two processes from opening
+//! one crypto store (the SDK's lease doesn't).
 
+use gettextrs::gettext;
 use std::fs::File;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
@@ -9,24 +10,19 @@ use std::path::Path;
 use gtk::gio;
 use gtk::prelude::*;
 
-// The open lock file. The lock holds while the file stays open.
 static HELD: std::sync::OnceLock<File> = std::sync::OnceLock::new();
 
 pub(crate) enum Refusal {
     Held,
-    /// The lock didn't open. Without it a second process can open the store.
     Failed(std::io::Error),
 }
 
-/// Registers `app`. `Ok` if the process may continue: the bus makes the application
-/// unique, or this process holds the lock file.
 pub(crate) fn claim(app: &impl IsA<gio::Application>) -> Result<(), Refusal> {
     if let Err(error) = app.register(gio::Cancellable::NONE) {
         // `run` registers again and reports the failure.
         tracing::warn!(%error, "application failed to register");
         return Ok(());
     }
-    // A second launch hands its work to the primary over the bus.
     if app.is_remote() {
         return Ok(());
     }
@@ -41,7 +37,6 @@ pub(crate) fn claim(app: &impl IsA<gio::Application>) -> Result<(), Refusal> {
             Ok(())
         }
         Ok(None) => Err(Refusal::Held),
-        // The bus already keeps the instance unique.
         Err(error) if bus => {
             tracing::warn!(%error, "instance lock failed to open");
             Ok(())
@@ -52,19 +47,18 @@ pub(crate) fn claim(app: &impl IsA<gio::Application>) -> Result<(), Refusal> {
 
 pub(crate) fn say_refused(refusal: &Refusal) {
     let text = match refusal {
-        Refusal::Held => gettextrs::gettext("Breve is already open."),
+        Refusal::Held => gettext("Breve is already open."),
         Refusal::Failed(error) => {
             tracing::error!(%error, "instance lock failed to open");
-            gettextrs::gettext("Could not confirm single instance; exiting.")
+            gettext("Could not confirm single instance; exiting.")
         }
     };
     tracing::info!("process stops because of instance lock");
     eprintln!("{text}");
 }
 
-// Makes the lock directory with `make`. A filesystem that refuses the 0700 mode (exFAT,
-// NTFS) fails the call after creating the directory. The directory stays: the lock
-// works without the mode, and failing the start would leave the app unusable there.
+// exFAT and NTFS refuse the 0700 mode after creating the directory. The directory stays, as
+// the lock works without the mode.
 fn make_dir(dir: &Path, make: impl FnOnce(&Path) -> std::io::Result<()>) -> std::io::Result<()> {
     match make(dir) {
         Err(error) if dir.is_dir() => {
@@ -75,8 +69,6 @@ fn make_dir(dir: &Path, make: impl FnOnce(&Path) -> std::io::Result<()>) -> std:
     }
 }
 
-/// Takes the exclusive lock on `path`; `None` if another process holds it. A running profile
-/// holds it, which is how deleting a profile detects that it runs.
 pub(crate) fn lock(path: &Path) -> std::io::Result<Option<File>> {
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         make_dir(dir, crate::support::paths::create_private_dir)?;

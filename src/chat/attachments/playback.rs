@@ -1,4 +1,4 @@
-//! Paused player preview of a video or sound in the confirm dialog, or why it can't play.
+use gettextrs::gettext;
 
 use super::staged::{Source, Staged};
 use super::*;
@@ -6,7 +6,6 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CannotPlay {
     NoDecoder,
-    /// Damaged, or not media that `GStreamer` reads.
     Unreadable,
 }
 
@@ -29,10 +28,10 @@ impl CannotPlay {
 
     pub(super) fn sentence(self, mime: &str) -> String {
         match self {
-            Self::NoDecoder => gettextrs::gettext(
+            Self::NoDecoder => gettext(
                 "This computer can't play this file ({mime}) because it has no decoder for it. You can still send it. People in the room can play it if they have a decoder.",
             ),
-            Self::Unreadable => gettextrs::gettext(
+            Self::Unreadable => gettext(
                 "Breve can't read this file ({mime}). It may be damaged. You can still send it.",
             ),
         }

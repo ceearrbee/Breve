@@ -1,5 +1,5 @@
-//! Stickers and emoticons from MSC2545 image packs, personal, per room or enabled everywhere. It
-//! reads `im.ponies.*` and stable Matrix 1.19 events, and writes `im.ponies`, which others read.
+//! Reads `im.ponies.*` and stable Matrix 1.19 image pack events, but writes only `im.ponies`, which
+//! others read.
 
 mod pending;
 mod personal;
@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 pub(crate) use pending::clear as clear_pending_removals;
 pub(crate) use personal::{
     add_personal_sticker, edit_personal, export_zip, fetch_personal_pack, import_pack, import_zip,
-    remove_personal_sticker, Imported,
+    remove_personal_sticker, ImportError, Imported,
 };
 pub(crate) use room::{add_room_sticker, remove_room_sticker, set_pack_everywhere};
 
@@ -30,8 +30,6 @@ pub(crate) struct Sticker {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum PackSource {
     Personal,
-    /// Pack of the open room under `state_key`. `editable` is an `im.ponies` pack the user can
-    /// write; `everywhere` is a pack the user turned on in every room.
     Room {
         state_key: String,
         editable: bool,
@@ -48,8 +46,6 @@ pub(crate) struct StickerPack {
     pub name: Option<String>,
     pub source: PackSource,
     pub stickers: Vec<Sticker>,
-    /// True for an `im.ponies` pack or the personal pack, and false for a stable
-    /// `m.room.image_pack`.
     pub ponies: bool,
 }
 
@@ -57,7 +53,6 @@ struct VisiblePack {
     name: Option<String>,
     source: PackSource,
     images: BTreeMap<String, PackImage>,
-    // A pack Breve writes (personal or `im.ponies`), so only removals from it wait for the store.
     ponies: bool,
 }
 
@@ -97,7 +92,6 @@ async fn visible_packs(client: &Client, room: &Room) -> Vec<VisiblePack> {
             .any(|(room_id, state_key)| room_id == here && state_key == key)
     };
     let room_packs = crate::matrix::room_image_packs(room).await;
-    // A user who can write a room's pack but has none gets an empty one for the first sticker.
     let needs_empty = editable && !room_packs.iter().any(crate::matrix::RoomPack::is_ponies);
     for pack in room_packs {
         let ponies = pack.is_ponies();
@@ -129,8 +123,6 @@ async fn visible_packs(client: &Client, room: &Room) -> Vec<VisiblePack> {
     out
 }
 
-// Packs of the other rooms in `everywhere`. Skips `here`, which the room packs already include,
-// and rooms the user isn't in.
 async fn packs_from_elsewhere(
     client: &Client,
     here: &matrix_sdk::ruma::RoomId,
@@ -161,8 +153,6 @@ async fn packs_from_elsewhere(
     out
 }
 
-// Up to [`STICKER_LIMIT`] stickers in all. An empty pack is dropped, except the personal pack
-// and a room pack the user can write, which keep their Add button.
 fn sticker_packs(visible: Vec<VisiblePack>) -> Vec<StickerPack> {
     let mut out = Vec::new();
     let mut total = 0usize;
@@ -191,14 +181,11 @@ pub(crate) async fn packs(client: &Client, room: &Room) -> Vec<StickerPack> {
     sticker_packs(visible_packs(client, room).await)
 }
 
-/// A room admin writes the room packs, and each sticker is a widget and a download.
 pub(crate) const STICKER_LIMIT: usize = 500;
 
 /// Anyone who can write a pack can add images, and each key press in a `:shortcode` reads them all.
 pub(crate) const EMOTICON_LIMIT: usize = 2000;
 
-// Adds the images of a pack whose usage matches `want` to `out` until it holds `limit` entries.
-// `make` builds one entry from the shortcode and the image.
 fn collect_images<T>(
     images: &BTreeMap<String, PackImage>,
     want: &PackUsage,
@@ -261,8 +248,6 @@ fn collect_emoticons(images: &BTreeMap<String, PackImage>, out: &mut Vec<Emotico
     );
 }
 
-/// Emoticons whose shortcode or body matches `query`, best first: exact shortcode, case-only
-/// difference, shortcode prefix, then shortcode substring.
 pub(crate) fn emoticon_matches<'a>(
     emoticons: &'a [Emoticon],
     query: &str,
@@ -350,7 +335,6 @@ pub(super) fn image_info(mime: &mime::Mime, len: usize, dims: Option<(u32, u32)>
     info
 }
 
-// Counts this app's changes to a sticker pack. A picker with an earlier count must refetch.
 static EPOCH: SharedGeneration = SharedGeneration::new();
 
 pub(crate) fn epoch() -> u64 {

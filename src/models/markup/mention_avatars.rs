@@ -1,22 +1,18 @@
-//! Avatars beside mentions. [`place_mention_avatars`] turns the renderer's sentinel marks into
-//! non-breaking spaces and returns their byte offsets. The row draws an avatar over each space.
-
 use gtk::pango;
 
 pub(super) const SENTINEL: char = '\u{FFFC}';
 /// Each avatar is a GTK widget and a profile request, and a message can hold a thousand mentions.
 pub(crate) const MAX_AVATARS: usize = 8;
-// Narrow no-break space. Same UTF-8 length as the mark. Byte offsets stay valid.
+// Narrow no-break space has the same UTF-8 length as the mark, so byte offsets stay valid.
 const SPACE: &str = "\u{202F}";
 
-/// Byte offset of the avatar's space in the label text, and the user it shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MentionAvatar {
     pub(crate) index: u32,
     pub(crate) user_id: String,
 }
 
-/// Offsets are byte positions in the text Pango parses out of the markup, in order.
+/// Offsets are byte positions in the text Pango parses out of the markup.
 pub(super) fn place_mention_avatars(markup: &str) -> (String, Vec<u32>) {
     if !markup.contains(SENTINEL) {
         return (markup.to_owned(), Vec::new());
@@ -31,8 +27,7 @@ pub(super) fn place_mention_avatars(markup: &str) -> (String, Vec<u32>) {
     (markup.replace(SENTINEL, SPACE), offsets)
 }
 
-/// Strips `<a>` tags. GTK handles a label's links itself, and Pango has no such tag. Tags hold
-/// no text, which keeps offsets valid. Text escapes `<`, so a `<` always starts a tag.
+/// Tags hold no text, so offsets stay valid. Text escapes `<`, so a `<` always starts a tag.
 pub(super) fn without_links(markup: &str) -> String {
     let mut out = String::with_capacity(markup.len());
     let mut rest = markup;
@@ -50,8 +45,6 @@ pub(super) fn without_links(markup: &str) -> String {
     out
 }
 
-/// One avatar per entry of `users`, in order. If the counts don't match, there are no avatars
-/// and every mark is removed.
 pub(super) fn mention_avatars_of(markup: &str, users: Vec<String>) -> (String, Vec<MentionAvatar>) {
     let (markup, offsets) = place_mention_avatars(markup);
     if offsets.len() != users.len() {

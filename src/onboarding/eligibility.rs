@@ -1,6 +1,3 @@
-//! Which coach marks can run, which comes next and which tour pages follow. The runner passes
-//! on-screen flags to [`advance`] and the steps it showed to [`pages_left`].
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum CoachStep {
     BuddyList,
@@ -9,7 +6,6 @@ pub(crate) enum CoachStep {
     SortOrder,
     NewConversation,
     IdentityHeader,
-    /// Shows only while this device has no recovery key, and the mark skips itself after that.
     RecoveryKey,
     Presence,
     HomeSpaces,
@@ -25,9 +21,7 @@ pub(crate) enum CoachStep {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Depth {
-    /// First things to find, plus the banner that creates a recovery key if this device has none.
     Quick,
-    /// Each part of the window, then a page for each part that no coach mark covered.
     Full,
 }
 
@@ -54,8 +48,6 @@ pub(crate) const CONVERSATION_STEPS: [CoachStep; 5] = [
     CoachStep::ExpressionButton,
 ];
 
-/// Every coach mark in full-tour order: the quick start, then the rest of the buddy list, Home and
-/// a conversation.
 pub(crate) const ALL_STEPS: [CoachStep; 17] = [
     CoachStep::BuddyList,
     CoachStep::NewConversation,
@@ -76,7 +68,6 @@ pub(crate) const ALL_STEPS: [CoachStep; 17] = [
     CoachStep::ExpressionButton,
 ];
 
-/// Tour chapters in order, one per part of Breve. Each has a catalog page after the overview.
 pub(crate) const CHAPTERS: [&str; 21] = [
     "buddy-list",
     "rail",
@@ -112,13 +103,10 @@ impl Depth {
     }
 }
 
-/// What the page beside the buddy list shows: a conversation, Home, or neither. A docked
-/// conversation has its own tab strip, which makes docked and tabbed the same case.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ChatPlacement {
     ThisWindow,
     Home,
-    /// The conversation is in a separate window, or nothing is open at all.
     Elsewhere,
 }
 
@@ -129,8 +117,7 @@ pub(crate) struct UiState {
 }
 
 impl CoachStep {
-    // Whether `ui` can show this coach mark. False is final for this launch. The runner also asks
-    // the widget, as the layout can change.
+    // `false` is final for this launch.
     const fn fits(self, ui: &UiState) -> bool {
         match self {
             Self::BuddyList
@@ -140,7 +127,6 @@ impl CoachStep {
             | Self::SortOrder
             | Self::Presence
             | Self::NewConversation => !ui.list_collapsed,
-            // Each belongs to a conversation open in this window.
             Self::RoomSearch
             | Self::PanelsButton
             | Self::RoomMenu
@@ -169,8 +155,6 @@ impl CoachStep {
     }
 }
 
-/// The coach marks to run, in order. Empty after the user has seen them, and in a narrow window
-/// where the buddy list collapses. A coach mark at a zero-width widget is worse than none.
 pub(crate) fn eligible_steps(ui: &UiState, depth: Depth, seen: bool) -> Vec<CoachStep> {
     if seen || ui.narrow {
         return Vec::new();
@@ -183,9 +167,6 @@ pub(crate) fn eligible_steps(ui: &UiState, depth: Depth, seen: bool) -> Vec<Coac
         .collect()
 }
 
-/// Tour pages after the coach marks of `depth` end. A quick start gets a page for each quick mark
-/// that didn't show, except the recovery key, whose banner is absent while recovery is on. A full
-/// tour gets each chapter no mark covered, or the overview if none showed.
 pub(crate) fn pages_left(depth: Depth, shown: &[CoachStep]) -> Vec<&'static str> {
     let covered: Vec<&str> = shown.iter().map(|step| step.tour_page()).collect();
     let mut pages: Vec<&'static str> = Vec::new();
@@ -210,22 +191,17 @@ pub(crate) fn pages_left(depth: Depth, shown: &[CoachStep]) -> Vec<&'static str>
     pages
 }
 
-/// Index of the next coach mark at or after `from` whose widget is on screen, or `None`.
-/// `mapped[i]` says whether the widget of `steps[i]` is on screen, and steps past the end of
-/// `mapped` count as off screen.
-pub(crate) fn advance(steps: &[CoachStep], mapped: &[bool], from: usize) -> Option<usize> {
-    (from..steps.len()).find(|index| mapped.get(*index).copied().unwrap_or(false))
+/// `mapped[i]` says whether the widget of step `i` is on screen.
+pub(crate) fn advance(mapped: &[bool], from: usize) -> Option<usize> {
+    (from..mapped.len()).find(|index| mapped[*index])
 }
 
-/// Index of the last coach mark before `from` whose widget is on screen, or `None`.
 pub(crate) fn retreat(mapped: &[bool], from: usize) -> Option<usize> {
     (0..from)
         .rev()
         .find(|index| mapped.get(*index).copied().unwrap_or(false))
 }
 
-/// Position and total of the coach mark at `index` among those on screen, counting from one.
-/// A coach mark that the layout removes leaves no gap in the numbers.
 pub(crate) fn progress(mapped: &[bool], index: usize) -> (usize, usize) {
     let total = mapped.iter().filter(|on_screen| **on_screen).count();
     let position = mapped
@@ -250,29 +226,13 @@ mod tests {
 
     #[test]
     fn advance_skips_unmapped_widget() {
-        let steps = ALL_STEPS.to_vec();
-        let mapped = [true, false, true, true];
-        assert_eq!(advance(&steps, &mapped, 0), Some(0));
-        assert_eq!(advance(&steps, &mapped, 1), Some(2));
-    }
-
-    #[test]
-    fn advance_stops_when_none_mapped() {
-        let steps = ALL_STEPS.to_vec();
-        assert_eq!(advance(&steps, &[true, false, false, false], 1), None);
-    }
-
-    #[test]
-    fn advance_past_last_stops() {
-        let steps = ALL_STEPS.to_vec();
-        assert_eq!(advance(&steps, &[true; 16], steps.len()), None);
-    }
-
-    #[test]
-    fn advance_short_flags_stops() {
-        let steps = ALL_STEPS.to_vec();
-        assert_eq!(advance(&steps, &[], 0), None);
-        assert_eq!(advance(&steps, &[true], 1), None);
+        let mapped = [false, true, false, true];
+        assert_eq!(advance(&mapped, 0), Some(1));
+        assert_eq!(advance(&mapped, 2), Some(3));
+        assert_eq!(advance(&mapped, 4), None);
+        assert_eq!(advance(&[true, false, false], 1), None);
+        assert_eq!(advance(&[true], 16), None);
+        assert_eq!(advance(&[], 0), None);
     }
 
     #[test]

@@ -1,8 +1,6 @@
-//! Removal card, shown when another user removed or banned this user, with who and why.
-//! It replaces the composer, as the room accepts no messages.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::ChatView;
 use crate::models::RoomObject;
@@ -20,13 +18,12 @@ impl ChatView {
         super::imp::rewatch(&self.imp().notices.removal_watch, handle);
     }
 
-    /// `None` hides the card and re-enables the composer.
     pub(super) fn show_removal(&self, sentence: Option<&str>) {
         let imp = self.imp();
         let card = imp.removal_card.get();
         card.set_icon_name(Some("process-stop-symbolic"));
         card.set_title(sentence.unwrap_or_default());
-        card.set_button_label(Some(&gettextrs::gettext("Close Conversation")));
+        card.set_button_label(Some(&gettext("Close Conversation")));
         card.set_revealed(sentence.is_some());
         imp.composer_box
             .set_sensitive(sentence.is_none() && !imp.notices.server_notice.get());
@@ -34,7 +31,6 @@ impl ChatView {
         self.sync_composer_bar();
     }
 
-    /// When true, a drop, a paste and an accepted confirm dialog send nothing and explain why.
     pub(super) fn refuses_sends(&self) -> bool {
         let imp = self.imp();
         let card = if imp.notices.removed.get() {

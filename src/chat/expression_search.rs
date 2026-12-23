@@ -1,6 +1,3 @@
-//! Search tab of the expression picker (Web/Images). A web result inserts a Markdown link and
-//! an image result sends an `m.image`. Search runs on Enter after one-time third-party consent.
-
 use std::rc::Rc;
 
 use gettextrs::gettext;
@@ -8,7 +5,6 @@ use gettextrs::gettext;
 use super::*;
 use crate::chat::attachments::{ConfirmTarget, Source, Staged};
 
-// Tile size in px. Two fit a row of the 360 px picker and are large enough to tell photos apart.
 const IMAGE_TILE: (i32, i32) = (150, 118);
 
 impl super::ChatView {
@@ -57,7 +53,6 @@ impl super::ChatView {
         status.set_margin_start(8);
         status.set_margin_end(8);
         status.set_visible(false);
-        // Announce each state to screen readers. Focus stays in the search field.
         status.connect_label_notify(|status| {
             let words = status.label();
             if !words.is_empty() {
@@ -118,8 +113,12 @@ impl super::ChatView {
                     view.clear_search(&web_list, &image_flow, &status);
                     return;
                 }
+                // Consent comes first, as its answer runs this again without the parent's pass.
                 if !crate::settings::SEARCH_CONSENT.get() {
                     view.request_search_consent(&search);
+                    return;
+                }
+                if view.refuses_web_search(&search, &query) {
                     return;
                 }
                 if image_mode.is_active() {
@@ -186,7 +185,7 @@ impl super::ChatView {
 
     fn run_web_search(&self, list: &gtk::ListBox, status: &gtk::Label, query: &str) {
         let provider = crate::settings::SEARCH_PROVIDER.get();
-        clear_list(list);
+        list.remove_all();
         self.add_results_page_row(list, &provider, query);
         status.set_label(&gettext("Searching…"));
         status.set_visible(true);
@@ -204,11 +203,10 @@ impl super::ChatView {
         });
     }
 
-    // Bumping the generation makes any result still in flight stale.
     fn clear_search(&self, list: &gtk::ListBox, flow: &gtk::FlowBox, status: &gtk::Label) {
         self.imp().picker.search_generation.bump();
-        clear_list(list);
-        clear_flow(flow);
+        list.remove_all();
+        flow.remove_all();
         status.set_visible(false);
         status.set_label("");
     }
@@ -225,7 +223,7 @@ impl super::ChatView {
         if !self.imp().picker.search_generation.is_current(stamp) {
             return;
         }
-        clear_list(list);
+        list.remove_all();
         self.add_results_page_row(list, provider, query);
         match results {
             Ok(items) if items.is_empty() => {
@@ -250,7 +248,7 @@ impl super::ChatView {
 
     fn run_image_search(&self, flow: &gtk::FlowBox, status: &gtk::Label, query: &str) {
         let provider = crate::settings::IMAGE_PROVIDER.get();
-        clear_flow(flow);
+        flow.remove_all();
         status.set_label(&gettext("Searching…"));
         status.set_visible(true);
         let query = query.to_owned();
@@ -282,7 +280,7 @@ impl super::ChatView {
         if !self.imp().picker.search_generation.is_current(stamp) {
             return Vec::new();
         }
-        clear_flow(flow);
+        flow.remove_all();
         match results {
             Ok(items) if items.is_empty() => {
                 status.set_label(&gettext("No results"));
@@ -308,6 +306,20 @@ impl super::ChatView {
                 Vec::new()
             }
         }
+    }
+
+    // The prompt can't open over the picker, so a refusal closes it and Unlock… opens it again.
+    fn refuses_web_search(&self, search: &gtk::SearchEntry, query: &str) -> bool {
+        let query = query.to_owned();
+        let refused = crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::WebSearch,
+            weak!(self as view, move || view.open_search(&query)),
+        );
+        if refused {
+            Self::close_containing_popover(search);
+        }
+        refused
     }
 
     fn request_search_consent(&self, search: &gtk::SearchEntry) {
@@ -412,7 +424,6 @@ impl super::ChatView {
         dialog.set_extra_child(Some(&picture));
 
         let markdown = crate::search::format_result_markdown(&result.title, &url);
-        // Refused URL schemes give no Markdown to insert.
         dialog.set_response_enabled("insert", !markdown.is_empty());
         dialog.connect_response(
             None,
@@ -525,7 +536,6 @@ impl super::ChatView {
         }
     }
 
-    /// Name and type come from the bytes. A URL seldom names them.
     pub(super) fn stage_remote_image(&self, url: &str, name: Option<&str>, target: ConfirmTarget) {
         self.imp().picker.close_shell();
         let url = url.to_owned();
@@ -539,14 +549,13 @@ impl super::ChatView {
             })
             .await;
             let Ok(bytes) = bytes else {
-                // No dialog opens, so the click appears to do nothing.
                 tracing::warn!("failed to download picture");
                 if let Some(view) = weak.upgrade() {
-                    view.toast(&gettextrs::gettext("Breve couldn't download that picture"));
+                    view.toast(&gettext("Breve couldn't download that picture"));
                 }
                 return;
             };
-            // A reaction for another room, or a dialog over a closed tab.
+            // Drops a reaction meant for another room, or a dialog over a closed tab.
             if !weak
                 .upgrade()
                 .is_some_and(|view| view.still_composing(stamp))
@@ -561,7 +570,6 @@ impl super::ChatView {
                 None => image_file_name(&url, &sniffed),
             };
             let size = bytes.len() as u64;
-            // Decode from the bytes in memory, not by reading back the file just written.
             let head = &bytes[..bytes.len().min(512)];
             let mime = crate::matrix::media::mime_of(std::path::Path::new(&name), head);
             let path = write_media_temp_async(name.clone(), bytes).await;
@@ -570,7 +578,7 @@ impl super::ChatView {
             };
             let Some(path) = path else {
                 tracing::warn!("failed to write downloaded picture to cache");
-                view.toast(&gettextrs::gettext("Breve couldn't download that picture"));
+                view.toast(&gettext("Breve couldn't download that picture"));
                 return;
             };
             view.confirm_batch(
@@ -597,7 +605,7 @@ impl super::ChatView {
         button
     }
 
-    // Providers write the URL, so a non-web scheme asks first.
+    // Providers write the URL, so a non-web scheme must ask first.
     fn open_uri(&self, uri: &str) {
         crate::support::uri::open_link_from(self, uri);
     }
@@ -726,8 +734,7 @@ pub(super) fn extension_for_mime(mime: &str) -> &'static str {
     }
 }
 
-/// Last URL path segment if it names an image file, else a plain name with the extension for
-/// `mime`. Always a bare file name, so a hostile URL can't change where the temp file goes.
+/// Always a bare file name, so a hostile URL can't change where the temp file goes.
 pub(super) fn image_file_name(url: &str, mime: &str) -> String {
     let extension = extension_for_mime(mime);
     let segment = url
@@ -746,7 +753,7 @@ pub(super) fn image_file_name(url: &str, mime: &str) -> String {
     segment.unwrap_or_else(|| format!("image{extension}"))
 }
 
-/// Pages hold up to 30 images. Loading all at once would flood one third-party host.
+/// Loading all of a page's thumbnails at once would flood one third-party host.
 pub(in crate::chat) const THUMBNAIL_FETCHES: usize = 4;
 
 pub(in crate::chat) async fn load_thumbnail(url: String) -> Option<gdk::Paintable> {
@@ -758,7 +765,6 @@ pub(in crate::chat) async fn load_thumbnail(url: String) -> Option<gdk::Paintabl
     super::media::tile_paintable(bytes).await
 }
 
-/// Tiles gone before their turn are skipped, and a close or a new search ends the work.
 pub(in crate::chat) async fn fill_image_tiles<F, Fut>(
     tiles: Vec<(glib::WeakRef<gtk::Picture>, String)>,
     at_once: usize,
@@ -783,16 +789,6 @@ pub(in crate::chat) async fn fill_image_tiles<F, Fut>(
     }
 }
 
-pub(super) fn clear_list(list: &gtk::ListBox) {
-    list.remove_all();
-}
-
-pub(super) fn clear_flow(flow: &gtk::FlowBox) {
-    flow.remove_all();
-}
-
-// The field keeps focus, and `status` announces the count (hidden while results
-// show).
 fn announce_results(status: &gtk::Label, count: usize) {
     crate::support::announce::announce(
         status,
@@ -801,7 +797,6 @@ fn announce_results(status: &gtk::Label, count: usize) {
     );
 }
 
-/// Consent callback that runs the search of the picker that asked, looked up by its entry.
 pub(in crate::chat) fn search_after_consent(search: &gtk::SearchEntry) -> impl Fn() + 'static {
     let search = search.downgrade();
     move || {

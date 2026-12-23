@@ -1,5 +1,4 @@
-//! Sliding-sync subscriptions for the rooms that tabs hold.
-//! A burst of changes shares one sweep: each change restarts the long poll.
+//! A burst of changes shares one sweep, as each change restarts the long poll.
 
 use std::collections::HashSet;
 
@@ -22,8 +21,8 @@ impl MatrixClientApplication {
         self.flush_room_subscriptions();
     }
 
-    /// Saved conversations open before sync starts. This runs again once sync starts. Without
-    /// that second run, those rooms get no older messages.
+    /// Saved conversations open before sync starts, so this must run again after, or those rooms
+    /// get no older messages.
     pub(super) fn flush_room_subscriptions(&self) {
         if self.imp().subscribed_rooms.borrow().is_empty() {
             return;
@@ -31,7 +30,7 @@ impl MatrixClientApplication {
         self.send_room_subscriptions();
     }
 
-    // Sends the held set as the newest one, and an empty set clears the subscriptions.
+    // An empty set clears the subscriptions.
     fn send_room_subscriptions(&self) {
         let Some(room_list) = self.room_list() else {
             return;

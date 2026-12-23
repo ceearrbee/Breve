@@ -1,5 +1,4 @@
-//! Finds the thread of the message a lone edit (`m.replace`) changes. An edit has no thread
-//! relation. Reads the event cache (no request), then the homeserver under a short bound.
+//! An edit (`m.replace`) has no thread relation, so the thread comes from the message it changes.
 
 use std::time::Duration;
 
@@ -11,17 +10,14 @@ use matrix_sdk::ruma::EventId;
 use matrix_sdk::Room;
 use serde::Deserialize;
 
-const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reach {
-    /// Reads the event cache only, sends no request, and works offline.
     Cache,
     Homeserver,
 }
 
-/// Only a lone edit with no known thread root needs a lookup. An edit doesn't carry its message's
-/// thread.
 pub(crate) fn needs_lookup(lone_edit: bool, thread_root: Option<&str>) -> bool {
     lone_edit && thread_root.is_none()
 }
@@ -38,11 +34,14 @@ struct Relation {
     event_id: Option<String>,
 }
 
-/// `None` if `event` isn't a thread reply (an edit, a plain reply, a deleted event). Reads the
-/// relation as JSON so stickers, polls and encrypted events with a clear relation work like
-/// messages.
+fn relation_of(event: &Raw<AnySyncTimelineEvent>) -> Option<Relation> {
+    event.get_field::<Content>("content").ok()??.relates_to
+}
+
+/// `None` if `event` isn't a thread reply. Reads JSON, so stickers, polls and encrypted events with
+/// a clear relation work like messages.
 pub(crate) fn thread_root_of(event: &Raw<AnySyncTimelineEvent>) -> Option<String> {
-    let relation = event.get_field::<Content>("content").ok()??.relates_to?;
+    let relation = relation_of(event)?;
     if relation.rel_type.as_deref() != Some("m.thread") {
         return None;
     }
@@ -50,7 +49,19 @@ pub(crate) fn thread_root_of(event: &Raw<AnySyncTimelineEvent>) -> Option<String
     Some(root.to_string())
 }
 
-/// `None` if the message isn't a thread reply or isn't found. The caller keeps its default.
+/// Follows an edit to its message, if the cache holds it.
+pub(super) async fn thread_of_event(
+    room: &Room,
+    event: &Raw<AnySyncTimelineEvent>,
+) -> Option<String> {
+    let relation = relation_of(event)?;
+    if relation.rel_type.as_deref() == Some("m.replace") {
+        return message_thread(room, &relation.event_id?, Reach::Cache).await;
+    }
+    thread_root_of(event)
+}
+
+/// `None` if the message isn't a thread reply or isn't found.
 pub(crate) async fn message_thread(room: &Room, event_id: &str, reach: Reach) -> Option<String> {
     message_thread_within(room, event_id, reach, LOOKUP_TIMEOUT).await
 }
@@ -74,18 +85,17 @@ async fn cached(room: &Room, id: &EventId) -> Option<TimelineEvent> {
     cache.find_event(id).await.ok()?
 }
 
-// Event cache first, then the homeserver. The bound covers the whole read, and the request isn't
-// retried beyond the first attempt.
-async fn fetched(room: &Room, id: &EventId, timeout: Duration) -> Option<TimelineEvent> {
+// The timeout covers the whole read, and the request isn't retried.
+pub(super) async fn fetched(room: &Room, id: &EventId, timeout: Duration) -> Option<TimelineEvent> {
     let config = RequestConfig::new().timeout(timeout).retry_limit(1);
     match tokio::time::timeout(timeout, room.load_or_fetch_event(id, Some(config))).await {
         Ok(Ok(event)) => Some(event),
         Ok(Err(error)) => {
-            tracing::debug!(%error, "failed to read edit event");
+            tracing::debug!(%error, "failed to read event");
             None
         }
         Err(_) => {
-            tracing::debug!("reading edit event took too long");
+            tracing::debug!("reading event took too long");
             None
         }
     }
@@ -187,7 +197,8 @@ mod tests {
             HitTarget::of("!r:example.org", "$reply", found.as_deref()),
             HitTarget::Thread {
                 room_id: "!r:example.org",
-                root: "$root"
+                root: "$root",
+                event_id: "$reply",
             }
         );
         let plain = factory().text_msg("plain").into_raw_sync();
@@ -279,8 +290,7 @@ mod tests {
 
     #[async_test]
     async fn test_cache_gives_thread_offline() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server.mock_room_state_encryption().plain().mount().await;
         let id = room_id!("!threads:localhost");
         server
@@ -311,5 +321,15 @@ mod tests {
         }
         assert_eq!(found.as_deref(), Some("$root"));
         assert_eq!(message_thread(&room, "$absent", Reach::Cache).await, None);
+
+        let body = matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation::text_plain("new");
+        let edit = factory()
+            .text_msg("* new")
+            .edit(event_id!("$reply"), body)
+            .into_raw_sync();
+        assert_eq!(
+            thread_of_event(&room, &edit).await.as_deref(),
+            Some("$root")
+        );
     }
 }

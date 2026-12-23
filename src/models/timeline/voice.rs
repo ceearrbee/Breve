@@ -5,7 +5,7 @@ use matrix_sdk::ruma::events::room::message::{
     AudioMessageEventContent, MessageType, UnstableAmplitude,
 };
 
-/// The waveform of an audio message (each height in 0..1) and its length.
+/// Each height is in 0..1.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct VoiceShape {
     pub(crate) heights: Vec<f32>,
@@ -23,7 +23,6 @@ impl super::TimelineItemObject {
     }
 }
 
-/// Audio with no waveform returns `None` and plays with the plain controls.
 pub(crate) fn voice_shape(content: &AudioMessageEventContent) -> Option<VoiceShape> {
     let audio = content.audio.as_ref()?;
     if audio.waveform.is_empty() {
@@ -39,7 +38,6 @@ pub(crate) fn voice_shape(content: &AudioMessageEventContent) -> Option<VoiceSha
     Some(VoiceShape { heights, length })
 }
 
-// Amplitudes above the maximum clamp to full height.
 fn height(amplitude: u64) -> f32 {
     #[expect(clippy::cast_precision_loss, reason = "at most 1024")]
     let unit =

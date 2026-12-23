@@ -1,5 +1,5 @@
-//! Finds the event nearest a time with `timestamp_to_event` (stable in Matrix 1.6) for jump to
-//! date. The SDK has no wrapper, so the typed ruma endpoint goes through `client.send`.
+//! The SDK has no `timestamp_to_event` wrapper (stable in Matrix 1.6), so the typed ruma endpoint
+//! goes through `client.send`.
 
 use matrix_sdk::ruma::api::client::room::get_event_by_timestamp;
 use matrix_sdk::ruma::api::Direction;
@@ -11,15 +11,13 @@ use super::support::{self, Endpoint, Verdict};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum JumpResult {
     Event(String),
-    /// The endpoint exists but the room has no matching event, such as a date after the last
-    /// message.
     NoEvent,
     Unsupported,
-    /// Other failures (rate limit, server error), so the next jump asks again.
+    /// A rate limit or server error, so the next jump asks again.
     Failed,
 }
 
-/// Searches forward so a jump lands on the first message of the day. See [`super::support`].
+/// Searches forward so a jump lands on the first message of the day.
 pub(crate) async fn event_at(room: &Room, ts_ms: u64) -> JumpResult {
     let Ok(ms) = UInt::try_from(ts_ms) else {
         return JumpResult::NoEvent;
@@ -47,8 +45,7 @@ pub(crate) async fn event_at(room: &Room, ts_ms: u64) -> JumpResult {
     }
 }
 
-// `M_NOT_FOUND` means no matching event, `M_UNRECOGNIZED` no such endpoint, and any other error
-// fails only this request.
+// `M_NOT_FOUND` means no matching event, `M_UNRECOGNIZED` no such endpoint.
 fn classify(error: &matrix_sdk::HttpError) -> JumpResult {
     use matrix_sdk::ruma::api::error::ErrorKind;
     match error.client_api_error_kind() {
@@ -64,7 +61,7 @@ fn classify(error: &matrix_sdk::HttpError) -> JumpResult {
 #[cfg(test)]
 mod sdk_tests {
     use matrix_sdk::ruma::{event_id, room_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use wiremock::matchers::{method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
@@ -75,11 +72,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_date_resolves_to_first_event() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server
-            .sync_joined_room(&client, room_id!("!room:localhost"))
-            .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!room:localhost")).await;
 
         Mock::given(method("GET"))
             .and(path_regex(
@@ -100,11 +94,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_empty_date_not_unsupported() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server
-            .sync_joined_room(&client, room_id!("!room:localhost"))
-            .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!room:localhost")).await;
 
         Mock::given(method("GET"))
             .and(path_regex(
@@ -122,11 +113,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_homeserver_without_endpoint_says_so() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server
-            .sync_joined_room(&client, room_id!("!room:localhost"))
-            .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!room:localhost")).await;
 
         Mock::given(method("GET"))
             .and(path_regex(r"^/_matrix/client/.*/timestamp_to_event$"))
@@ -142,11 +130,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_no_endpoint_asked_once() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server
-            .sync_joined_room(&client, room_id!("!room:localhost"))
-            .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!room:localhost")).await;
 
         Mock::given(method("GET"))
             .and(path_regex(r"^/_matrix/client/.*/timestamp_to_event$"))
@@ -164,11 +149,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_failed_request_not_unsupported() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server
-            .sync_joined_room(&client, room_id!("!room:localhost"))
-            .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!room:localhost")).await;
 
         Mock::given(method("GET"))
             .and(path_regex(r"^/_matrix/client/.*/timestamp_to_event$"))
@@ -186,11 +168,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_empty_day_allows_jump() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server
-            .sync_joined_room(&client, room_id!("!room:localhost"))
-            .await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!room:localhost")).await;
 
         Mock::given(method("GET"))
             .and(path_regex(r"^/_matrix/client/.*/timestamp_to_event$"))

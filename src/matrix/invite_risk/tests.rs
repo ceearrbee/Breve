@@ -1,5 +1,4 @@
 use matrix_sdk::ruma::{room_id, user_id, OwnedRoomId};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 use serde_json::json;
@@ -25,8 +24,7 @@ fn server_rule_matches_port_homeserver() {
 
 #[async_test]
 async fn test_store_path_sends_no_request() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let f = EventFactory::new().sender(&me);
     let rule = json!({
@@ -118,8 +116,7 @@ fn only_member_ban_is_ban() {
 
 #[async_test]
 async fn test_stored_ban_needs_no_request() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let f = EventFactory::new().sender(&me);
     let id = room_id!("!club:localhost");
@@ -148,8 +145,7 @@ async fn test_stored_ban_needs_no_request() {
 
 #[async_test]
 async fn test_stored_glob_rule_matches() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("signed in").to_owned();
     let id = room_id!("!list:localhost");
     let rule = json!({
@@ -183,8 +179,7 @@ async fn test_stored_glob_rule_matches() {
 
 #[async_test]
 async fn test_configured_list_found_in_store() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let id = room_id!("!configured:localhost");
     server.sync_joined_room(&client, id).await;
     let lists = [
@@ -197,8 +192,7 @@ async fn test_configured_list_found_in_store() {
 
 #[async_test]
 async fn test_invite_open_finds_state_ban() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server
         .sync_joined_room(&client, room_id!("!garden:localhost"))
         .await;
@@ -219,8 +213,7 @@ async fn test_invite_open_finds_state_ban() {
 
 #[async_test]
 async fn test_404_no_ban_403_unanswered() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server
         .sync_joined_room(&client, room_id!("!a:localhost"))
         .await;
@@ -254,8 +247,7 @@ async fn test_404_no_ban_403_unanswered() {
 
 #[async_test]
 async fn test_invite_open_asks_bounded_rooms() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     for n in 0..25 {
         let id = matrix_sdk::ruma::RoomId::parse(format!("!r{n}:localhost")).expect("an ID");
         server.sync_joined_room(&client, &id).await;
@@ -292,8 +284,7 @@ async fn test_invite_open_asks_bounded_rooms() {
 
 #[async_test]
 async fn test_opening_invite_reads_list_rules() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let id = room_id!("!list:localhost");
     server.sync_joined_room(&client, id).await;
     member_read()

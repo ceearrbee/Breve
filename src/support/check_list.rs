@@ -1,5 +1,4 @@
-//! Checked rows for dialogs that act on several rooms at once (Add to Space, Suggested Rooms,
-//! Leave Space). Handlers hold the rows weakly, so a closed dialog frees them.
+//! Handlers hold the rows weakly, so a closed dialog frees them.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -17,7 +16,6 @@ pub(crate) struct CheckList<T> {
 }
 
 impl<T: Clone + 'static> CheckList<T> {
-    /// `on_count` gets the count of checked rows after each toggle.
     pub(crate) fn new(on_count: impl Fn(usize) + 'static) -> Self {
         Self {
             list: crate::support::widgets::boxed_list(),
@@ -48,7 +46,6 @@ impl<T: Clone + 'static> CheckList<T> {
         self.rows.borrow_mut().push((row.clone(), check, value));
     }
 
-    /// While busy the list ignores toggles and the action stays off until the run ends.
     pub(crate) fn set_busy(&self, busy: bool) {
         self.busy.set(busy);
         self.list.set_sensitive(!busy);
@@ -73,7 +70,6 @@ impl<T: Clone + 'static> CheckList<T> {
         }
     }
 
-    /// Unchecks the rows that `done` accepts, and makes them insensitive.
     pub(crate) fn finish(&self, done: impl Fn(&T) -> bool) {
         let finished: Vec<gtk::CheckButton> = self
             .rows

@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use matrix_sdk::ruma::events::room::member::{MembershipState, RoomMemberEventContent};
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::{int, room_id, user_id, RoomVersionId};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 
@@ -11,12 +10,8 @@ use super::{load, member_info};
 
 #[async_test]
 async fn test_missing_power_levels_no_capabilities() {
-    let server = MatrixMockServer::new().await;
-    let room = crate::test_support::mock_joined_room(
-        &server,
-        matrix_sdk::ruma::room_id!("!bare:localhost"),
-    )
-    .await;
+    let (_server, room) =
+        crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!bare:localhost")).await;
     assert!(super::my_capabilities(&room).await.is_none());
     assert!(crate::matrix::power::view::permissions(&room)
         .await
@@ -30,8 +25,7 @@ async fn test_room_avatar_write_preserves_nick() {
     use wiremock::{Mock, ResponseTemplate};
 
     let room_id = room_id!("!room:localhost");
-    let server = MatrixMockServer::new().await;
-    let room = crate::test_support::mock_joined_room(&server, room_id).await;
+    let (server, room) = crate::test_support::mock_server_room(room_id).await;
     Mock::given(method("GET"))
         .and(path_regex(r"/state/m\.room\.member/"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -67,8 +61,7 @@ async fn test_picture_change_sends_homeserver_nick() {
     use wiremock::{Mock, ResponseTemplate};
 
     let room_id = room_id!("!room:localhost");
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let me = client.user_id().expect("a user").to_owned();
     let old = EventFactory::new()
         .room(room_id)
@@ -109,8 +102,7 @@ async fn test_unknown_own_member_sends_nothing() {
     use wiremock::{Mock, ResponseTemplate};
 
     let room_id = room_id!("!room:localhost");
-    let server = MatrixMockServer::new().await;
-    let room = crate::test_support::mock_joined_room(&server, room_id).await;
+    let (server, room) = crate::test_support::mock_server_room(room_id).await;
     Mock::given(method("GET"))
         .and(path_regex(r"/state/m\.room\.member/"))
         .respond_with(ResponseTemplate::new(500))
@@ -133,8 +125,7 @@ async fn test_load_returns_members_with_levels() {
     let alice = user_id!("@alice:localhost");
     let bob = user_id!("@bob:localhost");
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
 
     let room = server.sync_joined_room(&client, room_id).await;
 
@@ -190,9 +181,7 @@ async fn test_member_info_returns_member_power() {
     let alice = user_id!("@alice:localhost");
     let bob = user_id!("@bob:localhost");
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
-    let room = server.sync_joined_room(&client, room_id).await;
+    let (server, client, room) = crate::test_support::mock_client_room(room_id).await;
 
     let f = EventFactory::new().room(room_id);
     let mut levels = BTreeMap::from([(bob.to_owned(), int!(100))]);
@@ -231,9 +220,7 @@ async fn test_member_below_talk_is_muted() {
     let alice = user_id!("@alice:localhost");
     let bob = user_id!("@bob:localhost");
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
-    let room = server.sync_joined_room(&client, room_id).await;
+    let (server, client, room) = crate::test_support::mock_client_room(room_id).await;
 
     let f = EventFactory::new().room(room_id);
     let mut levels = BTreeMap::from([(bob.to_owned(), int!(-1))]);

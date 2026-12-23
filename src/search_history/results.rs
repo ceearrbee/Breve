@@ -1,5 +1,4 @@
-//! Result rows: time, avatar and colored name, a note, and the text with the match marked.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -67,8 +66,6 @@ pub(super) fn install_headers(list: &gtk::ListBox, shown: &Rc<Shown>) {
     });
 }
 
-/// After the rows it already holds. `needle` is collapsed. `pinned` names the room's pinned
-/// messages, and each sender's avatar comes from `room`.
 pub(super) fn append(
     list: &gtk::ListBox,
     rows: &[Found],
@@ -87,11 +84,6 @@ pub(super) fn append(
     }
 }
 
-pub(super) fn clear(list: &gtk::ListBox) {
-    list.remove_all();
-}
-
-// Shows initials until the member's avatar arrives from `room`. Without a room it stays initials.
 fn row(
     found: &Found,
     needle: &str,
@@ -113,7 +105,6 @@ fn row(
     picture.set_valign(gtk::Align::Start);
     if let Some(room) = room {
         crate::chat::show_mention_avatar(&picture, &found.sender, Some(room.clone()));
-        // The row's name can come from the homeserver. It keeps the initials.
         picture.set_text(Some(&name));
     }
     let sender = gtk::Label::builder()
@@ -177,7 +168,6 @@ fn row(
     row
 }
 
-// Opens on a context press (right-click or long press) and on the Menu key.
 fn attach_menu(row: &gtk::ListBoxRow, found: &Found, on_act: &OnAct) {
     let (target, act) = (found.clone(), Rc::clone(on_act));
     crate::support::platform::on_context_press(row, move |row, x, y| {
@@ -202,27 +192,19 @@ fn attach_menu(row: &gtk::ListBoxRow, found: &Found, on_act: &OnAct) {
 pub(super) fn menu_model() -> gio::Menu {
     let menu = gio::Menu::new();
     let open = gio::Menu::new();
-    open.append(
-        Some(&gettextrs::gettext("S_how in Conversation")),
-        Some("result.open"),
-    );
+    open.append(Some(&gettext("S_how in Conversation")), Some("result.open"));
     menu.append_section(None, &open);
     let answer = gio::Menu::new();
-    answer.append(Some(&gettextrs::gettext("_Reply")), Some("result.reply"));
-    answer.append(Some(&gettextrs::gettext("_Quote")), Some("result.quote"));
+    answer.append(Some(&gettext("_Reply")), Some("result.reply"));
+    answer.append(Some(&gettext("_Quote")), Some("result.quote"));
     menu.append_section(None, &answer);
     let copy = gio::Menu::new();
-    copy.append(Some(&gettextrs::gettext("_Copy Text")), Some("result.copy"));
-    copy.append(
-        Some(&gettextrs::gettext("Copy _Link to Message")),
-        Some("result.link"),
-    );
+    copy.append(Some(&gettext("_Copy Text")), Some("result.copy"));
+    copy.append(Some(&gettext("Copy _Link to Message")), Some("result.link"));
     menu.append_section(None, &copy);
     menu
 }
 
-// A deleted or unreadable message, or a room event, has no text to copy. The earlier room is closed
-// to replies.
 fn enabled(act: Act, found: &Found) -> bool {
     match act {
         Act::Open | Act::CopyLink => true,
@@ -231,7 +213,6 @@ fn enabled(act: Act, found: &Found) -> bool {
     }
 }
 
-// Points the popover at `at` when one is given.
 fn popup(row: &gtk::Widget, found: &Found, on_act: &OnAct, at: Option<(f64, f64)>) {
     let group = gio::SimpleActionGroup::new();
     for (name, act) in [
@@ -252,7 +233,6 @@ fn popup(row: &gtk::Widget, found: &Found, on_act: &OnAct, at: Option<(f64, f64)
     popover.set_parent(row);
     popover.set_has_arrow(false);
     if let Some((x, y)) = at {
-        // Converts a point in `f64` to a whole-pixel rectangle.
         #[expect(clippy::cast_possible_truncation)]
         popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     }
@@ -284,7 +264,7 @@ mod tests {
         let weak_row = row.downgrade();
         drop(row);
 
-        clear(&list);
+        list.remove_all();
         // An open menu can keep the row alive, but once it closes, both go.
         popover
             .downcast_ref::<gtk::Popover>()

@@ -1,6 +1,3 @@
-//! One avatar lookup per sender, shared by that sender's rows that bind together. Opening a room
-//! reads each member once.
-
 use std::time::Duration;
 
 use futures_util::future::FutureExt;
@@ -16,7 +13,6 @@ use crate::support::ttl::SharedCache;
 pub(crate) enum SenderAvatar {
     Loaded(gdk::Paintable),
     Deferred(Deferral),
-    /// No avatar, or one that doesn't decode.
     Absent,
 }
 
@@ -28,16 +24,13 @@ impl SenderAvatar {
 
 type Lookup = crate::support::ttl::Lookup<SenderAvatar>;
 
-// A loaded avatar is reused this long. A changed avatar shows in rows that bind after it.
 const FRESH_FOR: Duration = Duration::from_secs(30);
 
 thread_local! {
-    // Keyed by room and member rather than account. Ending the session clears them.
     static LOOKUPS: LocalScoped<SharedCache<(String, String), SenderAvatar>> =
         const { LocalScoped::new(|| SharedCache::new(FRESH_FOR)) };
 }
 
-/// Only a loaded avatar is kept. Deferrals and missing avatars follow each row's retry rules.
 pub(crate) fn sender_avatar(room: &Room, user_id: &OwnedUserId) -> Lookup {
     let key = (room.room_id().to_string(), user_id.to_string());
     let (room, user_id) = (room.clone(), user_id.clone());
@@ -68,16 +61,14 @@ pub(crate) fn sender_avatar(room: &Room, user_id: &OwnedUserId) -> Lookup {
 #[cfg(test)]
 mod tests {
     use matrix_sdk::ruma::{room_id, user_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
 
     use super::{sender_avatar, SenderAvatar, LOOKUPS};
     use crate::support::session_scope::LocalScopedKey;
 
     #[tokio::test]
     async fn session_end_drops_sender_avatars() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!gone:localhost")).await;
+        let (_server, room) =
+            crate::test_support::mock_server_room(room_id!("!gone:localhost")).await;
         let ana = user_id!("@alice:localhost").to_owned();
         let lookup = sender_avatar(&room, &ana);
         assert!(lookup.ptr_eq(&sender_avatar(&room, &ana)));
@@ -90,9 +81,8 @@ mod tests {
 
     #[tokio::test]
     async fn lookup_shared_and_misses_dropped() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!avatar:localhost")).await;
+        let (_server, room) =
+            crate::test_support::mock_server_room(room_id!("!avatar:localhost")).await;
         let ana = user_id!("@alice:localhost").to_owned();
         let bob = user_id!("@bob:localhost").to_owned();
 
@@ -119,9 +109,8 @@ mod tests {
 
     #[tokio::test]
     async fn newer_lookup_survives_older_miss() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!newer:localhost")).await;
+        let (_server, room) =
+            crate::test_support::mock_server_room(room_id!("!newer:localhost")).await;
         let ana = user_id!("@alice:localhost").to_owned();
         let key = ("!newer:localhost".to_owned(), ana.to_string());
 

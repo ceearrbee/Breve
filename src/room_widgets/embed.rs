@@ -1,6 +1,6 @@
-//! Runs a widget in Breve, from URL and host question to the surface (`domain::widget_surface`).
 //! Only the user ID and device ID fill personal placeholders, after the user allowed them.
 
+use gettextrs::gettext;
 use gtk::prelude::*;
 use url::Url;
 
@@ -9,11 +9,8 @@ use crate::matrix::{RoomWidget, UrlProblem};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Question {
-    /// The user asked for the widget, so ask about a host they haven't allowed.
     Ask,
-    /// There is no user action, so load only from a host the user allowed.
     OnlyAllowed,
-    /// The user allowed this widget before in this run.
     Answered,
 }
 
@@ -50,10 +47,24 @@ pub(crate) fn embed_url(room: &matrix_sdk::Room, widget: &RoomWidget) -> Result<
     super::resolved_url(widget, &fields)
 }
 
-/// Runs `open` with the URL of `widget` after the host question that `question` calls for.
-/// Nothing opens while widgets are off in the settings.
 pub(crate) fn with_embed_url(
     parent: &impl glib::prelude::IsA<gtk::Widget>,
+    room: &matrix_sdk::Room,
+    widget: &RoomWidget,
+    encrypted: bool,
+    question: Question,
+    open: impl Fn(&gtk::Widget, &Url) + 'static,
+) {
+    let (held, room, widget) = (parent.as_ref().clone(), room.clone(), widget.clone());
+    crate::support::parent_prompt::when_allowed(
+        parent.as_ref(),
+        crate::domain::parental::Limit::Widgets,
+        move || with_allowed_url(&held, &room, &widget, encrypted, question, open),
+    );
+}
+
+fn with_allowed_url(
+    parent: &gtk::Widget,
     room: &matrix_sdk::Room,
     widget: &RoomWidget,
     encrypted: bool,
@@ -67,14 +78,14 @@ pub(crate) fn with_embed_url(
         Ok(url) => url,
         Err(problem) => {
             if question == Question::Ask {
-                crate::support::widgets::toast_near(parent, &gettextrs::gettext(problem.message()));
+                crate::support::widgets::toast_near(parent, &gettext(problem.message()));
             }
             return;
         }
     };
     let allowed = crate::settings::widget_host_is_allowed(url.host_str().unwrap_or_default());
     match load_for(question, allowed) {
-        Load::Now => open(parent.as_ref(), &url),
+        Load::Now => open(parent, &url),
         Load::AskFirst => {
             let name = widget.title.clone().unwrap_or_else(|| widget.name.clone());
             let shown = url.clone();
@@ -86,8 +97,6 @@ pub(crate) fn with_embed_url(
     }
 }
 
-/// Opens on the surface that `chosen`, the `widget-surface` key or the rule gives (room tab, else a
-/// window). `of_account` marks an `m.widgets` widget, which gets its own view and kept answers.
 pub(crate) fn open_in_breve(
     parent: &impl glib::prelude::IsA<gtk::Widget>,
     room: &matrix_sdk::Room,
@@ -136,7 +145,6 @@ fn place(
     }
 }
 
-// The room's tab, in any window. A thread tab isn't its room's tab.
 fn room_tab(room_id: &str) -> Option<crate::room_tab::RoomTab> {
     let windows = gtk::gio::Application::default()
         .and_downcast::<gtk::Application>()

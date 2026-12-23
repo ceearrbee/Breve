@@ -1,6 +1,4 @@
-//! Note shown once, the first time a room joined through the sheet opens. It lists the risks the
-//! sheet named and says where to leave, block a user or report.
-
+use gettextrs::gettext;
 use std::collections::HashMap;
 
 use adw::subclass::prelude::*;
@@ -13,7 +11,6 @@ thread_local! {
         const { LocalScoped::new(HashMap::new) };
 }
 
-/// `risks` show the next time the room opens.
 pub(crate) fn note_join(room_id: &str, risks: Vec<String>) {
     JUST_JOINED.with_borrow_mut(|held| held.insert(room_id.to_owned(), risks));
 }
@@ -23,7 +20,7 @@ fn take(room_id: &str) -> Option<Vec<String>> {
 }
 
 pub(crate) fn note_text(risks: &[String]) -> String {
-    let help = gettextrs::gettext(
+    let help = gettext(
         "To leave, block a person or report a message, use the room menu or the message menu.",
     );
     if risks.is_empty() {
@@ -40,10 +37,10 @@ impl ChatView {
             note.set_revealed(false);
             return;
         };
-        note.set_title(&gettextrs::gettext("You joined {room}").replace("{room}", name));
+        note.set_title(&gettext("You joined {room}").replace("{room}", name));
         note.set_subtitle(Some(&note_text(&risks)));
         note.set_icon_name(Some("dialog-information-symbolic"));
-        note.set_button_label(Some(&gettextrs::gettext("Close")));
+        note.set_button_label(Some(&gettext("Close")));
         note.connect_button_clicked(|note| note.set_revealed(false));
         note.set_revealed(true);
     }

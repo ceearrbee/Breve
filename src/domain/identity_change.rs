@@ -1,12 +1,9 @@
-//! Users in a room whose encryption identity changed, for the warning banner above the timeline.
-//! [`ChangeList::apply`] merges the SDK stream's batches into one entry per user.
+use gettextrs::gettext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChangeKind {
-    /// The identity isn't the one this device knew. Accept pins the new one.
     Changed,
-    /// The user verified them, then their identity changed. Remove Verification accepts the new
-    /// one. Verifying again also ends the warning.
+    /// Remove Verification ends the warning, and so does verifying again.
     VerifiedChanged,
 }
 
@@ -20,10 +17,8 @@ pub(crate) struct IdentityChange {
 impl IdentityChange {
     pub(crate) fn title(&self) -> String {
         let template = match self.kind {
-            ChangeKind::Changed => gettextrs::gettext("{name}'s encryption identity changed"),
-            ChangeKind::VerifiedChanged => {
-                gettextrs::gettext("{name}'s verified encryption identity changed")
-            }
+            ChangeKind::Changed => gettext("{name}'s encryption identity changed"),
+            ChangeKind::VerifiedChanged => gettext("Your verification of {name} no longer holds"),
         };
         // A display name alone can imitate another user. The user ID goes next to it.
         let name = match crate::matrix::shown_name(Some(&self.name)) {
@@ -33,14 +28,12 @@ impl IdentityChange {
         template.replace("{name}", &name)
     }
 
-    /// Text for the question before the button acts. It says what the button does and which choice
-    /// is safer.
     pub(crate) fn consequence(&self) -> String {
         match self.kind {
-            ChangeKind::Changed => gettextrs::gettext(
+            ChangeKind::Changed => gettext(
                 "This happens when someone signs in on a new device or resets encryption, or if someone else controls their account. Verify them first to be sure.",
             ),
-            ChangeKind::VerifiedChanged => gettextrs::gettext(
+            ChangeKind::VerifiedChanged => gettext(
                 "You previously verified this person. Removing verification clears the warning and unmarks them as verified. To keep trusting them, verify them again.",
             ),
         }
@@ -48,17 +41,15 @@ impl IdentityChange {
 
     pub(crate) fn button(&self) -> String {
         match self.kind {
-            ChangeKind::Changed => gettextrs::gettext("Accept"),
-            ChangeKind::VerifiedChanged => gettextrs::gettext("Remove Verification"),
+            ChangeKind::Changed => gettext("Accept"),
+            ChangeKind::VerifiedChanged => gettext("Remove Verification"),
         }
     }
 }
 
-/// Clicks are ignored for this long after the banner changes. A click meant for the previous
-/// content can't act on the new user.
+/// A click meant for the previous content must not act on the new user.
 pub(crate) const SETTLE: std::time::Duration = std::time::Duration::from_millis(600);
 
-/// `changed_at` is when the content last changed.
 pub(crate) fn click_is_safe(
     changed_at: Option<std::time::Instant>,
     now: std::time::Instant,
@@ -66,13 +57,11 @@ pub(crate) fn click_is_safe(
     changed_at.is_none_or(|at| now.saturating_duration_since(at) >= SETTLE)
 }
 
-/// Users with a changed identity, ordered by user ID.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ChangeList(Vec<IdentityChange>);
 
 impl ChangeList {
-    /// A `None` change ends the user's warning. They were verified or pinned again, or left the
-    /// room.
+    /// `None` ends the warning: the user was verified or pinned again, or left the room.
     pub(crate) fn apply(
         &mut self,
         batch: impl IntoIterator<Item = (String, Option<(String, ChangeKind)>)>,
@@ -94,7 +83,7 @@ impl ChangeList {
         self.0.retain(|known| known.user_id != user_id);
     }
 
-    /// A change for a verified user comes first. It's the more serious one.
+    /// A change for a verified user is the more serious one.
     pub(crate) fn first(&self) -> Option<&IdentityChange> {
         self.0
             .iter()
@@ -137,6 +126,10 @@ mod tests {
         let changed = of(ChangeKind::Changed).consequence();
         let verified = of(ChangeKind::VerifiedChanged).consequence();
         assert!(!changed.is_empty() && !verified.is_empty());
+        assert_eq!(
+            of(ChangeKind::VerifiedChanged).title(),
+            "Your verification of Alice (@alice:example.org) no longer holds"
+        );
         assert_ne!(changed, verified);
     }
 

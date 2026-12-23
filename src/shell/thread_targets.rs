@@ -1,16 +1,12 @@
-//! Where a thread can open (window, tab or side panel) and the menu that offers the targets.
-//! Both thread lists pass the chosen target to [`crate::chat_window`] and [`crate::application`].
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
-// Action group of the targets menu, installed on the row itself.
 const GROUP: &str = "thread";
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ThreadOpenTarget {
     Window,
-    /// A tab of its own, wherever the tab settings put the room.
     MainChat,
     Panel,
 }
@@ -28,9 +24,9 @@ impl ThreadOpenTarget {
 
     fn label(self) -> String {
         match self {
-            Self::Window => gettextrs::gettext("Open in New Window"),
-            Self::MainChat => gettextrs::gettext("Open in Main View"),
-            Self::Panel => gettextrs::gettext("Open in Side Panel"),
+            Self::Window => gettext("Open in New Window"),
+            Self::MainChat => gettext("Open in Main View"),
+            Self::Panel => gettext("Open in Side Panel"),
         }
     }
 }
@@ -46,8 +42,7 @@ fn menu() -> gio::Menu {
     menu
 }
 
-/// Puts the targets menu on `row` for right-click, long press, and Menu or Shift+F10 while the row
-/// is focused. Call once per row, and call [`detach`] when the row is recycled.
+/// Call once per row, and call [`detach`] when the row is recycled.
 pub(crate) fn attach(row: &impl IsA<gtk::Widget>, chosen: impl Fn(ThreadOpenTarget) + 'static) {
     let widget = row.as_ref().clone();
     let chosen = std::rc::Rc::new(chosen);
@@ -66,13 +61,12 @@ pub(crate) fn attach(row: &impl IsA<gtk::Widget>, chosen: impl Fn(ThreadOpenTarg
     crate::support::keys::on_menu_key(&widget, pop_from_keyboard);
 }
 
-/// Opens the menu at the center of `row`, for keyboard use. Returns whether it was shown.
 pub(crate) fn pop_from_keyboard(row: &gtk::Widget) -> bool {
     let (x, y) = (f64::from(row.width()) / 2.0, f64::from(row.height()) / 2.0);
     pop_menu(row, x, y)
 }
 
-/// Unparents any popover on `row`. A popover left on a recycled row stops the list.
+/// A popover left on a recycled row stops the list.
 pub(crate) fn detach(row: &impl IsA<gtk::Widget>) {
     let row = row.as_ref();
     let mut child = row.first_child();
@@ -92,8 +86,6 @@ pub(crate) fn app_of(widget: &impl IsA<gtk::Widget>) -> Option<gtk::Application>
         .and_then(|window| window.application())
 }
 
-/// Opens the thread with root `thread` in `room` at `target`, under `app`. `panel` is the caller's
-/// way to open the side panel.
 pub(crate) fn take(
     app: &impl IsA<gtk::Application>,
     room: &crate::models::RoomObject,
@@ -101,7 +93,6 @@ pub(crate) fn take(
     target: ThreadOpenTarget,
     panel: impl FnOnce(matrix_sdk::ruma::OwnedEventId),
 ) {
-    // Each target changes the view and a pending search-hit lookup is stale.
     crate::support::generation::start_open();
     match target {
         ThreadOpenTarget::Panel => panel(thread),
@@ -111,28 +102,19 @@ pub(crate) fn take(
                 .as_ref()
                 .downcast_ref::<crate::application::MatrixClientApplication>()
             {
-                app.open_room_thread(room, thread);
+                app.open_room_thread_raising(room, thread, crate::chat_window::Raise::Now);
             }
         }
     }
 }
 
 fn pop_menu(row: &gtk::Widget, x: f64, y: f64) -> bool {
-    // A popup on a parent with no root crashes, and a recycled row can lack one.
+    // A recycled row can lack a root. It keeps its old popover then.
     if row.root().is_none() {
         return false;
     }
     detach(row);
-    let popover = gtk::PopoverMenu::from_model(Some(&menu()));
-    popover.set_parent(row);
-    popover.set_has_arrow(false);
-    popover.set_halign(gtk::Align::Start);
-    #[expect(clippy::cast_possible_truncation)]
-    let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-    popover.set_pointing_to(Some(&rect));
-    crate::support::widgets::unparent_when_closed(&popover);
-    popover.popup();
-    true
+    crate::room_files::pop_menu(row, &menu(), Some((x, y)))
 }
 
 #[cfg(test)]

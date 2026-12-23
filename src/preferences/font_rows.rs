@@ -1,5 +1,3 @@
-//! Font and Emoji font rows: GTK's font chooser at family level, plus reset to the system font.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::pango;
@@ -43,7 +41,6 @@ impl super::imp::Preferences {
         });
     }
 
-    // Lists only emoji fonts and hides the row when the system has none.
     fn setup_emoji_font(&self) {
         let installed = fonts::installed_emoji_families(&*self.obj());
         if installed.is_empty() {
@@ -82,7 +79,6 @@ impl super::imp::Preferences {
     }
 }
 
-// Ellipsizes every label under `widget` so long family names fit the row at large text sizes.
 fn narrow(widget: &gtk::Widget) {
     if let Some(label) = widget.downcast_ref::<gtk::Label>() {
         label.set_ellipsize(pango::EllipsizeMode::End);

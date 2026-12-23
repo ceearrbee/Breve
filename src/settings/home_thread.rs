@@ -1,5 +1,5 @@
 //! Settings live on the GTK thread only. A first read on another thread would build a second
-//! `gio::Settings` and keyfile backend, which raced the GTK thread in GIO and crashed at startup.
+//! keyfile backend, which raced the GTK thread in GIO and crashed at startup.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -14,14 +14,12 @@ pub(crate) fn mark_home_thread() {
     let _ = HOME.set(std::thread::current().id());
 }
 
-/// True on the home thread, or on any thread while no home thread is marked (a unit test).
 pub(super) fn may_load_here() -> bool {
     HOME.get()
         .is_none_or(|home| *home == std::thread::current().id())
 }
 
-/// Panics in a debug build on a write off the home thread. The write would go to that
-/// thread's backend, which no window watches.
+/// Panics in a debug build on a write off the home thread, which no window would see.
 pub(super) fn check_write_here(key: &str) {
     debug_assert!(
         may_load_here(),
@@ -29,7 +27,6 @@ pub(super) fn check_write_here(key: &str) {
     );
 }
 
-// Boolean keys as the home thread has them, for reads on other threads.
 static MIRROR: std::sync::RwLock<BTreeMap<String, bool>> = std::sync::RwLock::new(BTreeMap::new());
 
 pub(super) fn remember(key: &str, value: bool) {

@@ -1,5 +1,5 @@
-//! Checks widget URLs and substitutes MSC2764 placeholders. The SDK's version panics on bad
-//! member-written room state (`Url::parse(..).unwrap()`), while this one returns an error.
+//! The SDK's substitution panics on bad member-written room state (`Url::parse(..).unwrap()`),
+//! while this one returns an error.
 
 use url::Url;
 
@@ -52,11 +52,10 @@ pub(crate) enum Tier {
 pub(crate) struct Placeholder {
     pub token: &'static str,
     pub tier: Tier,
-    /// What the host learns, in the consent dialog's words.
     pub label: &'static str,
 }
 
-/// Includes MSC2873's placeholders. Longest token first so a prefix never wins.
+/// Longest token first so a prefix never wins.
 #[rustfmt::skip]
 pub(crate) const PLACEHOLDERS: [Placeholder; 10] = [
     Placeholder { token: "$org.matrix.msc2873.matrix_device_id", tier: Tier::Fingerprint, label: "the name of this device" },
@@ -93,8 +92,8 @@ pub(crate) struct TemplateFields {
 }
 
 impl TemplateFields {
-    /// For a widget in the browser. There is no widget channel. Personal fields and the device
-    /// stay empty (the SDK does the same for unknown fields).
+    /// A widget in the browser has no widget channel. Personal fields and the device stay empty
+    /// (the SDK does the same for unknown fields).
     pub(crate) fn external(widget_id: &str, room_id: &str, theme: &str, language: &str) -> Self {
         Self {
             widget_id: widget_id.to_owned(),
@@ -141,7 +140,7 @@ impl TemplateFields {
     }
 }
 
-/// Percent-encodes everything RFC 3986 doesn't call unreserved, matching the SDK encoder.
+/// Matches the SDK encoder.
 fn percent_encode(value: &str) -> String {
     glib::Uri::escape_string(value, None, false).into()
 }

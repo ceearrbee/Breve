@@ -1,8 +1,6 @@
-//! Space join rules of the Access page (`restricted` and `knock_restricted`), plus the list of
-//! spaces whose members can join. A write reloads the page.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::OwnedRoomId;
 
 use super::RoomSettingsWindow;
@@ -11,8 +9,6 @@ use crate::domain::widen::Widening;
 use crate::matrix::{first_spaces, toggled_spaces, Access, SpaceOption};
 
 impl RoomSettingsWindow {
-    /// A space rule starts with the spaces that contain the room. With none, the page shows a
-    /// message and resets the menu.
     pub(super) fn choose_join(&self, current: JoinKind, choice: JoinKind, spaces: &[SpaceOption]) {
         let picked = if choice.uses_spaces() {
             first_spaces(spaces)
@@ -20,28 +16,33 @@ impl RoomSettingsWindow {
             Vec::new()
         };
         let Some(rule) = crate::matrix::join_rule_for(choice, &picked) else {
-            self.toast_text(&gettextrs::gettext(
+            self.toast_text(&gettext(
                 "This room isn't in any space yet. Add it to a space first.",
             ));
             self.restore_access_rows();
             return;
         };
         let widening = Widening::of_join_change(current, &rule);
-        self.write_widening(widening, move |room| async move {
+        let requests = Widening::opens_requests(current, &rule);
+        let op = move |room| async move {
             crate::matrix::set_join_rule_from(&room, current, rule).await
-        });
+        };
+        if requests {
+            self.when_opening_allowed(move |window| window.write_widening(widening, op));
+        } else {
+            self.write_widening(widening, op);
+        }
     }
 
-    /// Returns `None` unless the rule uses spaces.
     pub(super) fn join_spaces_group(&self, access: &Access) -> Option<adw::PreferencesGroup> {
         if !access.join.uses_spaces() {
             return None;
         }
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("Spaces whose members can join"))
+            .title(gettext("Spaces whose members can join"))
             .build();
         if access.spaces.is_empty() {
-            group.set_description(Some(&gettextrs::gettext("You aren't in any space.")));
+            group.set_description(Some(&gettext("You aren't in any space.")));
         }
         for option in &access.spaces {
             group.add(&self.space_row(access, option));
@@ -57,7 +58,7 @@ impl RoomSettingsWindow {
             .sensitive(access.can_join_rule)
             .build();
         if option.holds_room {
-            row.set_subtitle(&gettextrs::gettext("In this space"));
+            row.set_subtitle(&gettext("In this space"));
         }
         let choice = access.join;
         let spaces = access.spaces.clone();
@@ -75,13 +76,12 @@ impl RoomSettingsWindow {
         let Some(rule) = toggled_spaces(spaces, id, on)
             .and_then(|list| crate::matrix::join_rule_for(choice, &list))
         else {
-            self.toast_text(&gettextrs::gettext(
+            self.toast_text(&gettext(
                 "Keep at least one space, or select another rule for who can join.",
             ));
             self.restore_access_rows();
             return;
         };
-        // Adding a space lets more users in, but removing one doesn't.
         let widening = on.then(|| Widening::of_join(&rule)).flatten();
         let id = id.clone();
         self.write_widening(widening, move |room| async move {

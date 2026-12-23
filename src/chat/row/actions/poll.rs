@@ -1,21 +1,18 @@
-//! Poll card of a row: the question, a bar per answer, the total and the state.
+use gettextrs::gettext;
 
 use super::*;
 use crate::chat::helpers::clip_text;
 use crate::models::PollData;
 
-// Remote text has no bound of its own, so the label shows at most this many characters.
 const QUESTION_CHARS: usize = 500;
 const ANSWER_CHARS: usize = 500;
 
-/// What an answer shows of its votes. `None` while an undisclosed poll is open.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::chat) struct Share {
     pub count: usize,
     pub percent: u32,
 }
 
-/// The share of `count` in `total`, rounded. 0 for a poll with no votes.
 pub(in crate::chat) fn share(count: usize, total: usize) -> Share {
     let percent = (count * 100 + total / 2)
         .checked_div(total)
@@ -30,19 +27,17 @@ pub(in crate::chat) fn footer_text(poll: &PollData, voters: usize) -> String {
         voters,
     )];
     if poll.ended {
-        parts.push(gettextrs::gettext("Ended"));
+        parts.push(gettext("Ended"));
     } else if poll.undisclosed {
-        parts.push(gettextrs::gettext("Results appear when the poll ends"));
+        parts.push(gettext("Results appear when the poll ends"));
     } else if poll.max_selections > 1 {
         parts.push(
-            gettextrs::gettext("You can select {n} answers")
-                .replace("{n}", &poll.max_selections.to_string()),
+            gettext("You can select {n} answers").replace("{n}", &poll.max_selections.to_string()),
         );
     }
     parts.join(" · ")
 }
 
-/// Whether the counts show: at the end, or at once for a disclosed poll.
 pub(in crate::chat) const fn counts_visible(poll: &PollData) -> bool {
     poll.ended || !poll.undisclosed
 }
@@ -56,7 +51,7 @@ impl ChatRow {
             return;
         };
         let own = imp.own_user_id.borrow().clone();
-        // The creator, or a moderator (redact power) of an unstable poll, can close it.
+        // The creator, or a user with redact power on an unstable poll, can close it.
         let can_end = can_end_poll(&own, &poll, imp.power.can_redact_others());
         let weak = self.downgrade();
         fill_poll(&card, &poll, &own, can_end, move |action| {
@@ -84,7 +79,6 @@ pub(in crate::chat) fn fill_poll(
         .build();
     card.append(&question);
 
-    // A voter counts once, even with more than one answer.
     let mut people: Vec<&String> = poll.answers.iter().flat_map(|a| &a.voters).collect();
     people.sort_unstable();
     people.dedup();
@@ -96,8 +90,7 @@ pub(in crate::chat) fn fill_poll(
         .filter(|a| a.voters.iter().any(|voter| voter == own))
         .map(|a| a.id.clone())
         .collect();
-    // The choice after all clicks so far. A second click before the echo of the first builds on it,
-    // not on the choice that the card shows.
+    // A second click before the first one's echo must build on it, not on the shown choice.
     let picked = std::rc::Rc::new(std::cell::RefCell::new(mine.clone()));
     for answer in &poll.answers {
         let shown = counts_visible(poll).then(|| share(answer.voters.len(), picks));
@@ -128,7 +121,7 @@ pub(in crate::chat) fn fill_poll(
 
     if can_end {
         let end = gtk::Button::builder()
-            .label(gettextrs::gettext("End Poll"))
+            .label(gettext("End Poll"))
             .halign(gtk::Align::Start)
             .css_classes(["flat", "poll-end"])
             .build();
@@ -138,8 +131,6 @@ pub(in crate::chat) fn fill_poll(
     }
 }
 
-/// Limits each text of the poll card to the reading measure `chars`, which keeps the card no wider
-/// than the body. 0 leaves the card unchanged.
 pub(in crate::chat) fn cap_poll_width(card: &gtk::Box, chars: i32) {
     fn walk(widget: &gtk::Widget, chars: i32) {
         let mut child = widget.first_child();
@@ -158,8 +149,7 @@ pub(in crate::chat) fn cap_poll_width(card: &gtk::Box, chars: i32) {
     }
 }
 
-/// Accessible name of an answer with its votes and share. The numbers go in first so a placeholder
-/// in the answer text stays as is. The answer is remote text and is cut at [`ANSWER_CHARS`].
+/// Numbers go in first, so a placeholder in the remote answer text stays as is.
 pub(in crate::chat) fn answer_label(text: &str, share: Share) -> String {
     crate::support::i18n::ngettext(
         "{answer}, {n} vote, {percent}%",
@@ -170,9 +160,8 @@ pub(in crate::chat) fn answer_label(text: &str, share: Share) -> String {
     .replace("{answer}", &clip_text(text, ANSWER_CHARS))
 }
 
-/// Button that casts one vote: a check on your own choice, the answer, its count and share, and a
-/// share bar. The label must wrap. A non-wrapping label sets the row's minimum width, `Adw.TabView`
-/// measures every page, and one long answer would widen the window.
+/// The label must wrap: `Adw.TabView` measures every page, so one long answer would widen the
+/// window.
 pub(in crate::chat) fn answer_button(
     text: &str,
     shown: Option<Share>,
@@ -181,7 +170,7 @@ pub(in crate::chat) fn answer_button(
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let check = gtk::Image::from_icon_name("object-select-symbolic");
     check.add_css_class("poll-check");
-    // Opacity rather than visibility keeps the space, which lines answers up with and without a check.
+    // Opacity rather than visibility keeps the space, so answers line up.
     check.set_opacity(if chosen { 1.0 } else { 0.0 });
     line.append(&check);
     let label = gtk::Label::builder()
@@ -189,7 +178,6 @@ pub(in crate::chat) fn answer_button(
         .xalign(0.0)
         .hexpand(true)
         .wrap(true)
-        // A word longer than the pane, such as a URL, breaks inside itself.
         .wrap_mode(gtk::pango::WrapMode::WordChar)
         .build();
     line.append(&label);

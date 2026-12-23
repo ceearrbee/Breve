@@ -1,8 +1,6 @@
-//! Email and Phone rows of the account page, with Add and Remove.
-//! The homeserver emails a link or texts a code (`phone.rs`), then the add asks for the password.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use crate::domain::error_text::Failure;
 use crate::matrix::threepid::{self, ContactCheck, Threepid};
@@ -10,18 +8,12 @@ use crate::matrix::{Confirm, Proof};
 
 impl super::AccountPages {
     pub(super) fn connect_add_buttons(&self) {
-        let window = self.downgrade();
-        self.imp().add_email_button.connect_clicked(move |_| {
-            if let Some(window) = window.upgrade() {
-                window.ask_for_email();
-            }
-        });
-        let window = self.downgrade();
-        self.imp().add_phone_button.connect_clicked(move |_| {
-            if let Some(window) = window.upgrade() {
-                window.ask_for_phone();
-            }
-        });
+        self.imp()
+            .add_email_button
+            .connect_clicked(weak!(self as window, move |_| window.ask_for_email()));
+        self.imp()
+            .add_phone_button
+            .connect_clicked(weak!(self as window, move |_| window.ask_for_phone()));
     }
 
     pub(super) fn refresh_contacts(&self) {
@@ -59,14 +51,16 @@ impl super::AccountPages {
             Err(failure) => {
                 let window = self.downgrade();
                 let row = crate::support::widgets::retry_row(
-                    &gettextrs::gettext("Couldn't Load the Addresses"),
+                    &gettext("Couldn't Load the Addresses"),
                     move || {
                         if let Some(window) = window.upgrade() {
                             window.refresh_contacts();
                         }
                     },
                 );
-                row.set_subtitle(&failure.words().unwrap_or_default());
+                row.set_subtitle(&glib::markup_escape_text(
+                    &failure.words().unwrap_or_default(),
+                ));
                 imp.email_list.append(&row);
                 imp.phone_group.set_visible(false);
                 return;
@@ -75,7 +69,7 @@ impl super::AccountPages {
         let (emails, phones): (Vec<_>, Vec<_>) = contacts.into_iter().partition(Threepid::is_email);
         if emails.is_empty() {
             imp.email_list
-                .append(&empty_row(&gettextrs::gettext("No email address")));
+                .append(&empty_row(&gettext("No email address")));
         }
         for contact in emails {
             imp.email_list.append(&self.contact_row(contact));
@@ -83,7 +77,7 @@ impl super::AccountPages {
         imp.phone_group.set_visible(true);
         if phones.is_empty() {
             imp.phone_list
-                .append(&empty_row(&gettextrs::gettext("No phone number")));
+                .append(&empty_row(&gettext("No phone number")));
         }
         for contact in phones {
             imp.phone_list.append(&self.contact_row(contact));
@@ -95,7 +89,7 @@ impl super::AccountPages {
         imp.email_list.remove_all();
         imp.phone_list.remove_all();
         imp.phone_group.set_visible(false);
-        imp.email_list.append(&empty_row(&gettextrs::gettext(
+        imp.email_list.append(&empty_row(&gettext(
             "Manage your addresses on your homeserver's account page.",
         )));
     }
@@ -107,7 +101,7 @@ impl super::AccountPages {
         let remove = gtk::Button::from_icon_name("user-trash-symbolic");
         remove.set_valign(gtk::Align::Center);
         remove.add_css_class("flat");
-        crate::support::widgets::name_control(&remove, &gettextrs::gettext("Remove"));
+        crate::support::widgets::name_control(&remove, &gettext("Remove"));
         let window = self.downgrade();
         remove.connect_clicked(move |_| {
             if let Some(window) = window.upgrade() {
@@ -119,13 +113,21 @@ impl super::AccountPages {
     }
 
     fn confirm_remove(&self, contact: Threepid) {
-        let heading = gettextrs::gettext("Remove This Address?");
+        let held = contact.clone();
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::ContactDetails,
+            weak!(self as window, move || window.confirm_remove(held)),
+        ) {
+            return;
+        }
+        let heading = gettext("Remove This Address?");
         let body = shown_address(&contact);
         let window = self.downgrade();
         crate::support::widgets::confirm_dialog(
             &heading,
             &body,
-            &gettextrs::gettext("Remove"),
+            &gettext("Remove"),
             adw::ResponseAppearance::Destructive,
             move || {
                 let (Some(window), contact) = (window.upgrade(), contact.clone()) else {
@@ -139,9 +141,7 @@ impl super::AccountPages {
                     async move { threepid::remove_threepid(&client, &contact).await },
                     |window, result| {
                         if let Err(failure) = result {
-                            window.toast(
-                                &failure.after(&gettextrs::gettext("Couldn't remove the address")),
-                            );
+                            window.toast(&failure.after(&gettext("Couldn't remove the address")));
                         }
                         window.refresh_contacts();
                     },
@@ -152,23 +152,29 @@ impl super::AccountPages {
     }
 
     fn ask_for_email(&self) {
+        if crate::support::parent_prompt::refuses(
+            Some(self.upcast_ref()),
+            crate::domain::parental::Limit::ContactDetails,
+            weak!(self as window, move || window.ask_for_email()),
+        ) {
+            return;
+        }
         self.ask_text(
-            &gettextrs::gettext("Add an Email Address"),
-            &gettextrs::gettext("Your homeserver will send a confirmation link to this address."),
+            &gettext("Add an Email Address"),
+            &gettext("Your homeserver will send a confirmation link to this address."),
             gtk::InputPurpose::Email,
-            &gettextrs::gettext("Send"),
+            &gettext("Send"),
             |window, text| {
                 let email = text.trim().to_owned();
                 if email.contains('@') {
                     window.send_check(email);
                 } else {
-                    window.toast(&gettextrs::gettext("That isn't an email address."));
+                    window.toast(&gettext("That isn't an email address."));
                 }
             },
         );
     }
 
-    /// Dialog with one text field. `answer` gets the text when the user selects `action`.
     pub(super) fn ask_text(
         &self,
         title: &str,
@@ -181,17 +187,19 @@ impl super::AccountPages {
             .input_purpose(purpose)
             .activates_default(true)
             .build();
-        let dialog = adw::AlertDialog::new(Some(title), Some(body));
+        let typed = entry.clone();
+        let dialog = crate::support::widgets::confirm_dialog(
+            title,
+            body,
+            action,
+            adw::ResponseAppearance::Suggested,
+            weak!(self as window, move || answer(
+                &window,
+                typed.text().to_string()
+            )),
+        );
         dialog.set_extra_child(Some(&entry));
-        dialog.add_responses(&[("cancel", &gettextrs::gettext("Cancel")), ("go", action)]);
-        dialog.set_response_appearance("go", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("go"));
-        let window = self.downgrade();
-        dialog.connect_response(Some("go"), move |_, _| {
-            if let Some(window) = window.upgrade() {
-                answer(&window, entry.text().to_string());
-            }
-        });
+        dialog.set_default_response(Some("confirm"));
         dialog.present(Some(self));
     }
 
@@ -206,7 +214,7 @@ impl super::AccountPages {
         crate::support::widgets::confirm_dialog(
             title,
             body,
-            &gettextrs::gettext("Continue"),
+            &gettext("Continue"),
             adw::ResponseAppearance::Suggested,
             move || {
                 if let Some(window) = window.upgrade() {
@@ -227,24 +235,20 @@ impl super::AccountPages {
             async move { threepid::send_email_check(&client, &email).await },
             move |window, result| match result {
                 Ok(check) => window.wait_for_link(address, check),
-                Err(failure) => window.toast(&failure.after(&gettextrs::gettext(
-                    "The homeserver couldn't send the email",
-                ))),
+                Err(failure) => {
+                    window
+                        .toast(&failure.after(&gettext("The homeserver couldn't send the email")));
+                }
             },
         );
     }
 
     fn wait_for_link(&self, address: String, check: ContactCheck) {
-        let body = gettextrs::gettext(
+        let body = gettext(
             "Confirmation email sent to {address}. Open the link in it, then select Continue.",
         )
         .replace("{address}", &address);
-        self.wait_then_add(
-            &gettextrs::gettext("Confirm Email Address"),
-            &body,
-            address,
-            check,
-        );
+        self.wait_then_add(&gettext("Confirm Email Address"), &body, address, check);
     }
 
     pub(super) fn begin_add(&self, address: String, check: ContactCheck) {
@@ -263,16 +267,11 @@ impl super::AccountPages {
                     window.confirm_in_browser(address, check, session);
                 }
                 Ok(Confirm::Approve { .. } | Confirm::Unsupported) => {
-                    window.toast(&gettextrs::gettext(
+                    window.toast(&gettext(
                         "Your homeserver requires a verification step Breve doesn't support.",
                     ));
                 }
-                Err(failure) if threepid::wait_again(&check, &failure).is_some() => {
-                    window.wait_again(address, check, &failure);
-                }
-                Err(failure) => {
-                    window.toast(&failure.after(&gettextrs::gettext("Couldn't add the address")));
-                }
+                Err(failure) => window.add_failed(address, check, &failure),
             },
         );
     }
@@ -280,11 +279,9 @@ impl super::AccountPages {
     fn confirm_in_browser(&self, address: String, check: ContactCheck, session: String) {
         let window = self.downgrade();
         crate::support::widgets::confirm_dialog(
-            &gettextrs::gettext("Confirm in Your Browser"),
-            &gettextrs::gettext(
-                "Confirm the address in the browser page that opened, then select Continue.",
-            ),
-            &gettextrs::gettext("Continue"),
+            &gettext("Confirm in Your Browser"),
+            &gettext("Confirm the address in the browser page that opened, then select Continue."),
+            &gettext("Continue"),
             adw::ResponseAppearance::Suggested,
             move || {
                 if let Some(window) = window.upgrade() {
@@ -301,9 +298,9 @@ impl super::AccountPages {
     fn prove_add(&self, address: String, check: ContactCheck, session: Option<String>) {
         let window = self.downgrade();
         crate::support::password_dialog::password_dialog(
-            &gettextrs::gettext("Add Email Address"),
-            &gettextrs::gettext("Enter your account password to confirm."),
-            &gettextrs::gettext("Add"),
+            &gettext("Add Email Address"),
+            &gettext("Enter your account password to confirm."),
+            &gettext("Add"),
             adw::ResponseAppearance::Suggested,
             move |password| {
                 if let Some(window) = window.upgrade() {
@@ -328,38 +325,33 @@ impl super::AccountPages {
             async move { threepid::finish_add(&client, &step, proof).await },
             move |window, result| match result {
                 Ok(()) => window.added(),
-                // The homeserver can ask for the password before it checks the link. The same
-                // check then runs again once the link is opened.
-                Err(failure) if threepid::wait_again(&check, &failure).is_some() => {
-                    window.wait_again(address, check, &failure);
-                }
-                Err(failure) => {
-                    window.toast(&failure.after(&gettextrs::gettext("Couldn't add the address")));
-                }
+                // The homeserver can ask for the password before it checks the link, so the same
+                // check reruns once the link is opened.
+                Err(failure) => window.add_failed(address, check, &failure),
             },
         );
     }
 
-    fn wait_again(&self, address: String, check: ContactCheck, failure: &Failure) {
+    fn add_failed(&self, address: String, check: ContactCheck, failure: &Failure) {
         match threepid::wait_again(&check, failure) {
             Some(threepid::WaitAgain::Link) => {
-                self.toast(&gettextrs::gettext(
+                self.toast(&gettext(
                     "Email verification isn't complete yet. Open the link in the email, then select Continue.",
                 ));
                 self.wait_for_link(address, check);
             }
             Some(threepid::WaitAgain::Text) => {
-                self.toast(&gettextrs::gettext(
+                self.toast(&gettext(
                     "Phone verification isn't complete yet. Follow the steps in the text message, then select Continue.",
                 ));
                 self.wait_for_text(address, check);
             }
-            None => {}
+            None => self.toast(&failure.after(&gettext("Couldn't add the address"))),
         }
     }
 
     pub(super) fn added(&self) {
-        self.toast(&gettextrs::gettext("Address added"));
+        self.toast(&gettext("Address added"));
         self.refresh_contacts();
     }
 }
@@ -370,7 +362,7 @@ pub(super) fn empty_row(text: &str) -> adw::ActionRow {
     row
 }
 
-// The Matrix API stores phone numbers without `+`. This shows them in international form.
+// The Matrix API stores phone numbers without `+`.
 fn shown_address(contact: &Threepid) -> String {
     if contact.medium == matrix_sdk::ruma::thirdparty::Medium::Msisdn
         && !contact.address.starts_with('+')

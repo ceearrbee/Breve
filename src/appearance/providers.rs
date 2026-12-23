@@ -1,5 +1,3 @@
-//! Dynamic CSS providers for each appearance setting, stacked by priority over the stylesheet.
-
 use std::cell::RefCell;
 
 /// Layers over the static stylesheet. A later layer wins.
@@ -10,18 +8,16 @@ pub(super) enum Layer {
     Accent,
     Density,
     Font,
-    /// Interface size: the spacing scale and the inherited icon size.
     Scale,
     RoomZoom,
     Dark,
-    /// A plain `.message-list` rule in the skin or the dark sheet beats a tint at a lower priority,
+    /// A plain `.message-list` rule in the skin or dark sheet beats a tint at a lower priority,
     /// whatever its specificity.
     Tint,
     RoomBackground,
-    /// High contrast removes the decorative tints, and libadwaita swaps the base colors.
     HighContrast,
-    /// GTK sorts providers by priority before specificity. The motion sheet's blanket `*` rule
-    /// therefore beats every layer below it, including scoped skins on the tint layer.
+    /// GTK sorts providers by priority before specificity, so the motion sheet's blanket `*` rule
+    /// beats every layer below it.
     Motion,
 }
 
@@ -41,8 +37,8 @@ impl Layer {
         Self::Motion,
     ];
 
-    /// Skin styles sit just under the base sheet. A base rule that carries meaning (kept whole
-    /// there) therefore wins over them, as it did in one sheet. Every other layer is above the base.
+    /// Skin styles sit just under the base sheet, so a base rule that carries meaning wins over
+    /// them.
     pub(super) const fn priority(self) -> u32 {
         match self {
             Self::SkinStyles => gtk::STYLE_PROVIDER_PRIORITY_APPLICATION - 1,
@@ -51,7 +47,6 @@ impl Layer {
     }
 }
 
-// One provider and the CSS it last loaded. `None` until the provider is added to the display.
 struct Slot {
     provider: gtk::CssProvider,
     loaded: RefCell<Option<String>>,

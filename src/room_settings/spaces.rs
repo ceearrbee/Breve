@@ -1,8 +1,6 @@
-//! Spaces group of the General page, which lists the room's parent spaces, main first.
-//! Also the room's place in the buddy list: Favorite and Low Priority.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
 use super::RoomSettingsWindow;
@@ -56,7 +54,6 @@ impl RoomSettingsWindow {
             .any(|id| id == room.room_id().as_str());
         let shared = crate::settings::public_read_receipts();
         imp.receipts_row.set_active(shared && !private);
-        // An account that doesn't share read receipts keeps every room private.
         imp.receipts_row.set_sensitive(shared);
         imp.favourite_row.set_active(room.is_favourite());
         imp.low_priority_row.set_active(room.is_low_priority());
@@ -71,7 +68,6 @@ impl RoomSettingsWindow {
         let Some(room) = self.imp_room() else {
             return;
         };
-        // Favorite and Low Priority exclude each other.
         if on {
             imp.filling_place.set(true);
             match tag {
@@ -99,7 +95,7 @@ impl RoomSettingsWindow {
             spaces
                 .spaces
                 .is_empty()
-                .then(|| gettextrs::gettext("Not in any space."))
+                .then(|| gettext("Not in any space."))
                 .as_deref(),
         );
         let mut rows: Vec<gtk::Widget> = Vec::new();
@@ -107,7 +103,7 @@ impl RoomSettingsWindow {
             rows.push(self.parent_space_row(space, spaces.can_set_main).upcast());
         }
         let add = adw::ButtonRow::builder()
-            .title(gettextrs::gettext("Add to Space…"))
+            .title(gettext("Add to Space…"))
             .start_icon_name("list-add-symbolic")
             .build();
         let room = room.clone();
@@ -124,7 +120,7 @@ impl RoomSettingsWindow {
             .title(glib::markup_escape_text(&space.name))
             .build();
         if space.main {
-            row.set_subtitle(&gettextrs::gettext("Main space"));
+            row.set_subtitle(&gettext("Main space"));
         }
         let can_main = can_set_main && !space.main;
         if !can_main && !space.can_remove {
@@ -132,16 +128,10 @@ impl RoomSettingsWindow {
         }
         let menu = gio::Menu::new();
         if can_main {
-            menu.append(
-                Some(&gettextrs::gettext("Make _Main Space")),
-                Some("space.main"),
-            );
+            menu.append(Some(&gettext("Make _Main Space")), Some("space.main"));
         }
         if space.can_remove {
-            menu.append(
-                Some(&gettextrs::gettext("_Remove from Space…")),
-                Some("space.remove"),
-            );
+            menu.append(Some(&gettext("_Remove from Space…")), Some("space.remove"));
         }
         let group = gio::SimpleActionGroup::new();
         let main = gio::SimpleAction::new("main", None);
@@ -161,7 +151,7 @@ impl RoomSettingsWindow {
             .build();
         crate::support::widgets::name_control(
             &button,
-            &gettextrs::gettext("Menu for {space}").replace("{space}", &space.name),
+            &gettext("Menu for {space}").replace("{space}", &space.name),
         );
         button.insert_action_group("space", Some(&group));
         row.add_suffix(&button);
@@ -181,7 +171,7 @@ impl RoomSettingsWindow {
         let id = space_id.to_owned();
         crate::moderation::write_then(
             self,
-            gettextrs::gettext("Breve can't change this room setting."),
+            gettext("Breve can't change this room setting."),
             async move { crate::matrix::set_main_space(&room, &id).await },
             Self::reload_spaces,
         );
@@ -194,16 +184,14 @@ impl RoomSettingsWindow {
         let space_id = space_id.to_owned();
         crate::support::widgets::confirm(
             self,
-            &gettextrs::gettext("Remove this room from {space}?").replace("{space}", name),
-            &gettextrs::gettext(
-                "The room and its members stay. The space no longer lists the room.",
-            ),
-            &gettextrs::gettext("Remove"),
+            &gettext("Remove this room from {space}?").replace("{space}", name),
+            &gettext("The room and its members stay. The space no longer lists the room."),
+            &gettext("Remove"),
             weak!(self as window, move || {
                 let (room, space_id) = (room.clone(), space_id.clone());
                 crate::moderation::write_then(
                     &window,
-                    gettextrs::gettext("Breve can't change this space."),
+                    gettext("Breve can't change this space."),
                     async move {
                         let Ok(space) = matrix_sdk::ruma::RoomId::parse(&space_id) else {
                             return Err("The space ID isn't valid.".to_owned());
@@ -221,7 +209,6 @@ impl RoomSettingsWindow {
         );
     }
 
-    // Lists only spaces the user can change.
     fn pick_space(&self, room: &matrix_sdk::Room) {
         let room = room.clone();
         let window = self.downgrade();
@@ -232,7 +219,7 @@ impl RoomSettingsWindow {
             let room = room.clone();
             crate::moderation::write_then(
                 &window,
-                gettextrs::gettext("Breve can't change this space."),
+                gettext("Breve can't change this space."),
                 async move {
                     let space = matrix_sdk::ruma::RoomId::parse(&space_id)
                         .map_err(|error| error.to_string())?;
@@ -249,7 +236,7 @@ impl RoomSettingsWindow {
         crate::new_conversation::present_space_picker(
             self,
             room,
-            &gettextrs::gettext("Add to Space"),
+            &gettext("Add to Space"),
             &on_pick,
         );
     }
@@ -267,11 +254,9 @@ mod tests {
         skip_without_gtk!();
         let runtime = crate::test_support::current_runtime();
         let (_server, room) = runtime.block_on(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(
-                &server,
-                matrix_sdk::ruma::room_id!("!room:example.org"),
-            )
+            let (server, room) = crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!(
+                "!room:example.org"
+            ))
             .await;
             (server, room)
         });

@@ -1,11 +1,7 @@
-//! Tables and math in messages. Pango has neither, so a narrow table is padded monospace text, a
-//! wide one has separators only, and math with no readable fallback shows its TeX source.
-
 use ruma_html::NodeRef;
 
 use super::{attribute, push_escaped, render_children, Render};
 
-// Characters in a row. A wider row would wrap and lose its columns.
 const ALIGNED_WIDTH: usize = 60;
 const SEPARATOR: &str = " │ ";
 
@@ -22,8 +18,8 @@ fn named(node: &NodeRef, names: &[&str]) -> bool {
 pub(super) fn render_table(table: &NodeRef, ctx: &Render, out: &mut String) {
     let mut rows = Vec::new();
     let mut start_line = !out.is_empty() && !out.ends_with('\n');
-    // Captions show above the rows wherever they are, so they also render first: each mention
-    // takes the next avatar.
+    // Captions show above the rows wherever they are, so render them first: mentions take avatars
+    // in order.
     for child in table.children().filter(|child| named(child, &["caption"])) {
         let caption = one_line(&child, ctx);
         if !caption.is_empty() {
@@ -106,7 +102,6 @@ fn cells(row: &NodeRef, ctx: &Render) -> Vec<Cell> {
         .collect()
 }
 
-// Code and lists need their own lines.
 fn has_lines(node: &NodeRef) -> bool {
     node.children()
         .any(|child| named(&child, &["pre", "ul", "ol"]) || has_lines(&child))
@@ -118,7 +113,6 @@ fn one_line(node: &NodeRef, ctx: &Render) -> String {
     inner.trim().replace('\n', " ")
 }
 
-// Characters of `markup` that show: a tag shows none and an entity shows one.
 fn shown_width(markup: &str) -> usize {
     let mut width = 0;
     let mut hidden_until = None;
@@ -138,8 +132,6 @@ fn shown_width(markup: &str) -> usize {
     width
 }
 
-/// Renders the sender's fallback, or the TeX source where the fallback shows nothing, such as a
-/// picture with no text.
 pub(super) fn render_math(node: &NodeRef, ctx: &Render, out: &mut String) {
     let mut inner = String::new();
     render_children(node, ctx, &mut inner);

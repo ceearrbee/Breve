@@ -1,5 +1,4 @@
-//! Rules for Invite People, with no UI code.
-
+use gettextrs::gettext;
 use matrix_sdk::ruma::OwnedUserId;
 
 use crate::dialogs::choice_set::{ChoiceSet, Chosen};
@@ -19,7 +18,6 @@ impl InviteCandidate {
         }
     }
 
-    /// The user ID when the person has no name.
     pub(crate) fn label(&self) -> &str {
         if self.name.trim().is_empty() {
             &self.user_id
@@ -39,13 +37,10 @@ impl Chosen for InviteCandidate {
 pub(crate) enum Refusal {
     Duplicate,
     NotAUserId,
-    /// The candidate is the user's own account.
     Own,
-    /// The candidate is already in the room, invited or banned.
     Closed(InviteState),
 }
 
-/// `None` if the candidate can be selected, otherwise the reason they can't.
 pub(crate) fn standing(user_id: &str, own: Option<&str>, state: InviteState) -> Option<Refusal> {
     if OwnedUserId::try_from(user_id).is_err() {
         Some(Refusal::NotAUserId)
@@ -58,12 +53,11 @@ pub(crate) fn standing(user_id: &str, own: Option<&str>, state: InviteState) -> 
     }
 }
 
-/// Text shown beside a row that can't be selected.
 pub(crate) fn mark(refusal: Refusal) -> Option<String> {
     match refusal {
         Refusal::Own => InviteState::Joined.label(),
         Refusal::Closed(state) => state.label(),
-        Refusal::NotAUserId => Some(gettextrs::gettext("Not a user ID")),
+        Refusal::NotAUserId => Some(gettext("Not a user ID")),
         Refusal::Duplicate => None,
     }
 }
@@ -74,7 +68,6 @@ pub(crate) struct Selection {
 }
 
 impl Selection {
-    /// Adds the candidate if [`standing`] permits it and they aren't already selected.
     pub(crate) fn add(
         &mut self,
         candidate_user: InviteCandidate,
@@ -91,7 +84,6 @@ impl Selection {
         }
     }
 
-    /// Returns `false` if the user wasn't selected.
     pub(crate) fn remove(&mut self, user_id: &str) -> bool {
         self.invite_candidates.remove(user_id)
     }
@@ -104,7 +96,6 @@ impl Selection {
         self.invite_candidates.items()
     }
 
-    /// After an invite, users who didn't get one stay selected.
     pub(crate) fn keep_failed(&mut self, failed: &[String]) {
         self.invite_candidates.keep_only(failed);
     }
@@ -112,9 +103,9 @@ impl Selection {
 
 pub(crate) fn invite_label(count: usize) -> String {
     if count == 0 {
-        gettextrs::gettext("Invite")
+        gettext("Invite")
     } else {
-        gettextrs::gettext("Invite {count}").replace("{count}", &count.to_string())
+        gettext("Invite {count}").replace("{count}", &count.to_string())
     }
 }
 
@@ -128,18 +119,14 @@ pub(crate) fn invite_description(count: usize) -> String {
     .replace("{count}", &count.to_string())
 }
 
-/// Names who got an invite, then each user who didn't, with the reason. Each `failed` entry is a
-/// name and a reason.
 pub(crate) fn result_statement(invited: &[String], failed: &[(String, String)]) -> String {
     let mut parts = Vec::new();
     if !invited.is_empty() {
-        parts.push(
-            gettextrs::gettext("You invited {people}.").replace("{people}", &invited.join(", ")),
-        );
+        parts.push(gettext("You invited {people}.").replace("{people}", &invited.join(", ")));
     }
     for (name, reason) in failed {
         parts.push(
-            gettextrs::gettext("{name} didn't get an invite. {reason}")
+            gettext("{name} didn't get an invite. {reason}")
                 .replace("{name}", name)
                 .replace("{reason}", reason),
         );
@@ -153,15 +140,13 @@ pub(crate) enum Link {
     Missing(String),
 }
 
-/// `Missing` with the reason for a DM or a room without an alias. Otherwise `Shown(link)`, built
-/// from the alias.
 pub(crate) fn link_of(direct: bool, has_address: bool, link: &str) -> Link {
     if direct {
-        Link::Missing(gettextrs::gettext(
+        Link::Missing(gettext(
             "A direct message has no invite link. Invite people by name.",
         ))
     } else if !has_address {
-        Link::Missing(gettextrs::gettext(
+        Link::Missing(gettext(
             "This room has no address, so it has no invite link. Add an address in Room Settings.",
         ))
     } else {

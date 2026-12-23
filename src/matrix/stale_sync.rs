@@ -1,5 +1,5 @@
-//! Repairs a sync that fails on a stale room event cache, where a linked chunk differs from SQLite.
-//! The room then fails every sync. Offline mode only logs it, and a tracing layer watches for it.
+//! A linked chunk that differs from SQLite fails every sync of the room. Offline mode only logs it,
+//! so a tracing layer watches for it.
 
 use std::time::{Duration, Instant};
 
@@ -11,13 +11,11 @@ use tracing_subscriber::layer::{Context, Layer};
 
 const SYNC_TARGET: &str = "matrix_sdk_ui::sync_service";
 
-// A stale log older than this at the next offline state asks for no repair.
 const SEEN_FOR: Duration = Duration::from_mins(5);
 
 #[derive(Default)]
 struct Stale {
     seen: Option<Instant>,
-    // A cache that goes stale again isn't repaired a second time.
     repaired: bool,
 }
 
@@ -44,7 +42,6 @@ impl<S: Subscriber> Layer<S> for StaleSyncLayer {
     }
 }
 
-// Matches the text of each field, and nothing is kept.
 struct Found(bool);
 
 impl Visit for Found {
@@ -57,8 +54,7 @@ impl Visit for Found {
     }
 }
 
-// A room-list error from the event cache that `cache_repair::is_stale_storage` counts as stale;
-// state and crypto store errors don't match.
+// State and crypto store errors don't match.
 fn is_stale_text(text: &str) -> bool {
     text.contains("processing room list")
         && text.contains("EventCache(")
@@ -71,7 +67,6 @@ fn is_stale_text(text: &str) -> bool {
         .any(|word| text.contains(word))
 }
 
-// Whether the session of `generation` should empty the caches at `now`. It clears the stale mark.
 fn take_at(generation: u64, now: Instant) -> bool {
     let Some(mut state) = STATE.lock_in(generation) else {
         return false;
@@ -94,8 +89,8 @@ fn spend_at(generation: u64) {
     }
 }
 
-/// Runs once per session of `generation`. A failed attempt leaves the repair for the next stale
-/// sync. Returns whether the caches were emptied.
+/// A failed attempt leaves the repair for the next stale sync. Returns whether the caches were
+/// emptied.
 pub(super) async fn repair(client: &Client, generation: u64) -> bool {
     if !take_at(generation, Instant::now()) {
         return false;
@@ -121,7 +116,7 @@ mod tests {
     use super::*;
     use crate::support::test_users::ALICE;
     use matrix_sdk::ruma::{event_id, room_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::JoinedRoomBuilder;
     use tracing_subscriber::prelude::*;
@@ -262,8 +257,7 @@ mod tests {
     #[test]
     fn stale_sync_empties_caches_once() {
         crate::test_support::on_app_runtime(async {
-            let server = MatrixMockServer::new().await;
-            let client = server.client_builder().build().await;
+            let (server, client) = crate::test_support::mock_client().await;
             let kept = room_id!("!kept:localhost");
             let message = EventFactory::new()
                 .text_msg("hello")

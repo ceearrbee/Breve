@@ -19,7 +19,7 @@ pub(crate) fn day_of(now: &glib::DateTime, ts: &glib::DateTime) -> Day {
     Day::On(crate::support::time::reach_day(now, ts))
 }
 
-/// Start index of each day in `times` (newest first), with its heading.
+/// `times` is newest first.
 pub(crate) fn headings(now: &glib::DateTime, times: &[glib::DateTime]) -> Vec<(usize, Day)> {
     let mut out: Vec<(usize, Day)> = Vec::new();
     for (at, ts) in times.iter().enumerate() {
@@ -31,7 +31,7 @@ pub(crate) fn headings(now: &glib::DateTime, times: &[glib::DateTime]) -> Vec<(u
     out
 }
 
-/// Returns Pango markup with each case-insensitive match of `names` in bold.
+/// Returns Pango markup.
 pub(crate) fn highlight(text: &str, names: &[&str]) -> String {
     let names: Vec<(usize, String)> = names
         .iter()

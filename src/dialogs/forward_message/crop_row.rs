@@ -1,6 +1,4 @@
-//! Crop row of Forward Message, for a still image. After a crop, each conversation gets the cropped
-//! image as a new upload. Without a crop, the forward reuses the message's own media.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -17,9 +15,9 @@ pub(super) struct Crop {
 
 fn subtitle(cropped: bool) -> String {
     if cropped {
-        gettextrs::gettext("Each conversation gets the cropped picture as a new upload")
+        gettext("Each conversation gets the cropped picture as a new upload")
     } else {
-        gettextrs::gettext("Send only part of the picture")
+        gettext("Send only part of the picture")
     }
 }
 
@@ -30,11 +28,11 @@ pub(super) fn row(
 ) -> (adw::ActionRow, Rc<RefCell<Option<Crop>>>) {
     let held: Rc<RefCell<Option<Crop>>> = Rc::default();
     let row = adw::ActionRow::builder()
-        .title(gettextrs::gettext("Crop Picture"))
+        .title(gettext("Crop Picture"))
         .subtitle(subtitle(false))
         .build();
     let button = gtk::Button::builder()
-        .label(gettextrs::gettext("_Crop"))
+        .label(gettext("_Crop"))
         .use_underline(true)
         .valign(gtk::Align::Center)
         .build();
@@ -59,7 +57,7 @@ pub(super) fn row(
             let Some(picture) = picture else {
                 crate::support::widgets::toast_near(
                     &button,
-                    &gettextrs::gettext("Couldn't load this picture."),
+                    &gettext("Couldn't load this picture."),
                 );
                 return;
             };
@@ -79,7 +77,6 @@ pub(super) fn row(
                     caption: caption.clone(),
                     caption_html: caption_html.clone(),
                 }));
-                // The earlier crop's file is no longer sent.
                 if let Some(old) = old {
                     crate::support::image_crop::discard(&old.path);
                 }

@@ -1,6 +1,5 @@
-//! Pure rules of the buddy list: row mode and empty states, from unread state and tags.
+use gettextrs::gettext;
 
-/// `Full` is two lines, `Rest` one dim line, `Names` the name alone, `Icons` the avatar alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mode {
     Full,
@@ -9,8 +8,7 @@ pub(super) enum Mode {
     Icons,
 }
 
-/// `Full` for an unread, favorite or open room, else `Rest`. Age doesn't set the
-/// size. The collapse stage wins over every signal.
+/// The collapse stage wins over every other signal. Age does not set the row size.
 pub(super) fn row_mode(
     stage: RowStage,
     has_unread: bool,
@@ -46,7 +44,7 @@ pub(super) enum RowStage {
 }
 
 thread_local! {
-    // Read by each row at bind. One value covers the whole list and rows get no signal.
+    // Read by each row at bind, as rows get no signal for a stage change.
     static ROW_STAGE: std::cell::Cell<RowStage> = const { std::cell::Cell::new(RowStage::Rows) };
 }
 
@@ -61,14 +59,12 @@ pub(super) fn set_row_stage(stage: RowStage) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RosterEmptiness {
     Populated,
-    /// Room list not loaded yet, so don't greet the account as new.
     Loading,
     FirstRun,
     FilteredEmpty,
 }
 
-/// `FirstRun` applies only with no filter, which keeps the welcome page from hiding a filtered
-/// list.
+/// `FirstRun` applies only with no filter, so the welcome page does not hide a filtered list.
 pub(super) fn roster_emptiness(
     total_items: u32,
     search_active: bool,
@@ -86,7 +82,6 @@ pub(super) fn roster_emptiness(
     }
 }
 
-/// Only the sections layout counts invites, while unified and tree leave them to Requests.
 pub(super) fn listed_total(
     layout: crate::settings::RosterLayout,
     invites: u32,
@@ -103,7 +98,7 @@ pub(super) fn listed_total(
 
 pub(super) fn first_run_description(requests: u32) -> String {
     if requests == 0 {
-        gettextrs::gettext("Start a conversation or find a room. Your conversations appear here.")
+        gettext("Start a conversation or find a room. Your conversations appear here.")
     } else {
         crate::support::i18n::ngettext(
             "You have a request waiting. Open Requests to answer it.",

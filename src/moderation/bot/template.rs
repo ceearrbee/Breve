@@ -1,5 +1,4 @@
-//! Presets, custom template check and rendering of the command a moderation bot reads.
-//! A template holds `{user}`, `{list}`, `{reason}` and `{room}`.
+use gettextrs::gettext;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum BotAction {
@@ -13,13 +12,11 @@ pub(crate) enum Preset {
     #[default]
     Draupnir,
     Mjolnir,
-    /// A bare `!ban`, for a bot that takes no prefix.
     Plain,
     Custom,
 }
 
-/// Every preset, in the order of the Room Settings choice. Never reorder them, as the
-/// position is the value of the choice row.
+/// Never reorder, as the position is the value of the choice row.
 pub(crate) const ALL_PRESETS: [Preset; 4] = [
     Preset::Draupnir,
     Preset::Mjolnir,
@@ -28,7 +25,7 @@ pub(crate) const ALL_PRESETS: [Preset; 4] = [
 ];
 
 impl Preset {
-    /// The identifier in the stored configuration. Never change one.
+    /// Stored in the configuration. Never change one.
     pub(crate) const fn as_key(self) -> &'static str {
         match self {
             Self::Draupnir => "draupnir",
@@ -48,14 +45,13 @@ impl Preset {
         match self {
             Self::Draupnir => "Draupnir".to_owned(),
             Self::Mjolnir => "Mjolnir".to_owned(),
-            Self::Plain => gettextrs::gettext("Plain !ban command"),
-            Self::Custom => gettextrs::gettext("Custom command"),
+            Self::Plain => gettext("Plain !ban command"),
+            Self::Custom => gettext("Custom command"),
         }
     }
 
-    /// The template of the preset for `action`. `None` for a custom command, which the user writes.
     /// The forms are those of each bot's help: Mjolnir names the list first, and a kick with no
-    /// room reaches each room the bot protects.
+    /// room reaches each protected room.
     pub(crate) const fn template(self, action: BotAction) -> Option<&'static str> {
         match (self, action) {
             (Self::Draupnir, BotAction::Ban) => Some("!draupnir ban {user} {list} {reason}"),
@@ -86,8 +82,7 @@ pub(crate) enum TemplateError {
     UnsafeUser,
 }
 
-/// Whether `user` is one word that names one user: no space, and no `*` or `?`, which a bot such
-/// as Mjolnir reads as a glob. An old user ID can contain them.
+/// Mjolnir reads `*` and `?` as a glob, and an old user ID can contain them.
 pub(crate) fn is_single_user(user: &str) -> bool {
     !user.is_empty()
         && !user
@@ -98,20 +93,20 @@ pub(crate) fn is_single_user(user: &str) -> bool {
 impl TemplateError {
     pub(crate) fn words(&self) -> String {
         match self {
-            Self::Empty => gettextrs::gettext("Enter the command your bot expects."),
-            Self::NoUser => gettextrs::gettext(
+            Self::Empty => gettext("Enter the command your bot expects."),
+            Self::NoUser => gettext(
                 "The command must include {user} so the bot knows who to act on.",
             ),
-            Self::UnknownName(name) => gettextrs::gettext("Unknown placeholder {name}.")
+            Self::UnknownName(name) => gettext("Unknown placeholder {name}.")
                 .replace("{name}", &format!("{{{name}}}")),
-            Self::Unbalanced => gettextrs::gettext(
+            Self::Unbalanced => gettext(
                 "A brace in the command has no match. Make sure that each { has a }.",
             ),
-            Self::LineBreak => gettextrs::gettext("The command must be one line."),
-            Self::UnsafeUser => gettextrs::gettext(
+            Self::LineBreak => gettext("The command must be one line."),
+            Self::UnsafeUser => gettext(
                 "This user ID contains a space, asterisk, or question mark, so it can't be sent to a bot.",
             ),
-            Self::NoList => gettextrs::gettext(
+            Self::NoList => gettext(
                 "Set a ban list in Moderation settings, or clear the reason. Otherwise, the bot treats the reason as the list.",
             ),
         }
@@ -168,9 +163,8 @@ pub(crate) struct Values<'a> {
     pub room: &'a str,
 }
 
-/// The command text: `template` with each name replaced, on one line, with no doubled or
-/// trailing space. One pass replaces the names and a value never adds one. A line break in a
-/// value becomes a space, which stops a reason from starting a second command.
+/// One pass replaces the names, so a value never adds one. A line break in a value becomes a space,
+/// so a reason can't start a second command.
 pub(crate) fn render(template: &str, values: &Values<'_>) -> String {
     let mut out = String::with_capacity(template.len() + values.reason.len());
     let mut rest = template;

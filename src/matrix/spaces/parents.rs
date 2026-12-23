@@ -1,6 +1,3 @@
-//! Finds a room's spaces from its `m.space.parent` links and from `m.space.child` of joined spaces.
-//! The main space is the parent marked `canonical`.
-
 use std::collections::HashMap;
 
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
@@ -19,12 +16,9 @@ pub(crate) struct RoomSpace {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RoomSpaces {
     pub spaces: Vec<RoomSpace>,
-    /// Needs power to send `m.space.parent` in the room.
     pub can_set_main: bool,
 }
 
-/// One entry per space, merging declared parents and holders. Main space first, then by name;
-/// spaces the user isn't in last.
 pub(crate) fn merge(
     declared: &[(String, bool)],
     holders: &[(String, String, bool)],
@@ -48,7 +42,6 @@ pub(crate) fn merge(
             });
         }
     }
-    // A space shown by its ID, which the user is not in, goes after the named ones.
     out.sort_by_cached_key(|space| {
         (
             !space.main,
@@ -59,7 +52,6 @@ pub(crate) fn merge(
     out
 }
 
-/// An event with no `via` is a removed link.
 pub(super) async fn declared_parents(room: &Room) -> HashMap<String, SpaceParentEventContent> {
     let Ok(events) = room
         .get_state_events_static::<SpaceParentEventContent>()
@@ -116,8 +108,6 @@ pub(crate) async fn room_spaces(room: &Room) -> RoomSpaces {
     }
 }
 
-/// Makes `space_id` the only main space. A space the room doesn't declare yet gets a new
-/// `m.space.parent` with the space's servers.
 pub(crate) async fn set_main_space(room: &Room, space_id: &str) -> Result<(), String> {
     let client = room.client();
     let updates = room.subscribe_to_updates();
@@ -132,7 +122,7 @@ pub(crate) async fn set_main_space(room: &Room, space_id: &str) -> Result<(), St
             SpaceParentEventContent::new(super::link_servers(&space).await),
         );
     }
-    // New main space first, so a failure after it leaves two main spaces, never none.
+    // New main space first: a failure leaves two main spaces, never none.
     let mut order: Vec<(String, SpaceParentEventContent)> = declared.into_iter().collect();
     order.sort_by_key(|(id, _)| id != space_id);
     for (id, mut content) in order {
@@ -163,8 +153,6 @@ fn only_main(parents: &HashMap<String, SpaceParentEventContent>, space_id: &str)
 
 const NEW_ROOM_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// After an upgrade, each joined space that lists `old` and that the user can change lists `new`
-/// instead. A refusing space keeps the old room and the log says so.
 pub(crate) async fn carry_into_spaces(
     client: &matrix_sdk::Client,
     old: &matrix_sdk::ruma::RoomId,

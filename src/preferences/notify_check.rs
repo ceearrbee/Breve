@@ -1,7 +1,5 @@
-//! Check Notifications on the Notifications page. Facts come from `crate::domain::notify_check`.
-//! Each problem gets one sentence, and a button sends a test notification.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
 use crate::domain::notify_check::{all_clear, problems, words, Facts};
@@ -11,12 +9,12 @@ const SERVICE: &str = "org.freedesktop.Notifications";
 impl super::imp::Preferences {
     pub(super) fn connect_notify_check(&self) {
         let button = gtk::Button::builder()
-            .label(gettextrs::gettext("Check"))
+            .label(gettext("Check"))
             .valign(gtk::Align::Center)
             .build();
         let row = adw::ActionRow::builder()
-            .title(gettextrs::gettext("Check notifications"))
-            .subtitle(gettextrs::gettext(
+            .title(gettext("Check notifications"))
+            .subtitle(gettext(
                 "Find out what blocks notifications, and send a test notification",
             ))
             .activatable_widget(&button)
@@ -43,7 +41,6 @@ async fn collect() -> Facts {
     }
 }
 
-// True when a notification service owns its name on the session bus, or the bus can start one.
 // `None` on WSL, which posts through a Windows toast.
 async fn service_available() -> Option<bool> {
     if crate::support::wsl::is_wsl() {
@@ -87,11 +84,11 @@ fn show_result(anchor: &gtk::Button, facts: Facts) {
             .join("\n\n")
     };
     let dialog = crate::support::widgets::alert(
-        Some(&gettextrs::gettext("Notifications")),
+        Some(&gettext("Notifications")),
         Some(&body),
         &[
-            ("close", &gettextrs::gettext("Close")),
-            ("test", &gettextrs::gettext("Send Test Notification")),
+            ("close", &gettext("Close")),
+            ("test", &gettext("Send Test Notification")),
         ],
     );
     dialog.set_response_appearance("test", adw::ResponseAppearance::Suggested);
@@ -101,13 +98,11 @@ fn show_result(anchor: &gtk::Button, facts: Facts) {
     dialog.present(Some(anchor));
 }
 
-// Posts a test notification and says so near `near` on failure. The button stays after the dialog
-// closes.
 fn send_test(near: &gtk::Button) {
     let (clicked, _ignored) = tokio::sync::mpsc::unbounded_channel();
-    let summary = gettextrs::gettext("Breve test notification");
-    let body = gettextrs::gettext("Desktop notifications are working.");
-    let button = gettextrs::gettext("Close");
+    let summary = gettext("Breve test notification");
+    let body = gettext("Desktop notifications are working.");
+    let button = gettext("Close");
     crate::support::widgets::on_tokio_ok(
         near,
         async move { crate::matrix::show_action_notice(summary, body, button, clicked).await },
@@ -116,7 +111,7 @@ fn send_test(near: &gtk::Button) {
                 tracing::warn!(%error, "test notification failed to post");
                 crate::support::widgets::toast_near(
                     near,
-                    &gettextrs::gettext("Couldn't send the test notification"),
+                    &gettext("Couldn't send the test notification"),
                 );
             }
         },

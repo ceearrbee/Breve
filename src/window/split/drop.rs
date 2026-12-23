@@ -1,6 +1,3 @@
-//! A tab dragged onto a pane. Near an edge it creates a new pane on that side, and in the middle
-//! it joins the pane.
-
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -28,7 +25,6 @@ pub(super) fn drop_side(x: f64, y: f64, width: f64, height: f64) -> Option<Side>
     .map(|(_, side)| side)
 }
 
-// The panes and the hint mirror in right-to-left text, so `Side::Left` is the start side there.
 fn side_at(area: &impl IsA<gtk::Widget>, x: f64, y: f64) -> Option<Side> {
     let area = area.as_ref();
     let width = f64::from(area.width());
@@ -44,7 +40,7 @@ impl MatrixClientWindow {
     pub(super) fn accept_tab_drops(&self, parts: &Rc<PaneParts>) {
         let id = parts.id;
         let target = gtk::DropTarget::new(adw::TabPage::static_type(), gdk::DragAction::MOVE);
-        // Before the tab view's drop target, which takes only the middle.
+        // Capture phase runs before the tab view's drop target, which takes only the middle.
         target.set_propagation_phase(gtk::PropagationPhase::Capture);
         let hint = parts.hint.downgrade();
         let area = parts.overlay.downgrade();
@@ -82,17 +78,14 @@ impl MatrixClientWindow {
         parts.overlay.add_controller(target);
     }
 
-    /// Tab view of the pane a tab was dropped on, adding a pane for a side drop. Chat windows call
-    /// this too. The tab bar keeps the page out of every view during the drag, and a drop on a
-    /// widget that isn't a tab view makes it ask its view for a window (`create-window`). The drop
-    /// target records where the tab goes and this returns the pane's view instead of a new window.
+    /// The tab bar keeps the page out of every view during the drag. A drop outside a tab view
+    /// makes it call `create-window`, which gets the pane's view here.
     pub(crate) fn claim_dropped_tab(&self) -> Option<adw::TabView> {
         let (id, side) = self.imp().drop_intent.take()?;
         self.settle_panes_later();
         match side {
             None => {
                 self.focus_pane(id);
-                // A drop on a pane that shows Home shows the tab, not Home.
                 self.show_tabs();
                 self.pane_parts(id).map(|parts| parts.view.clone())
             }

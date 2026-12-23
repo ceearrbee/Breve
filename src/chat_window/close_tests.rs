@@ -4,10 +4,7 @@ use adw::subclass::prelude::*;
 #[test]
 fn closed_window_remembers_each_tab() {
     skip_without_gtk!();
-    let app = crate::application::MatrixClientApplication::new(
-        "io.github.ceearrbee.Breve.Test",
-        gtk::gio::ApplicationFlags::NON_UNIQUE,
-    );
+    let app = crate::test_support::breve_app();
     app.set_default();
     let (_runtime, _server, room) = crate::test_support::mock_room();
     let window = super::ChatWindow::new(&app);

@@ -1,5 +1,3 @@
-//! Decodes animated avatars and applies the motion setting to every live one.
-
 use std::cell::{Cell, RefCell};
 
 use gtk::gdk;
@@ -10,7 +8,7 @@ use crate::models::animated_paintable::{load, may_animate};
 use crate::models::AnimatedPaintable;
 
 thread_local! {
-    // Motion allowed by the desktop and the app. Starts off. Tests see still avatars.
+    // Motion allowed by the desktop and the app. Starts off, so tests see still avatars.
     static MOTION: Cell<bool> = const { Cell::new(false) };
     static LIVE: RefCell<Vec<glib::WeakRef<AnimatedPaintable>>> = RefCell::default();
 }
@@ -55,7 +53,6 @@ fn fits(bytes: &[u8]) -> bool {
     animation_fits(bytes.len(), edge(width), edge(height), frames)
 }
 
-/// `None` for a still, a broken image or one over the limits. The caller decodes it as a still.
 pub(super) async fn decode_animated(bytes: &[u8]) -> Option<gdk::Paintable> {
     if !may_animate(bytes) {
         return None;

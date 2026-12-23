@@ -1,6 +1,4 @@
-//! In the Leave Space dialog the user picks which joined rooms of the space to leave with it.
-//! Any space admin can list a room, so rooms start unchecked.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -9,18 +7,16 @@ use crate::support::check_list::CheckList;
 
 pub(super) fn with_rooms_label(count: usize) -> String {
     if count == 0 {
-        return gettextrs::gettext("Leave Space");
+        return gettext("Leave Space");
     }
     let n = u32::try_from(count).unwrap_or(u32::MAX);
     gettextrs::ngettext("Leave Space and {n} Room", "Leave Space and {n} Rooms", n)
         .replace("{n}", &count.to_string())
 }
 
-/// `None` when no other space holds the room.
 pub(super) fn elsewhere_line(other_spaces: &[String]) -> Option<String> {
-    (!other_spaces.is_empty()).then(|| {
-        gettextrs::gettext("Also in {spaces}").replace("{spaces}", &other_spaces.join(", "))
-    })
+    (!other_spaces.is_empty())
+        .then(|| gettext("Also in {spaces}").replace("{spaces}", &other_spaces.join(", ")))
 }
 
 pub(super) fn confirm(
@@ -44,8 +40,8 @@ pub(super) fn confirm(
                 Some(&question),
                 Some(&consequence),
                 &[
-                    ("cancel", &gettextrs::gettext("Cancel")),
-                    ("leave", &gettextrs::gettext("Leave Space")),
+                    ("cancel", &gettext("Cancel")),
+                    ("leave", &gettext("Leave Space")),
                 ],
             );
             dialog.set_response_appearance("leave", adw::ResponseAppearance::Destructive);

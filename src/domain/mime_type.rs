@@ -1,4 +1,3 @@
-/// Lowercase `type/subtype` of a declared type, or `None` if it does not parse.
 pub(crate) fn essence(declared: &str) -> Option<String> {
     // A broken parameter does not change the kind.
     let head = declared.split(';').next().unwrap_or_default();

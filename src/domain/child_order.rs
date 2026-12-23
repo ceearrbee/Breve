@@ -3,7 +3,6 @@
 
 const ZERO: u8 = 0x20;
 const TOP: u8 = 0x7E;
-// Key alphabet size: the characters from `ZERO` to `TOP`.
 const BASE: usize = 95;
 const MAX_LEN: usize = 50;
 
@@ -23,12 +22,8 @@ fn valid(key: &str) -> bool {
     key.len() <= MAX_LEN && key.bytes().all(|byte| (ZERO..=TOP).contains(&byte))
 }
 
-/// A key after `lo` and before `hi`. A `lo` of `None` means before every key, and a `hi` of
-/// `None` means after every key. Also returns `None` if no key fits, a bound isn't a valid
-/// key, or the key would be too long.
-///
-/// A key ending in the lowest character equals the key without it as a fraction but sorts
-/// after it as a string. Such a bound is refused.
+/// `None` means no bound. A key ending in the lowest character equals the key without it as a
+/// fraction but sorts after it as a string, so such a bound is refused.
 pub(crate) fn between(lo: Option<&str>, hi: Option<&str>) -> Option<String> {
     let lo = lo.unwrap_or_default();
     if !valid(lo) || hi.is_some_and(|hi| !valid(hi) || hi.ends_with(' ')) || lo.ends_with(' ') {
@@ -41,11 +36,10 @@ pub(crate) fn between(lo: Option<&str>, hi: Option<&str>) -> Option<String> {
     (key.len() <= MAX_LEN).then_some(key)
 }
 
-// Digits of a key after `a` and before `b`, where `a` sorts before `b`. Keys are fractions with
-// each digit one place after the point.
+// `a` must sort before `b`. Keys are fractions with each digit one place after the point.
 fn midpoint(a: &[u8], b: Option<&[u8]>) -> Vec<u8> {
     if let Some(b) = b {
-        // Keep the shared prefix and count a missing digit of `a` as zero.
+        // A missing digit of `a` counts as zero.
         let shared = b
             .iter()
             .enumerate()
@@ -66,7 +60,6 @@ fn midpoint(a: &[u8], b: Option<&[u8]>) -> Vec<u8> {
         let middle = u8::try_from((low + high).div_ceil(2)).unwrap_or(TOP - ZERO);
         return vec![ZERO + middle];
     }
-    // The first digits are adjacent.
     if let Some(b) = b.filter(|b| b.len() > 1) {
         return vec![b[0]];
     }
@@ -75,10 +68,8 @@ fn midpoint(a: &[u8], b: Option<&[u8]>) -> Vec<u8> {
     key
 }
 
-/// `count` keys in rising order, leaving room between them for later keys.
 pub(crate) fn spread(count: usize) -> Vec<String> {
     const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-    // Use enough digits that each key gets a step of at least four.
     let mut width = 1;
     let mut space = 36_usize;
     while space < 4 * (count + 1) && width < MAX_LEN {
@@ -107,10 +98,7 @@ pub(crate) fn locate(groups: &[Vec<Slot>], id: &str) -> Option<(usize, usize)> {
     })
 }
 
-/// The key changes that move the child at `index` one place down or up in `children`, the
-/// page's list. `None` if the child is already at that end. Keys already in place stay.
-/// A move writes one key if every child has one. If some child has no key, it also writes
-/// keys for the children before the new place.
+/// Writes one key if every child has one, else also keys for the children before the new place.
 pub(crate) fn plan_move(children: &[Slot], index: usize, down: bool) -> Option<Vec<Edit>> {
     let target = if down {
         index.checked_add(1)?
@@ -126,9 +114,8 @@ pub(crate) fn plan_move(children: &[Slot], index: usize, down: bool) -> Option<V
     Some(keys_up_to(&moved, target).unwrap_or_else(|| renumber(&moved)))
 }
 
-// The keys that put `moved[target]` in place, plus a key for each child before it. A child
-// without a key sorts after every child with one. The children before the moved one need
-// keys. `None` if no key fits.
+// A child without a key sorts after every child with one, so the children before the moved one need
+// keys.
 fn keys_up_to(moved: &[&Slot], target: usize) -> Option<Vec<Edit>> {
     let ceiling = moved.get(target + 1).and_then(|slot| slot.order.as_deref());
     let mut floor: Option<String> = None;
@@ -154,7 +141,6 @@ fn keys_up_to(moved: &[&Slot], target: usize) -> Option<Vec<Edit>> {
     Some(edits)
 }
 
-// New keys for the whole list, for when [`keys_up_to`] finds no room.
 fn renumber(moved: &[&Slot]) -> Vec<Edit> {
     moved
         .iter()

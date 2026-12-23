@@ -1,13 +1,10 @@
-//! The four layouts and the settings each one writes, shared by the welcome card and the Home &
-//! Layout page, which keeps the first run and the settings from disagreeing.
-
+use gettextrs::gettext;
 use gtk::prelude::*;
 
 use crate::domain::layout::Preset;
 use crate::support::i18n::N_;
 
-/// Docked-chat window size. Wider than the narrow breakpoint, which lets coach marks run after
-/// the choice.
+/// Docked size must be wider than the narrow breakpoint, or coach marks don't run after the choice.
 pub(crate) const DOCKED_SIZE: (i32, i32) = (1100, 760);
 
 pub(crate) const LIST_SIZE: (i32, i32) = (420, 720);
@@ -15,14 +12,11 @@ pub(crate) const LIST_SIZE: (i32, i32) = (420, 720);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FirstRunLayout {
     pub(crate) id: &'static str,
-    /// A docked chat beside the buddy list, or one window per conversation.
     pub(crate) single_window: bool,
-    /// The buddy list switches conversations, and no tab strip shows.
     pub(crate) roster_navigation: bool,
     pub(crate) preset: Preset,
 }
 
-/// Index in [`LAYOUTS`] of a fresh install's layout: Home.
 pub(crate) const DEFAULT: usize = 3;
 
 pub(crate) const LAYOUTS: [FirstRunLayout; 4] = [
@@ -70,7 +64,7 @@ impl FirstRunLayout {
     }
 
     pub(crate) fn title(self) -> String {
-        gettextrs::gettext(match self.id {
+        gettext(match self.id {
             "layout-buddy-list" => N_("Classic"),
             "layout-one-window" => N_("Tabs"),
             "layout-list-switches" => N_("No tabs"),
@@ -79,7 +73,7 @@ impl FirstRunLayout {
     }
 
     pub(crate) fn body(self) -> String {
-        gettextrs::gettext(match self.id {
+        gettext(match self.id {
             "layout-buddy-list" => N_("Conversations open as tabs in a second window."),
             "layout-one-window" => N_("One window with a tab for each conversation."),
             "layout-list-switches" => N_("One window showing one conversation at a time."),
@@ -87,10 +81,9 @@ impl FirstRunLayout {
         })
     }
 
-    /// Writes this layout but leaves the spaces tree alone, as it belongs to the buddy list.
     pub(crate) fn apply(self) {
         crate::settings::SINGLE_WINDOW.set(self.single_window);
-        crate::settings::set_chat_navigation(self.chat_navigation());
+        crate::settings::CHAT_NAVIGATION.set(self.chat_navigation());
         crate::settings::set_layout_preset(self.preset);
         if let Some(toggles) = self.preset.toggles() {
             let tree = crate::settings::layout_toggles().group_by_space;
@@ -98,14 +91,11 @@ impl FirstRunLayout {
         }
     }
 
-    /// Writes this layout, and if the window mode changes, `window` takes its size unless
-    /// maximized.
     pub(crate) fn apply_to(self, window: &impl IsA<gtk::Window>) {
         let screen = crate::support::platform::screen_of(window.upcast_ref());
         self.apply_on(window, screen);
     }
 
-    // [`Self::apply_to`] for a window on `screen`. The layout's size is cut to fit that screen.
     fn apply_on(self, window: &impl IsA<gtk::Window>, screen: Option<(i32, i32)>) {
         let moved = crate::settings::single_window_enabled() != self.single_window;
         self.apply();
@@ -122,19 +112,18 @@ impl FirstRunLayout {
 pub(crate) fn current_or_default() -> usize {
     current(
         crate::settings::single_window_enabled(),
-        crate::settings::chat_navigation(),
+        crate::settings::CHAT_NAVIGATION.get(),
         crate::settings::layout_preset(),
     )
     .unwrap_or(DEFAULT)
 }
 
-/// Window layout a Matrix widget opens in (`domain::widget_surface`). `None` if no entry matches.
 #[cfg(feature = "web-embed")]
 pub(crate) fn widget_layout() -> Option<crate::domain::widget_surface::WindowLayout> {
     use crate::domain::widget_surface::WindowLayout;
     let index = current(
         crate::settings::single_window_enabled(),
-        crate::settings::chat_navigation(),
+        crate::settings::CHAT_NAVIGATION.get(),
         crate::settings::layout_preset(),
     )?;
     Some(if LAYOUTS[index].single_window {
@@ -144,7 +133,6 @@ pub(crate) fn widget_layout() -> Option<crate::domain::widget_surface::WindowLay
     })
 }
 
-/// The layout matching the stored settings, for the card to mark. No match marks none.
 pub(crate) fn current(
     single_window: bool,
     chat_navigation: crate::settings::ChatNavigation,

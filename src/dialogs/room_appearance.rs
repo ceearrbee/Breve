@@ -1,7 +1,5 @@
-//! Per-room look on the Appearance page of Room Settings. Color, skin and background image are
-//! stored per device in `GSettings`. The image is copied into the user data directory.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use gtk::gio;
 
 use crate::models::RoomObject;
@@ -12,8 +10,8 @@ pub(crate) fn groups(room: &RoomObject) -> Vec<adw::PreferencesGroup> {
 
 fn color_group(room: &RoomObject) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Color"))
-        .description(gettextrs::gettext(
+        .title(gettext("Color"))
+        .description(gettext(
             "The background color of the messages and the room header. It stays on this device.",
         ))
         .build();
@@ -23,14 +21,13 @@ fn color_group(room: &RoomObject) -> adw::PreferencesGroup {
         .line_spacing(6)
         .build();
     let room_id = room.room_id();
-    let chosen = crate::settings::room_chat_colour(&room_id);
+    let chosen = crate::settings::ROOM_CHAT_COLOUR.get(&room_id);
 
-    // "None" comes first. The way back to the plain look is then the first swatch the user sees.
     let plain = gtk::ToggleButton::builder()
         .icon_name("edit-clear-symbolic")
         .active(chosen.is_none())
         .build();
-    crate::support::widgets::name_control(&plain, &gettextrs::gettext("No color"));
+    crate::support::widgets::name_control(&plain, &gettext("No color"));
     plain.add_css_class("flat");
     plain.add_css_class("circular");
     swatches.append(&plain);
@@ -40,7 +37,7 @@ fn color_group(room: &RoomObject) -> adw::PreferencesGroup {
             .active(chosen.as_deref() == Some(*id))
             .group(&plain)
             .build();
-        crate::support::widgets::name_control(&swatch, &gettextrs::gettext(*label));
+        crate::support::widgets::name_control(&swatch, &gettext(*label));
         swatch.add_css_class("tint-swatch");
         if let Some(class) = crate::appearance::tint_class(id) {
             swatch.add_css_class(&class);
@@ -65,10 +62,8 @@ fn color_group(room: &RoomObject) -> adw::PreferencesGroup {
     group
 }
 
-// A conversation with no skin class looks plain, even inside a skinned window.
 const PLAIN_SKIN: &str = crate::appearance::PLAIN_SKIN;
 
-// Row 0 follows the application setting. The other rows are skins.
 fn skin_choices() -> Vec<Option<&'static str>> {
     let mut choices = vec![None, Some(PLAIN_SKIN)];
     choices.extend(crate::appearance::SKIN_IDS.iter().map(|id| Some(*id)));
@@ -77,8 +72,8 @@ fn skin_choices() -> Vec<Option<&'static str>> {
 
 fn skin_group(room: &RoomObject) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Skin"))
-        .description(gettextrs::gettext(
+        .title(gettext("Skin"))
+        .description(gettext(
             "The look of the messages and the composer in this conversation. It stays on this device.",
         ))
         .build();
@@ -95,7 +90,7 @@ fn skin_group(room: &RoomObject) -> adw::PreferencesGroup {
         .unwrap_or(0);
 
     let row = adw::ComboRow::builder()
-        .title(gettextrs::gettext("Conversation skin"))
+        .title(gettext("Conversation skin"))
         .model(&names)
         .selected(u32::try_from(selected).unwrap_or(0))
         .build();
@@ -105,7 +100,7 @@ fn skin_group(room: &RoomObject) -> adw::PreferencesGroup {
             .get(usize::try_from(row.selected()).unwrap_or(0))
             .copied()
             .flatten();
-        crate::settings::set_room_skin(&room.room_id(), skin);
+        crate::settings::ROOM_SKIN.set(&room.room_id(), skin);
         repaint(&room.room_id());
     });
     group.add(&row);
@@ -121,19 +116,19 @@ struct BackgroundRows {
 }
 
 impl BackgroundRows {
-    // Without an image, the fit and fade rows are insensitive but stay visible.
     fn build(room_id: &str) -> Self {
-        let current = crate::settings::room_background(room_id).unwrap_or_default();
+        let current = crate::settings::ROOM_BACKGROUND
+            .get(room_id)
+            .unwrap_or_default();
         let has = !current.is_empty();
 
         let image_row = adw::ActionRow::builder()
-            .title(gettextrs::gettext("Picture"))
+            .title(gettext("Picture"))
             .subtitle(background_subtitle(&current))
-            // A file name can hold "&" or "<".
             .use_markup(false)
             .build();
         let choose = gtk::Button::builder()
-            .label(gettextrs::gettext("Choose…"))
+            .label(gettext("Choose…"))
             .valign(gtk::Align::Center)
             .build();
         let clear = gtk::Button::builder()
@@ -141,28 +136,28 @@ impl BackgroundRows {
             .valign(gtk::Align::Center)
             .visible(has)
             .build();
-        crate::support::widgets::name_control(&clear, &gettextrs::gettext("No picture"));
+        crate::support::widgets::name_control(&clear, &gettext("No picture"));
         clear.add_css_class("flat");
         image_row.add_suffix(&choose);
         image_row.add_suffix(&clear);
 
         let fits = gtk::StringList::new(&[]);
         for (_, label) in crate::appearance::FITS {
-            fits.append(&gettextrs::gettext(*label));
+            fits.append(&gettext(*label));
         }
-        let stored_fit = crate::settings::room_background_fit(room_id).unwrap_or_default();
+        let stored_fit = crate::settings::ROOM_BACKGROUND_FIT
+            .get(room_id)
+            .unwrap_or_default();
         let fit = adw::ComboRow::builder()
-            .title(gettextrs::gettext("Picture mode"))
+            .title(gettext("Picture mode"))
             .model(&fits)
             .selected(fit_position(&stored_fit))
             .sensitive(has)
             .build();
 
         let veil = adw::SwitchRow::builder()
-            .title(gettextrs::gettext("Fade the picture"))
-            .subtitle(gettextrs::gettext(
-                "Cover the picture with the window color",
-            ))
+            .title(gettext("Fade the picture"))
+            .subtitle(gettext("Cover the picture with the window color"))
             .active(crate::settings::room_background_veil(room_id))
             .sensitive(has)
             .build();
@@ -176,7 +171,7 @@ impl BackgroundRows {
         }
     }
 
-    // Holds the rows weakly: each row holds its own handler, so a strong reference would form a
+    // Hold the rows weakly: each row holds its own handler, so a strong reference would form a
     // cycle.
     fn shower(&self) -> std::rc::Rc<dyn Fn(&str)> {
         let (picture, fit, veil, clear) = (
@@ -212,12 +207,11 @@ fn show_background(
     clear.set_visible(has);
 }
 
-// The chosen image is copied into the user data directory, which lets it survive a restart even
-// when it came from a portal.
+// Copy the chosen image into the data directory, so a portal file survives a restart.
 fn background_group(room: &RoomObject) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(gettextrs::gettext("Background picture"))
-        .description(gettextrs::gettext(
+        .title(gettext("Background picture"))
+        .description(gettext(
             "A picture behind the messages in this conversation. It stays on this device.",
         ))
         .build();
@@ -229,8 +223,6 @@ fn background_group(room: &RoomObject) -> adw::PreferencesGroup {
     group
 }
 
-// Each change stores the choice, re-applies the room backgrounds and repaints every open tab of
-// the conversation. Handlers reach the rows only through [`BackgroundRows::shower`].
 fn connect_background_rows(room: &RoomObject, rows: &BackgroundRows) {
     let show = rows.shower();
     rows.fit.connect_selected_notify({
@@ -239,7 +231,7 @@ fn connect_background_rows(room: &RoomObject, rows: &BackgroundRows) {
             let fit = crate::appearance::FITS
                 .get(usize::try_from(row.selected()).unwrap_or(0))
                 .map_or("fill", |(id, _)| *id);
-            crate::settings::set_room_background_fit(&room.room_id(), Some(fit));
+            crate::settings::ROOM_BACKGROUND_FIT.set(&room.room_id(), Some(fit));
             paint_again(&room.room_id());
         }
     });
@@ -261,8 +253,8 @@ fn connect_background_rows(room: &RoomObject, rows: &BackgroundRows) {
         let room = room.clone();
         move |_| {
             let room_id = room.room_id();
-            drop_the_copy(crate::settings::room_background(&room_id).as_deref());
-            crate::settings::set_room_background(&room_id, None);
+            drop_the_copy(crate::settings::ROOM_BACKGROUND.get(&room_id).as_deref());
+            crate::settings::ROOM_BACKGROUND.set(&room_id, None);
             paint_again(&room_id);
             show("");
         }
@@ -276,7 +268,7 @@ fn paint_again(room_id: &str) {
 
 fn background_subtitle(path: &str) -> String {
     if path.is_empty() {
-        return gettextrs::gettext("No picture");
+        return gettext("No picture");
     }
     std::path::Path::new(path).file_name().map_or_else(
         || path.to_owned(),
@@ -284,7 +276,7 @@ fn background_subtitle(path: &str) -> String {
     )
 }
 
-// An unknown value (a newer build can write one) falls back to the first option.
+// A newer build can write an unknown value, which falls back to the first option.
 fn fit_position(fit: &str) -> u32 {
     let index = crate::appearance::FITS
         .iter()
@@ -293,7 +285,6 @@ fn fit_position(fit: &str) -> u32 {
     u32::try_from(index).unwrap_or(0)
 }
 
-// `done` receives the stored path: the new copy, or the previous one if saving failed.
 fn pick_background(
     anchor: &impl IsA<gtk::Widget>,
     room: &RoomObject,
@@ -305,8 +296,8 @@ fn pick_background(
     let anchor = anchor.as_ref().downgrade();
     crate::support::files::ask_one(
         parent.as_ref(),
-        &gettextrs::gettext("Choose a background picture"),
-        &crate::support::files::Kinds::new(&gettextrs::gettext("Pictures"), &["image/*"]),
+        &gettext("Choose a background picture"),
+        &crate::support::files::Kinds::new(&gettext("Pictures"), &["image/*"]),
         move |chosen| {
             let Some(at) = anchor.upgrade() else {
                 return;
@@ -334,13 +325,13 @@ fn keep_the_pick(
     let (room, file) = (room.clone(), file.clone());
     glib::spawn_future_local(async move {
         let room_id = room.room_id();
-        let old = crate::settings::room_background(&room_id);
-        // Keep the old copy until the new one is written. A failed write then changes nothing.
+        let old = crate::settings::ROOM_BACKGROUND.get(&room_id);
+        // Keep the old copy until the new one is written, so a failed write changes nothing.
         if let Some(path) = keep_a_copy(&room_id, &file).await {
             if old.as_deref() != Some(path.as_str()) {
                 drop_the_copy(old.as_deref());
             }
-            crate::settings::set_room_background(&room_id, Some(&path));
+            crate::settings::ROOM_BACKGROUND.set(&room_id, Some(&path));
             paint_again(&room_id);
             done(path);
         } else {
@@ -348,7 +339,7 @@ fn keep_the_pick(
             if let Some(anchor) = anchor.upgrade() {
                 crate::support::widgets::toast_near(
                     &anchor,
-                    &gettextrs::gettext("Couldn't save this picture."),
+                    &gettext("Couldn't save this picture."),
                 );
             }
             done(old.unwrap_or_default());
@@ -356,10 +347,7 @@ fn keep_the_pick(
     });
 }
 
-// Copies `file` into the app data directory, scaled down to the stored-image size limit.
-// `None` if the read or write fails. Scaling and writing run on the blocking pool.
 async fn keep_a_copy(room_id: &str, file: &gio::File) -> Option<String> {
-    // The copy is scaled down, but an image over the upload budget is still accepted.
     let (bytes, _) =
         crate::support::files::read_image_within(file, crate::support::files::CHOSEN_BUDGET)
             .await?;
@@ -376,7 +364,7 @@ async fn keep_a_copy(room_id: &str, file: &gio::File) -> Option<String> {
     .unwrap_or_default()
 }
 
-// Deletes only copies inside the backgrounds directory. A path outside it is the user's own file.
+// Delete only copies inside the backgrounds directory. A path outside it is the user's own file.
 fn drop_the_copy(path: Option<&str>) {
     let Some(path) = path else {
         return;
@@ -392,17 +380,16 @@ fn drop_the_copy(path: Option<&str>) {
 
 fn skin_label(choice: Option<&str>) -> String {
     match choice {
-        None => gettextrs::gettext("Follow the application"),
-        Some(PLAIN_SKIN) => gettextrs::gettext("GNOME"),
-        Some("breve") => gettextrs::gettext("Breve"),
-        Some("aero") => gettextrs::gettext("Aero"),
+        None => gettext("Follow the application"),
+        Some(PLAIN_SKIN) => gettext("GNOME"),
+        Some("breve") => gettext("Breve"),
+        Some("aero") => gettext("Aero"),
         Some(other) => other.to_owned(),
     }
 }
 
-// Repaints every tab of the conversation at once, which shows the change behind the dialog.
 fn pick(room: &RoomObject, color: Option<&str>) {
-    crate::settings::set_room_chat_colour(&room.room_id(), color);
+    crate::settings::ROOM_CHAT_COLOUR.set(&room.room_id(), color);
     repaint(&room.room_id());
 }
 
@@ -430,9 +417,9 @@ mod tests {
         }
         let _dirs = crate::test_support::isolate_user_dirs();
         skip_without_gtk!();
-        crate::settings::set_room_background("!amp:localhost", Some("/pictures/a&b<c>.png"));
+        crate::settings::ROOM_BACKGROUND.set("!amp:localhost", Some("/pictures/a&b<c>.png"));
         let rows = BackgroundRows::build("!amp:localhost");
-        crate::settings::set_room_background("!amp:localhost", None);
+        crate::settings::ROOM_BACKGROUND.set("!amp:localhost", None);
         assert!(!rows.image_row.uses_markup());
         assert_eq!(rows.image_row.subtitle().as_deref(), Some("a&b<c>.png"));
     }
@@ -440,11 +427,9 @@ mod tests {
     fn room_for_test() -> (matrix_sdk::test_utils::mocks::MatrixMockServer, RoomObject) {
         let context = glib::MainContext::new();
         let (server, room) = context.block_on(crate::test_support::on_runtime(async {
-            let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-            let room = crate::test_support::mock_joined_room(
-                &server,
-                matrix_sdk::ruma::room_id!("!look:localhost"),
-            )
+            let (server, room) = crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!(
+                "!look:localhost"
+            ))
             .await;
             (server, room)
         }));

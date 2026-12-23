@@ -1,8 +1,8 @@
-//! Signed-out messages group of the Security page has a switch for a dehydrated device (MSC3814)
-//! and a renew button. The page asks for the recovery key, uses it once and doesn't keep it.
+//! The page asks for the recovery key, uses it once and doesn't keep it.
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::SecurityPage;
 use crate::domain::dehydrated::{offered, standing, started_message};
@@ -18,7 +18,6 @@ impl SecurityPage {
             .connect_clicked(weak!(self as page, move |_| page.ask_dehydration_key()));
     }
 
-    /// Shown only when recovery is unlocked here and the homeserver supports dehydrated devices.
     pub(super) fn show_dehydrated(&self, recovery_ready: bool) {
         let client = self.client().filter(|_| recovery_ready);
         let Some(client) = client else {
@@ -79,15 +78,15 @@ impl SecurityPage {
 
     fn ask_dehydration_key(&self) {
         use crate::support::password_dialog as fields_of;
-        let entry = fields_of::password_row(&gettextrs::gettext("Recovery key"));
+        let entry = fields_of::password_row(&gettext("Recovery key"));
         let field = entry.clone();
         let page = self.downgrade();
         let dialog = crate::support::widgets::confirm_dialog(
-            &gettextrs::gettext("Receive Messages While Signed Out?"),
-            &gettextrs::gettext(
+            &gettext("Receive Messages While Signed Out?"),
+            &gettext(
                 "Breve uses your recovery key once and doesn't store it. Your homeserver then receives message keys for you while you're signed out.",
             ),
-            &gettextrs::gettext("Turn On"),
+            &gettext("Turn On"),
             adw::ResponseAppearance::Suggested,
             move || {
                 if let Some(page) = page.upgrade() {
@@ -107,11 +106,11 @@ impl SecurityPage {
     fn ask_dehydration_off(&self) {
         let page = self.downgrade();
         let dialog = crate::support::widgets::confirm_dialog(
-            &gettextrs::gettext("Stop Receiving Messages While Signed Out?"),
-            &gettextrs::gettext(
+            &gettext("Stop Receiving Messages While Signed Out?"),
+            &gettext(
                 "Deletes the offline device on your homeserver. Any unread message keys stored only there will be lost.",
             ),
-            &gettextrs::gettext("Turn Off"),
+            &gettext("Turn Off"),
             adw::ResponseAppearance::Destructive,
             move || {
                 if let Some(page) = page.upgrade() {
@@ -153,7 +152,6 @@ impl SecurityPage {
                 remember(&user, &result);
                 page.dehydration_started(result);
             },
-            // The device is on the homeserver, and the record stays valid here too.
             move |result| remember(&kept, &result),
         );
     }
@@ -195,7 +193,7 @@ impl SecurityPage {
         let message = match result {
             Ok(()) => {
                 crate::settings::DEHYDRATED_DEVICE_USER.set("");
-                gettextrs::gettext("Offline device removed from your homeserver.")
+                gettext("Offline device removed from your homeserver.")
             }
             Err(error) => {
                 tracing::warn!(%error, "failed to delete dehydrated device");

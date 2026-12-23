@@ -1,9 +1,5 @@
-//! Chat pane helpers: composer completion, Markdown wrapping, fenced-code extraction, receipts.
-
 use crate::models::ItemKind;
 
-/// Visible while hovered, or while its reaction popover is open, and a move into the popover
-/// doesn't close it.
 pub(super) fn actions_visible(hovered: bool, popover_open: bool) -> bool {
     hovered || popover_open
 }
@@ -16,8 +12,7 @@ pub(super) fn should_send_on_enter(shift: bool, ctrl: bool, send_on_enter: bool)
     }
 }
 
-/// Poll author, or a user who can redact others' events (MSC3381 permits both). On a stable
-/// poll a moderator's end counts once the timeline re-reads the poll's relations.
+/// MSC3381 lets the author or a user who can redact others' events end a poll.
 pub(super) fn can_end_poll(
     own_id: &str,
     poll: &crate::models::PollData,
@@ -51,8 +46,8 @@ pub(super) fn can_bot_ban(
         && sender_id != own_id
 }
 
-/// Returns `(mute, unmute)`, offered only on a sent message. `mute` is the sender's state, or
-/// `None` if the user can't change the sender's level.
+/// Returns `(mute, unmute)`. `mute` is the sender's state, or `None` if the user can't change the
+/// sender's level.
 pub(super) fn mute_offer(kind: ItemKind, has_event_id: bool, mute: Option<bool>) -> (bool, bool) {
     match mute {
         Some(muted) if kind == ItemKind::Message && has_event_id => (!muted, muted),
@@ -60,7 +55,7 @@ pub(super) fn mute_offer(kind: ItemKind, has_event_id: bool, mute: Option<bool>)
     }
 }
 
-/// Needs a sent message in the main timeline, as the room's marker doesn't apply to a thread.
+/// The room's read marker doesn't apply to a thread.
 pub(super) fn mark_unread_offer(sent: bool, in_thread: bool) -> bool {
     sent && !in_thread
 }
@@ -70,7 +65,6 @@ pub(super) fn pin_offer(sent: bool, can_pin: bool, pinned: bool) -> (bool, bool)
     (offered && !pinned, offered && pinned)
 }
 
-// Char counts fit an `f64` exactly. The names r, g, b and i are the usual ones.
 #[expect(clippy::cast_precision_loss, clippy::many_single_char_names)]
 pub(super) fn rainbow_html(s: &str) -> String {
     use std::fmt::Write as _;
@@ -94,8 +88,8 @@ pub(super) fn rainbow_html(s: &str) -> String {
     out
 }
 
-// A hue `h` is in [0, 360), which puts `hp` in [0, 6), and `to` clamps to [0, 255] before
-// the cast. The value can't truncate or lose its sign.
+// `h` is in [0, 360), so `hp` is in [0, 6), and `to` clamps to [0, 255]. The cast can't truncate or
+// lose sign.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -124,7 +118,6 @@ pub(super) enum CompletionKind {
     User,
     Room,
     Emoji,
-    /// User after `/invite`, which takes a plain user ID.
     Invitee,
 }
 
@@ -159,8 +152,8 @@ pub(super) fn emoji_matches(query: &str, limit: usize) -> Vec<(String, String)> 
     prefix
 }
 
-/// Makes a display name safe as remote text in a Markdown line. Drops characters with Markdown or
-/// HTML meaning, turns control characters into spaces and breaks `@room`. Empty if nothing is left.
+/// Makes a display name safe as remote text in Markdown: drops Markdown and HTML characters and
+/// breaks `@room`. Empty if nothing is left.
 pub(super) fn plain_label(name: &str) -> String {
     let kept: String = name
         .chars()
@@ -176,7 +169,7 @@ pub(super) fn plain_label(name: &str) -> String {
         .split_whitespace()
         .map(|word| {
             if word.trim_end_matches(|c: char| !c.is_alphanumeric()) == "@room" {
-                // Insert a word joiner to keep the text but break the room mention.
+                // The word joiner keeps the text but breaks the room mention.
                 word.replacen('@', "@\u{2060}", 1)
             } else {
                 word.to_owned()
@@ -205,7 +198,6 @@ pub(super) fn mention_link(prefix: &str, name: &str, id: &str) -> String {
     )
 }
 
-/// `existing` with `link` after it, separated by a space unless the text ends in one.
 pub(super) fn with_mention(existing: &str, link: &str) -> String {
     if existing.is_empty() || existing.ends_with(char::is_whitespace) {
         format!("{existing}{link}")
@@ -225,8 +217,7 @@ pub(super) fn mention_label(name: &str, id: &str) -> String {
 
 pub(super) use crate::support::chars::clip_text;
 
-/// For each index in `chars`, the first index at or after it holding a char in `stops`, or
-/// `chars.len()`. One pass answers every `[` in a long line, which keeps the scan linear.
+/// One pass answers every `[` in a long line, which keeps the scan linear.
 pub(super) fn next_stops(chars: &[char], stops: &[char]) -> Vec<usize> {
     let mut next = vec![chars.len(); chars.len()];
     let mut ahead = chars.len();
@@ -239,20 +230,16 @@ pub(super) fn next_stops(chars: &[char], stops: &[char]) -> Vec<usize> {
     next
 }
 
-/// Cheap pre-check from the text's first character and the word's first character.
-/// A plain word skips [`completion_query`].
 pub(super) fn may_complete(text_start: char, word_start: Option<char>) -> bool {
     text_start == '/' || matches!(word_start, Some('@' | '#' | ':'))
 }
 
-/// Kind, start offset and query of the token at the caret, or `None` if it can't be completed.
-/// Only the first word of a text that starts with a single `/` is a command.
 pub(super) fn completion_query(
     text: &str,
     cursor: usize,
 ) -> Option<(CompletionKind, usize, String)> {
-    // After `/invite `, each word is a user, with or without `@`. The parser needs the lowercase
-    // name, and the list opens for that name only.
+    // After `/invite `, each word is a user. The parser needs the lowercase name, so the list opens
+    // for that only.
     const INVITE: &str = "/invite ";
     let chars: Vec<char> = text.chars().collect();
     let cursor = cursor.min(chars.len());
@@ -272,7 +259,7 @@ pub(super) fn completion_query(
             query.trim_start_matches('@').to_owned(),
         ));
     }
-    // A first "/word" with the caret in it is a command, and "//" escapes the slash.
+    // `//` escapes the slash.
     if cursor > 0 && chars.first() == Some(&'/') && chars.get(1) != Some(&'/') {
         let word = &chars[1..cursor];
         if !word.iter().any(|c| c.is_whitespace()) {
@@ -293,16 +280,15 @@ pub(super) fn completion_query(
         _ => return None,
     };
     let query: String = chars[start + 1..cursor].iter().collect();
-    // A `:shortcode` needs two letters, else a bare `:` fills the list. A closed
-    // `:emoji:` token doesn't complete.
+    // A bare `:` would fill the list, and a closed `:emoji:` token must not complete.
     if kind == CompletionKind::Emoji && (query.chars().count() < 2 || query.contains(':')) {
         return None;
     }
     Some((kind, start, query))
 }
 
-/// Remote names go through [`plain_label`], which keeps them from ending the quote, link or
-/// mention. No angle brackets: `<name>` is a Markdown tag and `a href=...` would write one.
+/// Remote names must go through [`plain_label`]. No angle brackets: `<name>` is a Markdown tag and
+/// `a href=...` would write one.
 pub(super) fn quote_into(existing: &str, sender: &str, body: &str) -> String {
     let name = plain_label(sender);
     let lead = if name.is_empty() {
@@ -337,8 +323,7 @@ pub(super) fn quote_into(existing: &str, sender: &str, body: &str) -> String {
     out
 }
 
-/// Actions read "* name action" and the quote has no separate sender, so the name goes through
-/// [`plain_label`]. The asterisk is backslash-escaped, otherwise Markdown would make the line a
+/// The name goes through [`plain_label`]. The asterisk is escaped, else Markdown makes the line a
 /// list.
 pub(crate) fn quote_source(sender: &str, body: &str, action: bool) -> (String, String) {
     if !action {
@@ -353,8 +338,6 @@ pub(crate) fn quote_source(sender: &str, body: &str, action: bool) -> (String, S
     (String::new(), format!("\\{line}"))
 }
 
-// The keys of the bold, italic, strikethrough, code, underline and quote buttons, in that
-// order, shown in their tooltips. Each maps through `formatting_shortcut`.
 pub(super) const FORMAT_KEYS: [&str; 6] = [
     "<Control>b",
     "<Control>i",
@@ -371,20 +354,16 @@ pub(super) enum Formatting {
     Quote,
 }
 
-/// Alt, Super and Meta belong to window shortcuts, so a text key with one of them does nothing.
 pub(super) fn has_window_modifier(state: gtk::gdk::ModifierType) -> bool {
     use gtk::gdk::ModifierType as M;
     state.intersects(M::ALT_MASK | M::SUPER_MASK | M::META_MASK)
 }
 
-/// Enter accepts an open completion with no Shift, Ctrl, Super or Meta. Alt+Enter sends with the
-/// list closed and accepts when it is open.
 pub(super) fn accepts_completion(state: gtk::gdk::ModifierType) -> bool {
     use gtk::gdk::ModifierType as M;
     !state.intersects(M::SHIFT_MASK | M::CONTROL_MASK | M::SUPER_MASK | M::META_MASK)
 }
 
-/// Ctrl alone, with no Shift or window modifier, for the composer's own Ctrl keys.
 pub(super) fn plain_ctrl(state: gtk::gdk::ModifierType) -> bool {
     use gtk::gdk::ModifierType as M;
     state.contains(M::CONTROL_MASK) && !state.contains(M::SHIFT_MASK) && !has_window_modifier(state)
@@ -436,6 +415,7 @@ fn split_range(text: &str, start: usize, end: usize) -> (&str, &str, &str) {
     (&text[..from], &text[from..to], &text[to..])
 }
 
+/// `start`, `end` and the returned cursor count characters, not bytes.
 pub(super) fn wrap_selection(
     text: &str,
     start: usize,
@@ -501,7 +481,6 @@ pub(super) fn extract_code(body: &str) -> Option<(String, String)> {
     Some((text.trim().to_owned(), code))
 }
 
-/// Avatars to draw and the "+N" count of the rest. Past the slots, the last slot shows "+N".
 pub(super) fn receipt_display(readers: usize, slots: usize) -> (usize, Option<usize>) {
     if readers > slots {
         let shown = slots.saturating_sub(1);
@@ -514,7 +493,6 @@ pub(super) fn receipt_display(readers: usize, slots: usize) -> (usize, Option<us
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReceiptPlan {
     Skip,
-    /// Same readers but an avatar hasn't arrived, so retry only it. A rebuild refetches all.
     RetryPending,
     Rebuild,
 }

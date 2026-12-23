@@ -7,32 +7,22 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+mod common;
+use common::{files, root};
+
 fn files_with_strings(root: &Path) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
-    let mut stack = vec![root.join("src")];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            let marked = match path.extension().and_then(|e| e.to_str()) {
-                Some("rs") => holds_rust_call(&path),
-                Some("blp") => {
-                    std::fs::read_to_string(&path).is_ok_and(|text| text.contains("_(\""))
-                }
-                _ => false,
-            };
-            if marked {
-                found.insert(relative(root, &path));
-            }
+    let marked = |path: &PathBuf| {
+        if path.extension().is_some_and(|e| e == "blp") {
+            std::fs::read_to_string(path).is_ok_and(|text| text.contains("_(\""))
+        } else {
+            holds_rust_call(path)
         }
-    }
-    found
+    };
+    files(&root.join("src"), &["blp", "rs"])
+        .iter()
+        .filter(|path| marked(path))
+        .map(|path| relative(root, path))
+        .collect()
 }
 
 // Whether `path` calls `gettext` on a literal; the pattern's open bracket skips crate mentions.
@@ -59,10 +49,6 @@ fn listed(root: &Path) -> BTreeSet<String> {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(ToOwned::to_owned)
         .collect()
-}
-
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
 #[test]

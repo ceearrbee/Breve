@@ -1,6 +1,3 @@
-//! Syntax colors for a render off the GTK thread. The worker lists the blocks, the GTK thread
-//! colors them (the highlighter needs it), and the render reads this map.
-
 use std::collections::HashMap;
 
 use ruma_html::NodeRef;
@@ -9,12 +6,9 @@ const MAX_BLOCKS: usize = 32;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) enum CodeColors {
-    /// Highlight during the render, on the GTK thread.
     #[default]
     Live,
-    /// Plain monospace, for a one-line preview or reply line.
     Off,
-    /// Colored markup per `(language, code)` block, computed before the render.
     Given(std::sync::Arc<HashMap<(String, String), String>>),
 }
 
@@ -32,7 +26,6 @@ impl CodeColors {
     }
 }
 
-/// This runs on the worker, and the parse tree it builds can nest deeply.
 pub(crate) fn blocks_of(html: &str) -> Vec<(String, String)> {
     let parsed = crate::support::html::parse(html);
     parsed.sanitize();

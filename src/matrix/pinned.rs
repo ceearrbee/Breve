@@ -1,6 +1,3 @@
-//! Lists a room's pinned events with a timeline line each, and pins and unpins them. Lines come
-//! from an SDK timeline focused on the pinned events, which applies edits and describes media.
-
 use crate::domain::error_text::Failure;
 use futures_util::StreamExt;
 use matrix_sdk::ruma::events::relation::RelationType;
@@ -28,15 +25,12 @@ pub(crate) struct PinnedMessage {
     pub replies: u32,
     pub file: Option<(String, PinFile)>,
     pub body: String,
-    /// Sender's text after the newest edit, for Copy and Quote.
     pub text: String,
     pub has_words: bool,
     pub can_unpin: bool,
-    /// The room of a pin from before an upgrade. `None` for a pin of the room itself.
     pub earlier_room: Option<String>,
 }
 
-/// The verified earlier room's pins, left out if they don't load, then `room`'s.
 pub(crate) async fn pinned_with_earlier(room: &Room) -> Result<Vec<PinnedMessage>, String> {
     let earlier = async {
         let old = super::predecessor_above(room).await?;
@@ -52,7 +46,6 @@ pub(crate) async fn pinned_with_earlier(room: &Room) -> Result<Vec<PinnedMessage
     Ok(pins)
 }
 
-/// `Err` carries the reason, so a failure doesn't read as no pins.
 async fn pinned(room: &Room) -> Result<Vec<PinnedMessage>, String> {
     let timeline = room
         .timeline_builder()
@@ -70,17 +63,15 @@ async fn pinned(room: &Room) -> Result<Vec<PinnedMessage>, String> {
         .filter_map(|item| pinned_message(item.as_event()?))
         .map(|pin| PinnedMessage { can_unpin, ..pin })
         .collect();
-    // Drop the timeline so no subscription outlives the answer.
     drop(timeline);
     Ok(pinned)
 }
 
 const PIN_LOAD_LIMIT: std::time::Duration = std::time::Duration::from_secs(8);
-// A quiet this long ends the wait, so a pin the user can't see doesn't stall the list.
 const PIN_LOAD_QUIET: std::time::Duration = std::time::Duration::from_millis(1500);
 const PIN_FIRST_QUIET: std::time::Duration = std::time::Duration::from_secs(3);
 
-// The SDK loads pinned events in its own task. Early items can be empty or stale.
+// Early items of the SDK's pin load can be empty or stale.
 async fn settled_items(
     room: &Room,
     timeline: &matrix_sdk_ui::Timeline,
@@ -107,8 +98,7 @@ async fn settled_items(
     items
 }
 
-// With nothing loaded the wait runs the full limit, even after a change, so a slow load doesn't
-// read as no pins.
+// With nothing loaded the wait runs the full limit, so a slow load doesn't read as no pins.
 fn quiet_for(changed: bool, loaded_any: bool) -> std::time::Duration {
     if !loaded_any {
         PIN_LOAD_LIMIT
@@ -134,7 +124,6 @@ fn covers(have: &[String], wanted: &[String]) -> bool {
     have.len() == wanted.len() && wanted.iter().all(|id| have.contains(id))
 }
 
-// `None` for an event with no ID, such as a local echo.
 fn pinned_message(event: &matrix_sdk_ui::timeline::EventTimelineItem) -> Option<PinnedMessage> {
     let content = event.content();
     let sender = super::names::sender_name(event);
@@ -190,7 +179,6 @@ pub(crate) fn pin_order(room: &Room) -> Vec<String> {
         .collect()
 }
 
-/// Puts `event_id` back after the last earlier pin of `before` that is still pinned.
 pub(crate) fn restored_order(before: &[String], now: &[String], event_id: &str) -> Vec<String> {
     let mut order: Vec<String> = now.iter().filter(|id| *id != event_id).cloned().collect();
     let earlier = before
@@ -203,7 +191,6 @@ pub(crate) fn restored_order(before: &[String], now: &[String], event_id: &str) 
     order
 }
 
-/// Re-pins at the old place in `before` (the Undo of an unpin) by writing the whole list.
 pub(crate) async fn pin(room: &Room, event_id: &str, before: &[String]) -> Result<(), Failure> {
     OwnedEventId::try_from(event_id).map_err(|_| Failure::text("invalid event id"))?;
     let _turn = pins_turn(room).await;
@@ -211,7 +198,7 @@ pub(crate) async fn pin(room: &Room, event_id: &str, before: &[String]) -> Resul
     send_pins(room, &order).await
 }
 
-/// Pin changes per room run one at a time. Concurrent pins both apply.
+/// Pin changes per room run one at a time, so concurrent pins both apply.
 pub(crate) async fn pin_last(room: &Room, event_id: &str) -> Result<(), Failure> {
     OwnedEventId::try_from(event_id).map_err(|_| Failure::text("invalid event id"))?;
     let _turn = pins_turn(room).await;
@@ -250,7 +237,6 @@ pub(crate) async fn unpin(room: &Room, event_id: &str) -> Result<(), Failure> {
     send_pins(room, &kept).await
 }
 
-// A failed read keeps its typed error so the toast can say why.
 async fn held_pins(room: &Room) -> Result<Vec<String>, Failure> {
     use matrix_sdk::ruma::events::room::pinned_events::RoomPinnedEventsEventContent;
     use matrix_sdk::ruma::events::StateEventType;
@@ -258,7 +244,7 @@ async fn held_pins(room: &Room) -> Result<Vec<String>, Failure> {
     let Some(raw) = raw.filter(|raw| !raw.is_empty()) else {
         return Ok(Vec::new());
     };
-    // A serde error's text quotes the content. It goes to no log.
+    // A serde error's text quotes the content, so it goes to no log.
     let content: RoomPinnedEventsEventContent =
         serde_json::from_value(serde_json::Value::Object(raw)).map_err(|error| {
             Failure::text(format!("the pins do not parse: {:?}", error.classify()))
@@ -266,9 +252,8 @@ async fn held_pins(room: &Room) -> Result<Vec<String>, Failure> {
     Ok(content.pinned.iter().map(ToString::to_string).collect())
 }
 
-/// One line for pinned message `event_id`: its plain text after the last edit, or "* name action"
-/// for an emote. The name comes from the store and no member is requested. The event cache
-/// (decrypted) is read before the homeserver. `None` if the message is gone or unreadable.
+/// The name comes from the store and no member is requested. `None` if the message is gone or
+/// unreadable.
 pub(crate) async fn preview_of(
     room: &Room,
     event_id: &matrix_sdk::ruma::EventId,
@@ -289,7 +274,6 @@ fn shown_line(sender: &str, text: &str, action: bool) -> String {
     }
 }
 
-// The original event carries no edits. They come from the cache or the homeserver.
 async fn message_line(
     room: &Room,
     event_id: &matrix_sdk::ruma::EventId,
@@ -308,18 +292,16 @@ async fn message_line(
     (!line.is_empty()).then_some((original.sender, line, action))
 }
 
-/// The pins of `room` after those of its verified earlier room, now and on each change.
 pub(crate) fn watch_pinned_ids(room: Room) -> mpsc::UnboundedReceiver<Vec<String>> {
     let (tx, rx) = mpsc::unbounded_channel();
     crate::support::runtime::spawn_detached(async move {
-        // The lookup of the earlier room can wait for the homeserver.
         let mut last = pin_order(&room);
         if tx.send(last.clone()).is_err() {
             return;
         }
         let earlier = super::predecessor_above(&room).await;
         let rooms: Vec<Room> = earlier.into_iter().chain([room]).collect();
-        // Subscribe before reading the current IDs so no change in between is lost.
+        // Subscribe before reading the IDs, or a change is lost.
         let mut changes = futures_util::stream::select_all(
             rooms
                 .iter()

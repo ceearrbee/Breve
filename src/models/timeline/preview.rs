@@ -1,11 +1,7 @@
-//! Link preview cards from the homeserver's `preview_url` endpoint, with a per-homeserver
-//! verdict on whether the endpoint exists.
-
 use super::mapping::*;
 use super::*;
 use crate::matrix::media_limiter::under_media_limiter;
 
-/// An `OpenGraph` link preview pulled from the homeserver's `preview_url` endpoint.
 pub(crate) struct PreviewData {
     pub(crate) url: String,
     pub(crate) title: String,
@@ -13,44 +9,34 @@ pub(crate) struct PreviewData {
     pub(crate) image_bytes: Option<Vec<u8>>,
 }
 
-/// Synapse returns 404 for a URL it can't preview. One 404 proves nothing. `Unsupported`
-/// needs [`MISSES_BEFORE_UNSUPPORTED`] misses in a row, from that many sites.
+/// Synapse returns 404 for a URL it can't preview, so one 404 doesn't prove the endpoint is
+/// missing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum PreviewSupport {
-    /// Never probed, or only ambiguous failures so far.
     Unknown,
     Supported,
-    /// Enough misses in a row. Stop asking this homeserver.
     Unsupported,
 }
 
-/// Sites that must 404 in a row before the endpoint counts as missing. The sender chooses the
-/// links. Many links on one site count once.
+/// The sender chooses the links, so many links on one site count once.
 pub(super) const MISSES_BEFORE_UNSUPPORTED: usize = 8;
 
-/// A few dead links can look like a missing endpoint, and anyone can send a message that
-/// makes them. `Unsupported` expires, and the client asks again.
 pub(super) const UNSUPPORTED_TTL: std::time::Duration = std::time::Duration::from_mins(10);
 
 type Verdict = (PreviewSupport, std::time::Instant);
 
-// Definitive answers per homeserver. [`PreviewSupport::Unknown`] means no entry. This and
-// the two stores below last for one session.
 static PREVIEW_SUPPORT: crate::support::session_scope::Scoped<
     std::collections::HashMap<String, Verdict>,
 > = crate::support::session_scope::Scoped::new(std::collections::HashMap::new);
 
-// Sites that missed in a row, per homeserver. A success resets it.
 static PREVIEW_MISSES: crate::support::session_scope::Scoped<
     std::collections::HashMap<String, std::collections::HashSet<String>>,
 > = crate::support::session_scope::Scoped::new(std::collections::HashMap::new);
 
-// One lock per homeserver. Many visible links send one first probe. Holds a finished flag.
 static PROBE_LOCKS: crate::support::session_scope::Scoped<
     std::collections::HashMap<String, Arc<tokio::sync::Mutex<bool>>>,
 > = crate::support::session_scope::Scoped::new(std::collections::HashMap::new);
 
-/// Drops an `Unsupported` verdict older than [`UNSUPPORTED_TTL`], along with the misses behind it.
 pub(super) fn preview_support(homeserver: &str) -> PreviewSupport {
     let mut verdicts = memo();
     match verdicts.get(homeserver).copied() {
@@ -65,7 +51,6 @@ pub(super) fn preview_support(homeserver: &str) -> PreviewSupport {
     }
 }
 
-/// Returns `true` if the verdict changed. The caller logs once.
 pub(super) fn record_preview_support(homeserver: &str, support: PreviewSupport) -> bool {
     if support == PreviewSupport::Unknown {
         return false;
@@ -74,7 +59,7 @@ pub(super) fn record_preview_support(homeserver: &str, support: PreviewSupport) 
     before.map(|(support, _)| support) != Some(support)
 }
 
-/// Tolerates a poisoned lock. The map holds no invariant, and an `Unknown` read only probes again.
+/// The map holds no invariant, so a poisoned lock is tolerated.
 pub(super) fn memo() -> std::sync::MutexGuard<'static, std::collections::HashMap<String, Verdict>> {
     PREVIEW_SUPPORT.lock()
 }
@@ -84,7 +69,6 @@ pub(super) fn probe_lock(homeserver: &str) -> Arc<tokio::sync::Mutex<bool>> {
     map.entry(homeserver.to_owned()).or_default().clone()
 }
 
-// A link with no site counts as one site.
 fn link_site(url: &str) -> String {
     url::Url::parse(url)
         .ok()
@@ -92,8 +76,6 @@ fn link_site(url: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Returns `Unsupported` after [`MISSES_BEFORE_UNSUPPORTED`] sites miss in a row. `Unknown`
-/// means only that this link has no preview.
 pub(super) fn note_preview_miss(homeserver: &str, site: &str) -> PreviewSupport {
     let mut misses = PREVIEW_MISSES.lock();
     let sites = misses.entry(homeserver.to_owned()).or_default();
@@ -116,9 +98,8 @@ pub(super) fn is_not_found(error: &matrix_sdk::Error) -> bool {
     matches!(error.client_api_error_kind(), Some(ErrorKind::NotFound))
 }
 
-/// While the verdict is `Unknown`, hold the lock and check again. One caller probes and the
-/// others read its verdict. A first probe that ends with no verdict (a timeout, a 5xx)
-/// releases the lock, and later probes run in parallel.
+/// A first probe that ends with no verdict (a timeout, a 5xx) releases the lock, and later probes
+/// run in parallel.
 pub(super) async fn with_probe_lock<T, F, Fut>(
     homeserver: &str,
     probe: F,
@@ -141,7 +122,6 @@ where
             *probed = true;
             result
         }
-        // A verdict arrived during the wait, or the first probe gave none.
         PreviewSupport::Supported | PreviewSupport::Unknown => {
             drop(probed);
             probe().await
@@ -149,7 +129,6 @@ where
     }
 }
 
-/// `Media::get_media_preview` picks the endpoint. The answer is recorded as a verdict.
 /// An advertised endpoint can still return 404 for every link.
 pub(super) async fn request_preview(
     client: &matrix_sdk::Client,
@@ -167,7 +146,6 @@ pub(super) async fn request_preview(
             if !is_not_found(&error) {
                 return Err(error);
             }
-            // "Not found" means this link has no preview. Only a streak means no endpoint.
             if note_preview_miss(homeserver, &site) == PreviewSupport::Unsupported
                 && record_preview_support(homeserver, PreviewSupport::Unsupported)
             {
@@ -181,8 +159,6 @@ pub(super) async fn request_preview(
     }
 }
 
-/// Runs under the shared media limiter. A preview spends the same rate-limit budget, and opening
-/// a room requests one per link.
 pub(super) async fn fetch_preview_raw(
     client: &matrix_sdk::Client,
     url: String,
@@ -209,17 +185,18 @@ pub(super) fn preview_image(data: &serde_json::Value) -> Option<matrix_sdk::ruma
     uri.is_valid().then_some(uri)
 }
 
-/// Returns `None` if the server has no usable preview (no title and no image). The error
-/// holds no part of `url`, which is message text.
+/// The error holds no part of `url`, which is message text.
 pub(crate) async fn fetch_preview_data(
     client: &matrix_sdk::Client,
     url: String,
 ) -> Result<Option<PreviewData>, String> {
+    if crate::support::parent_lock::blocks(crate::domain::parental::Limit::LinkPreviews) {
+        return Ok(None);
+    }
     let raw = fetch_preview_raw(client, url.clone())
         .await
         .map_err(|error| crate::support::net::describe_sdk(&error))?;
     let Some(raw) = raw else {
-        // With no homeserver preview, a video link may use the site's own thumbnail if allowed.
         return Ok(direct_video_preview(&url).await);
     };
     let data: serde_json::Value = serde_json::from_str(raw.get()).unwrap_or_default();
@@ -237,17 +214,7 @@ pub(crate) async fn fetch_preview_data(
         return Ok(None);
     }
 
-    let image_bytes = match image_mxc {
-        Some(mxc) => {
-            let request = MediaRequestParameters {
-                source: MediaSource::Plain(mxc),
-                format: MediaFormat::File,
-            };
-            // `fetch_image` keeps a failure memo. A broken `og:image` isn't fetched again.
-            avatar::fetch_image(client, &request).await
-        }
-        None => None,
-    };
+    let image_bytes = mxc_image(client, image_mxc).await;
 
     Ok(Some(PreviewData {
         url,
@@ -257,30 +224,30 @@ pub(crate) async fn fetch_preview_data(
     }))
 }
 
-/// A bundled preview supplies only the image, and the homeserver fetches no page.
+async fn mxc_image(
+    client: &matrix_sdk::Client,
+    mxc: Option<matrix_sdk::ruma::OwnedMxcUri>,
+) -> Option<Vec<u8>> {
+    let request = MediaRequestParameters {
+        source: MediaSource::Plain(mxc?),
+        format: MediaFormat::File,
+    };
+    avatar::fetch_image(client, &request).await
+}
+
 pub(crate) async fn bundled_data(
     client: &matrix_sdk::Client,
     found: super::bundled_preview::Bundled,
 ) -> PreviewData {
-    let image_bytes = match found.image {
-        Some(mxc) => {
-            let request = MediaRequestParameters {
-                source: MediaSource::Plain(matrix_sdk::ruma::OwnedMxcUri::from(mxc)),
-                format: MediaFormat::File,
-            };
-            avatar::fetch_image(client, &request).await
-        }
-        None => None,
-    };
+    let image_mxc = found.image.map(matrix_sdk::ruma::OwnedMxcUri::from);
     PreviewData {
         url: found.url,
         title: found.title,
         description: found.description,
-        image_bytes,
+        image_bytes: mxc_image(client, image_mxc).await,
     }
 }
 
-/// `None` unless the user allows it, the link is a known video page and the thumbnail downloads.
 pub(super) async fn direct_video_preview(url: &str) -> Option<PreviewData> {
     if !crate::settings::VIDEO_THUMBNAILS_DIRECT.get() {
         return None;
@@ -298,13 +265,10 @@ pub(super) async fn direct_video_preview(url: &str) -> Option<PreviewData> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PreviewStep {
     Fetch,
-    /// A card or request for this link already exists.
     Keep,
-    /// The message no longer has a link, so drop the card.
     Release,
 }
 
-/// `asked` is the link a card was requested for, and an edit to a new link requests again.
 pub(crate) fn preview_step(asked: Option<&str>, now: Option<&str>) -> PreviewStep {
     match (asked, now) {
         (_, None) => PreviewStep::Release,

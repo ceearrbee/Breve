@@ -1,7 +1,5 @@
-//! Sample conversation at the top of the Appearance page, drawn with the real styling. The rows
-//! below are the control and the sample has no accessible name.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use crate::domain::space_color::{sender_color_index, SENDER_COLOR_CLASSES, SENDER_RING_CLASSES};
 use crate::settings::MessageStyle;
@@ -16,8 +14,6 @@ struct Line {
     own: bool,
 }
 
-// Two senders, one with a run of two lines, plus one own line. The run shows grouping, and the
-// own line shows the own-messages side.
 const SAMPLE: [Line; 3] = [
     Line {
         sender_id: "@sam:example.org",
@@ -45,7 +41,6 @@ const SAMPLE: [Line; 3] = [
     },
 ];
 
-/// A changed style key calls [`refresh`] on it.
 pub(crate) fn build() -> gtk::Box {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
     card.add_css_class("card");
@@ -63,8 +58,6 @@ pub(crate) fn refresh(card: &gtk::Box) {
         crate::settings::message_style(),
         crate::settings::OWN_MESSAGES_ON_RIGHT.get(),
     );
-    // The conversation half of a skin paints only under its room skin class. The sample is in no
-    // tab and takes the app skin's class.
     for id in crate::appearance::SKIN_IDS {
         card.remove_css_class(&format!("room-skin-{id}"));
     }
@@ -76,13 +69,11 @@ pub(crate) fn refresh(card: &gtk::Box) {
     }
 }
 
-// The caller reads the settings. Only the message style needs a class swap (as
-// `ChatView::apply_message_style` does), while appearance keys apply app-wide.
+// Only the message style needs a class swap. Appearance keys apply app-wide.
 fn render(card: &gtk::Box, style: MessageStyle, own_right: bool) {
     crate::support::widgets::empty_box(card);
     let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
     list.add_css_class("message-list");
-    // Use the timeline's container classes so one set of CSS rules styles both.
     if let Some(class) = crate::chat::list_class(style) {
         list.add_css_class(class);
     }
@@ -129,7 +120,7 @@ fn row(line: &Line, style: MessageStyle, own_right: bool) -> gtk::Box {
         own_right,
         crate::settings::line_width(),
     );
-    let body = gtk::Label::new(Some(&gettextrs::gettext(line.body)));
+    let body = gtk::Label::new(Some(&gettext(line.body)));
     body.add_css_class("msg-body");
     body.set_wrap(true);
     body.set_xalign(0.0);
@@ -140,7 +131,6 @@ fn row(line: &Line, style: MessageStyle, own_right: bool) -> gtk::Box {
     row
 }
 
-// Avatar gutter, the time column of the warm style, or the IRC gutter of "HH:MM nick".
 fn gutter(
     line: &Line,
     style: MessageStyle,
@@ -149,7 +139,7 @@ fn gutter(
     color: usize,
 ) -> gtk::Widget {
     if style == MessageStyle::Irc {
-        let nick = gtk::Label::new(Some(&gettextrs::gettext(line.sender)));
+        let nick = gtk::Label::new(Some(&gettext(line.sender)));
         nick.add_css_class("caption");
         nick.add_css_class("gutter-time");
         nick.add_css_class("message-sender");
@@ -158,11 +148,9 @@ fn gutter(
         nick.set_size_request(plan.gutter, -1);
         return nick.upcast();
     }
-    // Fixed width, matching `avatar_gutter` in `chat_row.blp`. A continuing line hides the
-    // avatar and keeps the column.
+    // Fixed width, matching `avatar_gutter` in `chat_row.blp`.
     let column = avatar_column(plan.gutter);
     if plan.avatar_beside_name {
-        // In the warm style each line has its time. The leader's shows and the rest show on hover.
         let time = gtk::Label::new(Some(line.time));
         for class in ["dimmed", "caption", "numeric", "gutter-time"] {
             time.add_css_class(class);
@@ -194,15 +182,13 @@ fn avatar(line: &Line, leader: bool, size: i32, color: usize) -> adw::Avatar {
 }
 
 fn sender_label(line: &Line, color: usize) -> gtk::Label {
-    let label = gtk::Label::new(Some(&gettextrs::gettext(line.sender)));
+    let label = gtk::Label::new(Some(&gettext(line.sender)));
     label.add_css_class("message-sender");
     label.add_css_class(sender_class(line, color));
     label.set_xalign(0.0);
     label
 }
 
-// Your own name reads as the accent and everyone else takes a stable hash color, as in a real
-// row.
 fn sender_class(line: &Line, color: usize) -> &'static str {
     if line.own {
         "own"

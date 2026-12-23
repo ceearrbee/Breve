@@ -1,5 +1,3 @@
-//! Stamps for async work: bump on start, compare when the result returns.
-
 use std::cell::Cell;
 
 #[derive(Debug, Default)]
@@ -10,7 +8,6 @@ impl Generation {
         Self(Cell::new(0))
     }
 
-    /// Starts new work and returns its stamp. Work with an older stamp is stale.
     pub(crate) fn bump(&self) -> u64 {
         let next = self.0.get().wrapping_add(1);
         self.0.set(next);
@@ -26,7 +23,6 @@ impl Generation {
     }
 }
 
-/// A [`Generation`] that any thread can bump, for a static that a worker reads.
 #[derive(Debug, Default)]
 pub(crate) struct SharedGeneration(std::sync::atomic::AtomicU64);
 
@@ -51,12 +47,10 @@ impl SharedGeneration {
 }
 
 thread_local! {
-    // Stamp of the latest open the user asked for (hit, row, jump, link, notification, switcher
-    // pick or join click). Tabs and the application share it.
+    // Tabs and the application share this stamp.
     static OPENS: Generation = Generation::default();
 }
 
-/// Starts an open that moves the room view and returns its stamp. Older opens become stale.
 pub(crate) fn start_open() -> u64 {
     OPENS.with(Generation::bump)
 }
@@ -65,8 +59,8 @@ pub(crate) fn is_latest_open(stamp: u64) -> bool {
     OPENS.with(|opens| opens.is_current(stamp))
 }
 
-/// Stamp of the latest open. Work that an open starts without a click of its own (a walk)
-/// takes it, and a later open retires it.
+/// Work that an open starts without a click of its own takes this stamp, and a later open retires
+/// it.
 pub(crate) fn latest_open() -> u64 {
     OPENS.with(Generation::current)
 }
@@ -75,14 +69,12 @@ thread_local! {
     static OPEN_SELECTS: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Runs `select`, a tab selection made by an open. A switch inside it retires no stamp.
 pub(crate) fn select_for_open<T>(select: impl FnOnce() -> T) -> T {
     let _hold = hold_selects();
     select()
 }
 
-/// While held, a tab switch starts no stamp. A tab move that GTK finishes after the call
-/// (such as a drop) keeps the hold until the next idle.
+/// A tab move that GTK finishes after the call (such as a drop) keeps the hold until the next idle.
 #[must_use = "the hold ends when it drops"]
 pub(crate) struct SelectHold(());
 
@@ -97,9 +89,6 @@ pub(crate) fn hold_selects() -> SelectHold {
     SelectHold(())
 }
 
-/// A tab strip's selection changed. A user switch to a tab (click, key or close) starts a new
-/// stamp. A switch inside [`select_for_open`] or a [`SelectHold`], or to no tab, starts none.
-/// Returns whether one started.
 pub(crate) fn tab_switched(selected: bool) -> bool {
     if !selected || OPEN_SELECTS.with(Cell::get) > 0 {
         return false;

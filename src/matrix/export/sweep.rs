@@ -1,17 +1,14 @@
-//! Sweeps stale `.<name>.partial` export folders (with the [`MARK`] file) and `.breve-*.partial`
-//! staging files. A live export's folder stays, and a folder from another process counts as fresh.
+//! A live export's folder stays, and a folder from another process counts as fresh.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-/// Quiet time after which no live export can own a folder. A live export adds a file at least
-/// once per download, and the upload limit bounds a download.
+/// A live export adds a file at least once per download, and the upload limit bounds a download.
 pub(super) const STALE_AFTER: Duration = Duration::from_hours(24);
 
-/// Marks a folder as an export's. Folders from other tools lack it, and a sweep leaves them
-/// alone.
+/// The sweep leaves folders without this mark alone, as other tools made them.
 pub(super) const MARK: &str = ".breve-export-folder";
 
 static LIVE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
@@ -41,8 +38,7 @@ pub(super) fn is_partial_name(name: &str) -> bool {
     name.len() > ".partial".len() + 1 && name.starts_with('.') && name.ends_with(".partial")
 }
 
-/// Matches `.breve-<mark>.partial`, the file a write of this app stages beside its target. A user's
-/// own file ending in `.partial` stays. Every staging name starts with the mark.
+/// Matches only this app's staging files. A user's own file ending in `.partial` stays.
 pub(super) fn is_staging_name(name: &str) -> bool {
     use crate::support::paths::{STAGING_PREFIX, STAGING_SUFFIX};
     name.strip_prefix(STAGING_PREFIX)
@@ -50,15 +46,12 @@ pub(super) fn is_staging_name(name: &str) -> bool {
         .is_some_and(|middle| !middle.is_empty())
 }
 
-/// A future time is not stale.
 pub(super) fn is_stale(newest: SystemTime, now: SystemTime) -> bool {
     now.duration_since(newest)
         .is_ok_and(|age| age >= STALE_AFTER)
 }
 
-/// Removes each plain file in a stale export folder of `parent`, then the folder if it is empty.
-/// Symbolic links and anything besides plain files stay. A stale staging file of `parent` goes too.
-/// Failures are logged, never returned.
+/// Symbolic links and anything besides plain files stay.
 pub(super) fn sweep(parent: &Path, now: SystemTime) {
     let Ok(entries) = std::fs::read_dir(parent) else {
         return;
@@ -86,7 +79,6 @@ pub(super) fn sweep(parent: &Path, now: SystemTime) {
     }
 }
 
-// A link, a folder and a file that can't be read stay.
 fn remove_stale_file(path: &Path, now: SystemTime) {
     let stale = std::fs::symlink_metadata(path)
         .ok()

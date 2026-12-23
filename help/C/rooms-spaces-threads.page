@@ -15,8 +15,10 @@
     <title>Rooms</title>
     <p>Rooms are group conversations, while direct messages are private rooms
     with one other person. To create a room, press <gui>+</gui> in the buddy
-    list and choose <gui>New Room…</gui>, then set a name (plus an optional
-    topic, <gui>Picture</gui>, and public <gui>Address</gui>). To browse public
+    list and choose <gui>New Room…</gui>, then set a name, an optional
+    <gui>Picture</gui>, and whether the room is <gui>Public</gui>. <gui>More
+    Options</gui> holds the topic, the public <gui>Address</gui>, encryption and
+    the space. To browse public
     rooms, press <gui>+</gui> and choose <gui>Join a Room…</gui>.</p>
   </section>
 
@@ -36,9 +38,10 @@
     MatrixRooms.info (which you can toggle under <gui>Room listings</gui> on
     the <gui>Privacy and Network</gui> page of Settings).</p>
 
-    <p>Use <gui>All</gui>, <gui>Rooms</gui>, <gui>Spaces</gui>, <gui>Sort</gui>,
-    and <gui>Filters</gui> (for peekable rooms, guest access, or hiding
-    upgraded rooms). Filters apply to the rooms loaded so far. A dot on a menu
+    <p>Use <gui>All</gui>, <gui>Rooms</gui>, <gui>Spaces</gui>, and
+    <gui>Sort</gui>. With <gui>Show advanced options</gui> on in Settings,
+    Advanced, <gui>Filters</gui> narrows the list to peekable rooms or rooms with
+    guest access, or hides upgraded rooms. Filters apply to the rooms loaded so far. A dot on a menu
     means a filter is active.</p>
 
     <p>The details pane shows the room's picture, name, address, member count,
@@ -126,7 +129,7 @@
     <gui>Spaces</gui> section shows which spaces a room belongs to, lets you
     <gui>Make Main Space</gui>, <gui>Remove from Space…</gui>, or <gui>Add to
     Space…</gui>, and updates space links automatically when you upgrade a
-    room. Note that <gui>Mark All as Read</gui> and <gui>Room Notifications</gui> also cover sub-spaces (leaving direct messages alone), while
+    room. <gui>Mark All as Read</gui> and <gui>Room Notifications</gui> also cover sub-spaces (leaving direct messages alone), while
     <gui>Leave Space…</gui> doesn't touch sub-spaces.</p>
   </section>
 
@@ -173,7 +176,7 @@
     <list>
       <item><p>In the Rooms section on Home.</p></item>
       <item><p>Directly in the buddy list by setting <gui>Group by</gui> to
-      <gui>Space</gui> on the <gui>Layout</gui> page of Settings.</p></item>
+      <gui>Space</gui> on the <gui>Buddy List</gui> page of Settings.</p></item>
     </list>
   </section>
 
@@ -249,7 +252,6 @@
 
     <p>When a ban or rule matches, <gui>Decline and Block</gui> is highlighted
     first, and <gui>Decline All…</gui> clears the whole <gui>Possible Spam</gui>
-    group at once. Breve never declines or blocks automatically. You always
-    decide.</p>
+    group at once. Breve never declines or blocks automatically.</p>
   </section>
 </page>

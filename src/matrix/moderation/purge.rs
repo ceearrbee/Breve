@@ -1,6 +1,6 @@
-//! Kick or ban that also asks the homeserver to delete the user's messages: open MSC4293,
-//! `org.matrix.msc4293.redact_events`, sent as raw state (the SDK has no field for it). Synapse
-//! drops it unless an experimental option is on, so the UI checks the field and one message first.
+//! Open MSC4293 `org.matrix.msc4293.redact_events`, sent as raw state (the SDK has no field for
+//! it). Synapse drops it unless an experimental option is on, so the UI checks the field and one
+//! message first.
 
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::StateEventType;
@@ -19,9 +19,7 @@ pub(crate) enum FlagOutcome {
     #[default]
     NotAsked,
     Applied,
-    /// The member event kept the field but no message proves the deletion.
     Carried,
-    /// The homeserver dropped the field or took no member event.
     Unsupported,
 }
 
@@ -78,7 +76,7 @@ pub(crate) async fn remove_with_redaction(
             return Err(error.into());
         }
         // A lost answer can follow a change the homeserver made, and a second kick of someone who
-        // left is refused, so this reads the state first.
+        // left is refused, so read the state first.
         let now = member_content(room, user).await;
         if !applied(now.as_ref(), action) {
             tracing::warn!(%error, "failed to send member event with redaction field");

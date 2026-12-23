@@ -1,8 +1,6 @@
-//! Gallery cell and list row, both bound to the same [`FileObject`].
-//! The thumbnail fetch starts only once the cell comes into view.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::item::{FileObject, CELL_PX};
 use super::RoomFilesView;
@@ -80,8 +78,6 @@ pub(super) fn list(view: &RoomFilesView) -> gtk::SignalListItemFactory {
     factory
 }
 
-/// The kind icon with the thumbnail over it in one square. Cells keep their size as thumbnails
-/// arrive. The picture hides until it has pixels.
 #[derive(Clone)]
 pub(super) struct Thumb {
     pub(super) frame: gtk::Overlay,
@@ -117,7 +113,6 @@ impl Thumb {
     }
 }
 
-/// List row of the files and links lists: thumbnail, then name over a dim detail line.
 #[derive(Clone)]
 pub(super) struct FileRow {
     pub(super) root: gtk::Box,
@@ -163,7 +158,6 @@ impl FileRow {
     }
 }
 
-// Only a gallery cell has `show`. A hidden file in the list keeps its icon.
 fn bind_thumbnail(
     view: &RoomFilesView,
     file: &FileObject,
@@ -204,15 +198,11 @@ fn bind_thumbnail(
     }
 }
 
-// Sits over a thumbnail the media preview settings hide. A click shows the file the cell holds at
-// that time.
 fn show_button(view: &RoomFilesView, item: &gtk::ListItem) -> gtk::Button {
     let show = gtk::Button::builder()
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Center)
-        .tooltip_text(gettextrs::gettext(
-            "Hidden by your media settings. Click to show.",
-        ))
+        .tooltip_text(gettext("Hidden by your media settings. Click to show."))
         .visible(false)
         .build();
     show.add_css_class("osd");
@@ -226,12 +216,15 @@ fn show_button(view: &RoomFilesView, item: &gtk::ListItem) -> gtk::Button {
             let file = item.item().and_downcast::<FileObject>();
             let room = view.imp().room.borrow().clone();
             if let (Some(file), Some(room)) = (file, room) {
-                file.show(&room);
+                let (held, shown_in) = (file.clone(), room.clone());
+                let again = move || held.show(&shown_in);
+                if !crate::chat::refuses_file(view.upcast_ref(), &room, file.file(), again) {
+                    file.show(&room);
+                }
             }
         }
     ));
     show
 }
 
-// Preview edge of the list row, in pixels.
 const ROW_PX: i32 = 40;

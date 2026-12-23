@@ -1,11 +1,7 @@
-//! Opening and retiring a `gtk::MediaFile`.
-//! A finished stream is held, never cleared or reused: its `GstPlay` has a queued pause.
-
 use std::time::Duration;
 
 use gtk::prelude::*;
 
-// How long a stream stays after its end. Its queued work runs in that time.
 const HOLD: Duration = Duration::from_secs(10);
 
 pub(crate) fn open(file: &gtk::gio::File) -> gtk::MediaFile {
@@ -20,11 +16,9 @@ pub(crate) fn open_path(path: impl AsRef<std::path::Path>) -> gtk::MediaFile {
     stream
 }
 
-// `WirePlumber` hands a live stream's mute to the app's next stream that sets none, and GTK
-// sends no mute or level that didn't change. One kept mute made every later video silent. So
-// `open` sends both before play: set each to another value and back, before the controls bind
-// (a control that follows the mute sets the level to 0). A mute or level set for Breve in the
-// system mixer doesn't reach a new stream.
+// `WirePlumber` hands a stream's mute to the app's next stream, and GTK sends no unchanged mute or
+// level. So `open` sets each to another value and back before the controls bind (a mute control
+// sets the level to 0).
 fn notify_audio_state(stream: &gtk::MediaFile) {
     let muted = stream.is_muted();
     stream.set_muted(!muted);
@@ -34,7 +28,6 @@ fn notify_audio_state(stream: &gtk::MediaFile) {
     stream.set_volume(volume);
 }
 
-// A level 0.01 away from `volume`, kept inside 0 to 1.
 fn nudged(volume: f64) -> f64 {
     if volume >= 0.5 {
         volume - 0.01
@@ -43,12 +36,9 @@ fn nudged(volume: f64) -> f64 {
     }
 }
 
-/// Stops `stream` and drops it after its queued work has run. A voice message's
-/// `AudioStream` is held the same way.
-///
-/// A pause queued on a `GstPlay` thread holds no reference, so if the last reference goes
-/// there the pause runs on a freed object (`GStreamer` 1.28 bug). `set_file` and `clear`
-/// drop the old `GstPlay`, so a finished stream is paused and held instead.
+/// A pause queued on a `GstPlay` thread holds no reference and runs on a freed object after the
+/// last one drops (`GStreamer` 1.28 bug). `set_file` and `clear` drop the old `GstPlay`, so a
+/// finished stream is paused and held instead.
 pub(crate) fn retire(stream: impl IsA<gtk::MediaStream>) {
     retire_for(stream, HOLD);
 }

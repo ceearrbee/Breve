@@ -1,5 +1,5 @@
-//! An `Override` push rule per room keyword. [`apply`] writes the mode first and the keywords
-//! second, as a mode change deletes all of a room's rules. A removal only turns its rule off.
+//! A mode change deletes all of a room's rules, so [`apply`] writes the mode first and the keywords
+//! second.
 
 use matrix_sdk::notification_settings::NotificationSettings;
 use matrix_sdk::ruma::push::{
@@ -16,7 +16,7 @@ fn prefix() -> String {
     format!("!{}.keyword.", crate::config::APP_ID)
 }
 
-// Serializes a room's rule writes so mode and keyword changes can't overwrite each other.
+// Serializes rule writes so mode and keyword changes don't overwrite each other.
 static RULES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(super) async fn one_at_a_time() -> tokio::sync::MutexGuard<'static, ()> {
@@ -50,7 +50,6 @@ fn rules_of_room<'a>(
         })
 }
 
-/// Sorted and deduplicated.
 pub(crate) fn of_room(ruleset: &Ruleset, room_id: &RoomId) -> Vec<String> {
     let mut found: Vec<String> = rules_of_room(ruleset, room_id)
         .map(|(_, keyword)| keyword.to_owned())
@@ -60,7 +59,6 @@ pub(crate) fn of_room(ruleset: &Ruleset, room_id: &RoomId) -> Vec<String> {
     found
 }
 
-// Servers match `content.body` on word boundaries, like an account keyword.
 fn conditions(room_id: &RoomId, keyword: &str) -> Vec<PushCondition> {
     vec![
         PushCondition::EventMatch(EventMatchConditionData::new(
@@ -74,7 +72,6 @@ fn conditions(room_id: &RoomId, keyword: &str) -> Vec<PushCondition> {
     ]
 }
 
-// A muted room's keyword notifies nobody. Mute wins whatever the order of the rules.
 fn actions(mode: NotifMode) -> Vec<Action> {
     if mode == NotifMode::Mute {
         return Vec::new();
@@ -86,7 +83,6 @@ fn actions(mode: NotifMode) -> Vec<Action> {
     ]
 }
 
-/// Applies `add` and `remove`. The result is trimmed, sorted and free of repeats and blanks.
 pub(crate) fn changed(
     mut keywords: Vec<String>,
     add: Option<&str>,
@@ -103,8 +99,8 @@ pub(crate) fn changed(
     keywords
 }
 
-/// Writes `mode`, then `keywords` again: a mode change deletes their rules, so pass all of the
-/// room's keywords. An unchanged mode writes nothing. The caller holds [`one_at_a_time`].
+/// A mode change deletes the keyword rules, so pass all of the room's keywords. The caller holds
+/// [`one_at_a_time`].
 pub(crate) async fn apply(
     settings: &NotificationSettings,
     room_id: &RoomId,
@@ -112,7 +108,6 @@ pub(crate) async fn apply(
     keywords: &[String],
 ) -> Result<(), RoomSettingsError> {
     let wanted = mode.to_sdk();
-    // The keywords already carry the actions of an unchanged mode.
     if settings
         .get_user_defined_room_notification_mode(room_id)
         .await
@@ -120,7 +115,6 @@ pub(crate) async fn apply(
     {
         return Ok(());
     }
-    // A new mode deletes the room's other rules itself.
     match wanted {
         Some(wanted) => settings.set_room_notification_mode(room_id, wanted).await?,
         None => settings.delete_user_defined_room_rules(room_id).await?,

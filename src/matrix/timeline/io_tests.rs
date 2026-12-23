@@ -533,8 +533,7 @@ async fn test_edited_message_has_two_revisions() {
     use matrix_sdk_test::JoinedRoomBuilder;
     use matrix_sdk_ui::timeline::TimelineEventItemId;
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_room_state_encryption().plain().mount().await;
     let id = room_id!("!edit:localhost");
     let f = EventFactory::new()
@@ -570,8 +569,7 @@ async fn test_action_revisions_read_as_actions() {
     use matrix_sdk_test::JoinedRoomBuilder;
     use matrix_sdk_ui::timeline::TimelineEventItemId;
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_room_state_encryption().plain().mount().await;
     let id = room_id!("!edit:localhost");
     let f = EventFactory::new()
@@ -613,8 +611,7 @@ async fn test_refused_receipt_reports_unsent() {
     use super::command::handle_command;
     use super::{TimelineCommand, TimelineStatus};
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let id = room_id!("!read:localhost");
     let f = EventFactory::new().room(id);
     let room = server
@@ -776,8 +773,7 @@ async fn test_reaction_marker_points_to_message() {
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::JoinedRoomBuilder;
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_room_state_encryption().plain().mount().await;
     let id = room_id!("!read:localhost");
     let f = EventFactory::new()
@@ -816,8 +812,7 @@ async fn test_duplicate_reaction_spares_sends() {
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::JoinedRoomBuilder;
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     server.mock_room_state_encryption().plain().mount().await;
     let id = room_id!("!send:localhost");
     let f = EventFactory::new().room(id);
@@ -946,4 +941,35 @@ async fn test_thread_read_spares_room_marker() {
         .await;
 
     super::mark_read(&timeline, true).await.expect("read");
+}
+
+#[async_test]
+async fn test_notified_thread_read_leaves_room() {
+    use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+    use wiremock::matchers::body_partial_json;
+
+    let (server, room) = crate::test_support::mock_server_room(room_id!("!thread:localhost")).await;
+    Mock::given(method("POST"))
+        .and(path_regex(r"/receipt/m\.read/"))
+        .and(body_partial_json(json!({ "thread_id": "$root" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .expect(1)
+        .named("the thread's receipt")
+        .mount(server.server())
+        .await;
+    server
+        .mock_send_receipt(ReceiptType::FullyRead)
+        .ok()
+        .expect(0)
+        .named("the room's fully-read marker")
+        .mount()
+        .await;
+
+    let thread = crate::matrix::notify_actions::NotifThread {
+        root: owned_event_id!("$root"),
+        latest: owned_event_id!("$reply"),
+    };
+    super::mark_thread_read(&room, thread, true)
+        .await
+        .expect("read");
 }

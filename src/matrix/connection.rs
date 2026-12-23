@@ -1,6 +1,4 @@
-//! Connection state for the buddy list banner, from [`SyncService::state`]. A short failure waits
-//! out a grace period so an offline-mode flap doesn't flicker the banner. `sync.rs` recovers sync.
-
+use gettextrs::gettext;
 use std::time::Duration;
 
 use matrix_sdk_ui::sync_service::{State, SyncService};
@@ -11,21 +9,17 @@ const GRACE: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Connection {
     Online,
-    /// The network or homeserver is unreachable. Offline mode reconnects by itself.
     Offline,
     Lost,
-    /// An admin locked the account (`M_USER_LOCKED`). The watcher retries with a growing
-    /// pause, up to five minutes.
+    /// An admin locked the account (`M_USER_LOCKED`).
     Locked,
 }
 
-/// Data that couldn't load at a start with no network loads when this turns true.
 pub(crate) fn reconnected(before: Connection, now: Connection) -> bool {
     before != Connection::Online && now == Connection::Online
 }
 
-/// Only a running sync shows the homeserver is reachable. Requests wait for it.
-/// `None` means no sync report yet.
+/// Only a running sync shows the homeserver is reachable. `None` means no sync report yet.
 pub(crate) fn reachable(connection: Option<Connection>) -> bool {
     connection == Some(Connection::Online)
 }
@@ -36,7 +30,7 @@ pub(crate) enum Update {
     Banner(Connection),
 }
 
-// `Idle` maps to `None` (a flap pause, logout or restart). The banner keeps what it shows.
+// `Idle` maps to `None` (a flap pause, logout or restart), and the banner keeps what it shows.
 fn connection_of(state: &State) -> Option<Connection> {
     match state {
         State::Running => Some(Connection::Online),
@@ -65,13 +59,11 @@ fn is_locked(error: &matrix_sdk_ui::sync_service::Error) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Show,
-    // Start the grace period, and tell the banner at its end.
     Hold,
-    // Nothing changes, and a running grace period is canceled.
     Keep,
 }
 
-// A locked account comes back online between two refusals, and its recovery waits for a check too.
+// A locked account comes back online between two refusals, so its recovery waits for a check too.
 fn step(shown: Connection, seen: Connection) -> Step {
     if seen == shown {
         Step::Keep
@@ -82,8 +74,7 @@ fn step(shown: Connection, seen: Connection) -> Step {
     }
 }
 
-// Whether to ask the homeserver who the account is at the end of a grace period. A failure
-// can be a locked account (offline mode shows it as lost), and so can a recovery.
+// A failure can be a locked account, which offline mode shows as lost, and so can a recovery.
 fn checks_lock(shown: Connection, pending: Connection) -> bool {
     pending != Connection::Online || shown == Connection::Locked
 }
@@ -106,53 +97,45 @@ fn first_hold(state: &State) -> Option<Connection> {
     connection_of(state).filter(|seen| step(Connection::Online, *seen) == Step::Hold)
 }
 
-// The stream only delivers changes. A state that already holds is read here.
+// The stream only delivers changes, so read a state that already holds here.
 fn first_update(state: &State) -> Option<Update> {
     connection_of(state).map(Update::Seen)
 }
 
 pub(crate) fn banner_copy(connection: Connection) -> Option<(String, String)> {
-    match connection {
-        Connection::Online => None,
-        Connection::Offline => Some((
-            gettextrs::gettext("No connection. Breve reconnects when the network is available."),
-            gettextrs::gettext("Try Now"),
-        )),
-        Connection::Lost => Some((
-            gettextrs::gettext("The homeserver connection stopped. Breve will try again."),
-            gettextrs::gettext("Try Now"),
-        )),
-        Connection::Locked => Some((
-            gettextrs::gettext(
-                "A homeserver admin locked your account. Breve tries again every few minutes.",
-            ),
-            gettextrs::gettext("Try Now"),
-        )),
-    }
+    let text = match connection {
+        Connection::Online => return None,
+        Connection::Offline => {
+            gettext("No connection. Breve reconnects when the network is available.")
+        }
+        Connection::Lost => gettext("The homeserver connection stopped. Breve will try again."),
+        Connection::Locked => {
+            gettext("A homeserver admin locked your account. Breve tries again every few minutes.")
+        }
+    };
+    Some((text, gettext("Try Now")))
 }
 
 pub(crate) fn status_word(connection: Connection) -> Option<String> {
     match connection {
         Connection::Online => None,
-        Connection::Offline => Some(gettextrs::gettext("Offline")),
-        Connection::Lost => Some(gettextrs::gettext("No Connection")),
-        Connection::Locked => Some(gettextrs::gettext("Account Locked")),
+        Connection::Offline => Some(gettext("Offline")),
+        Connection::Lost => Some(gettext("No Connection")),
+        Connection::Locked => Some(gettext("Account Locked")),
     }
 }
 
 pub(crate) fn start_failed_word() -> String {
-    gettextrs::gettext("Not Syncing")
+    gettext("Not Syncing")
 }
 
 pub(crate) fn start_failed_copy() -> (String, String) {
     (
-        gettextrs::gettext("Breve can't start syncing, so the list of conversations stays empty."),
-        gettextrs::gettext("Try Again"),
+        gettext("Breve can't start syncing, so the list of conversations stays empty."),
+        gettext("Try Again"),
     )
 }
 
-/// Resolves at the first room-list load from the homeserver. Until then an empty list means
-/// the rooms haven't arrived yet.
 pub(crate) fn list_loaded(service: &SyncService) -> tokio::sync::oneshot::Receiver<()> {
     use matrix_sdk_ui::room_list_service::RoomListLoadingState;
     let (mut tx, rx) = tokio::sync::oneshot::channel();
@@ -171,7 +154,6 @@ pub(crate) fn list_loaded(service: &SyncService) -> tokio::sync::oneshot::Receiv
                 }
             }
         };
-        // A list that never loads mustn't hold the service after its window goes.
         tokio::select! {
             () = tx.closed() => {}
             () = loaded => {
@@ -182,8 +164,6 @@ pub(crate) fn list_loaded(service: &SyncService) -> tokio::sync::oneshot::Receiv
     rx
 }
 
-/// Sends each state at once as [`Update::Seen`], then the banner state after the grace period as
-/// [`Update::Banner`], for the life of `service`'s state stream.
 pub(crate) fn watch(service: &SyncService) -> mpsc::UnboundedReceiver<Update> {
     let (tx, rx) = mpsc::unbounded_channel();
     let mut states = service.state();
@@ -284,9 +264,7 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_whoami_locked_is_locked_account() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         assert!(!super::locked_now(&client).await, "no answer");
         wiremock::Mock::given(wiremock::matchers::path(
             "/_matrix/client/v3/account/whoami",

@@ -1,6 +1,4 @@
-//! File chooser helpers, and reading or writing the chosen file. Files are copied, never kept.
-//! [`Chosen`] routes by `GFile::is_native`: a chosen file can lack a plain path.
-
+use gettextrs::gettext;
 use std::path::{Path, PathBuf};
 
 use gtk::gio;
@@ -8,33 +6,29 @@ use gtk::prelude::*;
 
 use crate::support::paths::{STAGING_PREFIX, STAGING_SUFFIX};
 
-/// Maximum bytes read from or written to a chosen file. A read holds all of it in memory.
 pub(crate) const CHOSEN_BUDGET: u64 = 512 * 1024 * 1024;
 
-// Maximum bytes of a chosen image. Avatars and room avatars upload whole, and the size
-// reader of `image_size` stops at the same 64 MiB.
+// Avatars and room avatars upload whole, and the size reader of `image_size` stops at the same 64
+// MiB.
 const IMAGE_BUDGET: u64 = 64 * 1024 * 1024;
 
 const UNNAMED: &str = "attachment";
 
-// Bytes of the chosen name kept in a staging name. The prefix and suffix fit under the
-// 255-byte file name limit. The export sweep finds local staging files by [`STAGING_PREFIX`].
+// The prefix and suffix must fit under the 255-byte file name limit. The export sweep finds local
+// staging files by [`STAGING_PREFIX`].
 const STAGING_NAME_BYTES: usize = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Unreadable {
     TooLarge,
-    /// GIO didn't read it, or its copy wasn't written.
     Failed,
 }
 
 impl Unreadable {
     pub(crate) fn message(self) -> String {
         match self {
-            Self::TooLarge => {
-                gettextrs::gettext("That file is larger than 512 MB, so Breve can't attach it.")
-            }
-            Self::Failed => gettextrs::gettext("Breve couldn't read that file"),
+            Self::TooLarge => gettext("That file is larger than 512 MB, so Breve can't attach it."),
+            Self::Failed => gettext("Breve couldn't read that file"),
         }
     }
 }
@@ -46,14 +40,12 @@ fn refusal_for_size(size: i64) -> Option<Unreadable> {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Chosen {
-    /// Plain file calls reach it, off the main loop.
     Local(PathBuf),
-    /// There is no plain path on this device, so only GIO reaches it.
     Handed(gio::File),
 }
 
 impl Chosen {
-    /// Picks the route from `GFile::is_native`. A path alone doesn't make a file local.
+    /// A path alone doesn't make a file local; `GFile::is_native` decides.
     pub(crate) fn of(file: &gio::File) -> Self {
         match file.path().filter(|_| file.is_native()) {
             Some(path) => Self::Local(path),
@@ -92,8 +84,6 @@ impl Chosen {
             .unwrap_or_else(|| UNNAMED.to_owned())
     }
 
-    /// A local path with the content of the chosen file. A handed document is first copied into
-    /// the private media cache.
     pub(crate) async fn readable_path(&self) -> Result<PathBuf, Unreadable> {
         match self {
             Self::Local(path) => Ok(path.clone()),
@@ -106,7 +96,6 @@ impl Chosen {
         }
     }
 
-    /// Local files are written off the main loop.
     pub(crate) async fn write(&self, bytes: Vec<u8>) -> Result<(), String> {
         match self {
             Self::Local(path) => {
@@ -126,14 +115,10 @@ impl Chosen {
         }
     }
 
-    /// Staging file beside a local target, else in the private media cache. [`Self::settle`]
-    /// moves it.
     pub(crate) fn staging_path(&self) -> Option<PathBuf> {
-        // A name near the file system limit still leaves room for the marks.
         let full = self.name();
         let name = crate::support::chars::byte_prefix(&full, STAGING_NAME_BYTES);
         match self {
-            // The staging file sits beside the target, and a failed write leaves the old file.
             Self::Local(path) => Some(path.with_file_name(format!(
                 "{STAGING_PREFIX}{name}.{}{STAGING_SUFFIX}",
                 staging_mark()
@@ -145,8 +130,7 @@ impl Chosen {
         }
     }
 
-    /// Moves the file at `staged` to the chosen destination and removes the staging file. A local
-    /// destination is a rename. A handed one is written private: only exports stage.
+    /// A handed destination is written private, as only exports stage.
     pub(crate) async fn settle(&self, staged: &Path) -> Result<(), String> {
         match self {
             Self::Local(target) => {
@@ -160,7 +144,6 @@ impl Chosen {
             }
             Self::Handed(file) => {
                 let copied = stream_into(file, staged).await;
-                // The staging file must not stay in the cache, whatever the result.
                 crate::logging::warn_err(
                     "failed to remove staging file after copy",
                     remove_if_present(staged),
@@ -171,7 +154,6 @@ impl Chosen {
     }
 }
 
-// Copies `staged` into `file` in chunks, mode 0600. A large export is never in memory whole.
 async fn stream_into(file: &gio::File, staged: &Path) -> Result<(), String> {
     let message = |error: glib::Error| error.message().to_owned();
     let input = gio::File::for_path(staged)
@@ -201,15 +183,14 @@ fn create_flags(private: bool) -> gio::FileCreateFlags {
     }
 }
 
-// Unique per staging file in this run. Two saves of the same name don't share a file.
 fn staging_mark() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     format!("{}-{n}", std::process::id())
 }
 
-// Replaces `path` through a temporary file in its folder. An interruption or a full disk
-// leaves the old file whole. GIO keeps the mode of an existing file.
+// Replaces through a temporary file, so an interruption or full disk leaves the old file whole. GIO
+// keeps the mode of an existing file.
 fn write_replacing(path: &Path, bytes: &[u8]) -> Result<(), String> {
     gio::File::for_path(path)
         .replace_contents(
@@ -223,8 +204,6 @@ fn write_replacing(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|error| error.message().to_owned())
 }
 
-// Syncs `staged`, then renames it over `target`. A power loss leaves the old file or a whole
-// new one. A failure removes the staging file.
 fn put_in_place(staged: &Path, target: &Path) -> Result<(), String> {
     let done = std::fs::File::open(staged)
         .and_then(|file| file.sync_all())
@@ -238,8 +217,7 @@ fn put_in_place(staged: &Path, target: &Path) -> Result<(), String> {
     })
 }
 
-// Reads a handed document through GIO within [`CHOSEN_BUDGET`]. A file over budget is
-// refused before the read. A document with no size is read anyway. Providers needn't give one.
+// A document with no size is read anyway, as providers needn't give one.
 async fn read_handed(file: &gio::File) -> Result<Vec<u8>, Unreadable> {
     let info = file
         .query_info_future(
@@ -256,20 +234,17 @@ async fn read_handed(file: &gio::File) -> Result<Vec<u8>, Unreadable> {
     read_within_budget(file).await
 }
 
-// Error kind for the log. GIO's message holds the file path, and bug reports copy logs.
+// GIO's error message holds the file path, and bug reports copy logs, so only the kind is logged.
 fn failure_kind(error: &glib::Error) -> String {
     error
         .kind::<gio::IOErrorEnum>()
         .map_or_else(|| "unknown".to_owned(), |kind| format!("{kind:?}"))
 }
 
-// Reads `file` in chunks up to [`CHOSEN_BUDGET`]. A missing or wrong size from the provider
-// doesn't weaken the limit.
 async fn read_within_budget(file: &gio::File) -> Result<Vec<u8>, Unreadable> {
     read_within(file, CHOSEN_BUDGET).await
 }
 
-/// Reads `file` off the main loop. A file over `budget` bytes is [`Unreadable::TooLarge`].
 pub(crate) async fn read_within(file: &gio::File, budget: u64) -> Result<Vec<u8>, Unreadable> {
     let failed = |error: glib::Error| {
         tracing::warn!(kind = %failure_kind(&error), "failed to read chosen file");
@@ -296,7 +271,6 @@ pub(crate) async fn read_within(file: &gio::File, budget: u64) -> Result<Vec<u8>
     }
 }
 
-/// Reads the image off the main loop and guesses its MIME type. `None` if GIO can't read it.
 pub(crate) async fn read_image(file: &gio::File) -> Option<(Vec<u8>, String)> {
     read_image_within(file, IMAGE_BUDGET).await
 }
@@ -321,7 +295,6 @@ pub(crate) fn chosen_of_files(files: &[gio::File]) -> Vec<Chosen> {
     files.iter().map(Chosen::of).collect()
 }
 
-/// Local paths of all chosen files, in order, plus the first reason a file was left out.
 pub(crate) async fn readable_paths(chosen: Vec<Chosen>) -> (Vec<PathBuf>, Option<Unreadable>) {
     let mut paths = Vec::with_capacity(chosen.len());
     let mut refusal = None;
@@ -334,11 +307,10 @@ pub(crate) async fn readable_paths(chosen: Vec<Chosen>) -> (Vec<PathBuf>, Option
     (paths, refusal)
 }
 
-/// File dialog filter by MIME type only.
 #[derive(Clone, Debug)]
 pub(crate) struct Kinds {
     label: String,
-    // A trailing `*` matches a family. Empty offers every file.
+    // A trailing `*` in a MIME type matches a family. An empty list offers every file.
     mimes: Vec<String>,
 }
 
@@ -358,10 +330,9 @@ impl Kinds {
     }
 
     pub(crate) fn images() -> Self {
-        Self::new(&gettextrs::gettext("Images"), &["image/*"])
+        Self::new(&gettext("Images"), &["image/*"])
     }
 
-    // `None` when every file is offered.
     fn filter(&self) -> Option<gtk::FileFilter> {
         if self.mimes.is_empty() {
             return None;
@@ -384,7 +355,7 @@ impl Kinds {
     }
 }
 
-/// `done` runs on the main loop with nothing if the user cancels.
+/// `done` runs with nothing if the user cancels.
 pub(crate) fn ask_open(
     parent: Option<&gtk::Window>,
     title: &str,
@@ -407,7 +378,7 @@ pub(crate) fn ask_open(
     }
 }
 
-/// Like [`ask_open`] for one file; `done` runs only after the user chooses.
+/// `done` runs only after the user chooses.
 pub(crate) fn ask_one(
     parent: Option<&gtk::Window>,
     title: &str,
@@ -421,7 +392,6 @@ pub(crate) fn ask_one(
     });
 }
 
-/// `name` is the file name offered. `done` runs only after the user chooses a destination.
 pub(crate) fn ask_save(
     parent: Option<&gtk::Window>,
     title: &str,
@@ -431,7 +401,6 @@ pub(crate) fn ask_save(
     ask_save_as(parent, title, name, &Kinds::any(), done);
 }
 
-/// [`ask_save`], with the filter of `kinds` in the dialog.
 pub(crate) fn ask_save_as(
     parent: Option<&gtk::Window>,
     title: &str,
@@ -446,7 +415,6 @@ pub(crate) fn ask_save_as(
     });
 }
 
-/// [`ask_save_as`], where `done` also runs, with nothing, if the user cancels.
 pub(crate) fn ask_save_or_cancel(
     parent: Option<&gtk::Window>,
     title: &str,
@@ -463,8 +431,6 @@ pub(crate) fn ask_save_or_cancel(
     });
 }
 
-/// `done` gets nothing if the user cancels. A sandbox grants the folder, which allows creating
-/// files in it.
 pub(crate) fn ask_folder(
     parent: Option<&gtk::Window>,
     title: &str,
@@ -477,7 +443,6 @@ pub(crate) fn ask_folder(
     });
 }
 
-/// A missing file is not an error.
 pub(crate) fn remove_if_present(path: &Path) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -485,7 +450,6 @@ pub(crate) fn remove_if_present(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Removes `dir` recursively. A missing folder is not an error.
 pub(crate) fn remove_dir_if_present(dir: &Path) -> std::io::Result<()> {
     match std::fs::remove_dir_all(dir) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

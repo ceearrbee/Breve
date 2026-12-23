@@ -568,3 +568,15 @@ fn irc_rows_stay_one_line() {
         "IRC spacing in base"
     );
 }
+
+#[test]
+fn aero_rail_rings_yield_to_plain() {
+    let css = include_str!("../../skins/aero.css");
+    let ring = css
+        .find(".spaces-rail button.space-c0 avatar")
+        .expect("aero draws the space ring");
+    let plain = css
+        .find(".space-rail-plain .spaces-rail button avatar")
+        .expect("aero follows the rail switch");
+    assert!(ring < plain, "later rule wins");
+}

@@ -1,6 +1,3 @@
-//! A space's page in the docked pane, beside Home and above the tabs, which stay open. One page
-//! serves the window, and a click on another space shows that space on it.
-
 use adw::subclass::prelude::*;
 use gtk::prelude::*;
 
@@ -54,8 +51,6 @@ impl MatrixClientWindow {
             .is_some_and(|parts| parts.stack.visible_child_name().as_deref() == Some(SPACE))
     }
 
-    /// The page's space was removed, or the user left its filter. The tabs show again, otherwise
-    /// Home, otherwise the pane folds away.
     pub(crate) fn leave_space_page(&self, space_id: &str) {
         let page = self.imp().space_page.borrow().clone();
         let Some(page) = page else {
@@ -79,7 +74,6 @@ impl MatrixClientWindow {
                 self.collapse_embedded_panel();
             }
         }
-        // The stack already shows the tabs and each pane's bar and strip update here.
         self.after_page_change(false);
     }
 }
@@ -99,7 +93,6 @@ impl MatrixClientWindow {
     }
 }
 
-// One page serves every pane and is removed from the stack that held it.
 fn put_in(page: &SpaceView, stack: &gtk::Stack) {
     if page.parent().as_ref() == Some(stack.upcast_ref()) {
         return;

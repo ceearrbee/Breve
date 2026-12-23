@@ -1,5 +1,5 @@
-//! Routes a room alias link. The directory decides. A joined room claiming the alias counts only
-//! when the directory can't answer (offline). An alias unknown to the directory means no room.
+//! The directory decides where an alias leads. A joined room claiming it counts only when the
+//! directory can't answer. An alias unknown to the directory means no room.
 
 use std::time::Duration;
 
@@ -20,7 +20,6 @@ pub(crate) async fn alias_opens(client: &Client, alias: &RoomAliasId) -> AliasOp
     match resolved {
         Ok(Ok(found)) => client
             .get_room(&found.room_id)
-            // An invite opens its own prompt (see `domain::join_route`).
             .filter(|room| matches!(room.state(), RoomState::Joined | RoomState::Invited))
             .map_or(AliasOpens::Join, |room| {
                 AliasOpens::Room(room.room_id().to_owned())
@@ -89,8 +88,7 @@ mod tests {
 
     #[async_test]
     async fn test_invited_alias_opens_invite() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let invited = room_id!("!invited:localhost");
         server
             .sync_room(&client, matrix_sdk_test::InvitedRoomBuilder::new(invited))
@@ -146,8 +144,7 @@ mod tests {
 
     #[async_test]
     async fn test_no_claimant_offers_join() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         let opens = alias_opens(&client, room_alias_id!("#nobody:localhost")).await;
         assert_eq!(opens, AliasOpens::Join);
     }

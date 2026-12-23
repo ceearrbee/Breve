@@ -1,6 +1,4 @@
-//! Header bar of a pane, with the buddy list button and the tabs or one name in the middle.
-//! The selected room tab lends it its tools.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -32,7 +30,7 @@ pub(crate) struct PaneHeader {
 
 impl PaneHeader {
     pub(crate) fn follow(view: &adw::TabView) -> Rc<Self> {
-        let title = adw::WindowTitle::new(&gettextrs::gettext("Breve"), "");
+        let title = adw::WindowTitle::new(&gettext("Breve"), "");
         let tabs_slot = adw::Bin::new();
         tabs_slot.set_hexpand(true);
         let middle = gtk::Stack::new();
@@ -41,9 +39,8 @@ impl PaneHeader {
         middle.add_named(&title, Some(NAME));
         middle.add_named(&tabs_slot, Some(TABS));
         let tools = adw::Bin::new();
-        // A bar centers its title between its two sides and a button on one side takes its width
-        // twice. Use one title across the whole width and let the sides hold only the window
-        // controls.
+        // A bar centers its title between its sides and counts one side's button twice. So one
+        // title spans the whole width.
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.set_hexpand(true);
         row.append(&middle);
@@ -70,7 +67,7 @@ impl PaneHeader {
             view: view.downgrade(),
             strip: glib::WeakRef::new(),
         });
-        // This reference is weak: the window holds the bar, and the view must not.
+        // Weak: the window holds the bar, and the view must not.
         let follower = Rc::downgrade(&header);
         view.connect_selected_page_notify(move |view| {
             if let Some(header) = follower.upgrade() {
@@ -94,10 +91,8 @@ impl PaneHeader {
         self.bar.set_show_end_title_buttons(end);
     }
 
-    /// Only a window of conversations offers the button, while the pane docked beside the list
-    /// doesn't.
     pub(crate) fn offer_buddy_list(&self) {
-        let label = gettextrs::gettext("Show Buddy List");
+        let label = gettext("Show Buddy List");
         let (content, badge) = crate::shell::count_badge::counted_icon("sidebar-show-symbolic");
         let button = gtk::Button::builder()
             .child(&content)
@@ -120,16 +115,14 @@ impl PaneHeader {
         self.row.prepend(&button);
     }
 
-    /// Offers the main menu at the end of the bar. A window of conversations has no other way to
-    /// reach it.
     pub(crate) fn offer_main_menu(&self, menu: &gtk::gio::MenuModel) {
-        let label = gettextrs::gettext("Main menu");
+        let label = gettext("Main menu");
         // Primary, so F10 opens it as the tooltip says.
         let button = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
             .menu_model(menu)
             .primary(true)
-            .tooltip_text(gettextrs::gettext("Main menu (F10)"))
+            .tooltip_text(gettext("Main menu (F10)"))
             .css_classes(["flat"])
             .build();
         button.update_property(&[gtk::accessible::Property::Label(&label)]);
@@ -139,7 +132,7 @@ impl PaneHeader {
 
     pub(crate) fn host_tabs(self: &Rc<Self>, toolbar: &adw::ToolbarView, strip: &adw::TabBar) {
         self.strip.set(Some(strip));
-        self.place_strip(toolbar, strip, crate::settings::tab_position());
+        self.place_strip(toolbar, strip, crate::settings::TAB_POSITION.get());
         for property in ["tabs-revealed", "visible"] {
             let header = Rc::downgrade(self);
             strip.connect_notify_local(Some(property), move |_, _| {
@@ -160,7 +153,7 @@ impl PaneHeader {
                 strip,
                 move |_| {
                     if let Some(header) = header.upgrade() {
-                        header.place_strip(&toolbar, &strip, crate::settings::tab_position());
+                        header.place_strip(&toolbar, &strip, crate::settings::TAB_POSITION.get());
                     }
                 }
             ),
@@ -205,7 +198,6 @@ impl PaneHeader {
         self.middle.set_visible_child_name(page);
     }
 
-    /// A page over the tabs. The bar shows its title and lends none of the hidden tab's tools.
     pub(crate) fn set_cover(&self, title: Option<String>) {
         self.home.set(title.is_some());
         self.cover_title.replace(title);
@@ -237,7 +229,7 @@ impl PaneHeader {
             None if self.home.get() => self
                 .title
                 .set_title(self.cover_title.borrow().as_deref().unwrap_or_default()),
-            None => self.title.set_title(&gettextrs::gettext("Breve")),
+            None => self.title.set_title(&gettext("Breve")),
         }
         if let Some(tab) = &next {
             if self.lent.borrow().upgrade().as_ref() != Some(tab) {
@@ -255,8 +247,7 @@ impl PaneHeader {
         self.show_middle();
     }
 
-    // Returns the tools of `tab`, unless another bar holds them now, such as when the tab moved to
-    // another pane or window and its new bar selected it first.
+    // Another bar may hold the tools now: a moved tab's new bar can select it first.
     fn give_back(&self, tab: &RoomTab) {
         self.unwatch_look();
         let tools = tab.tools();
@@ -270,8 +261,6 @@ impl PaneHeader {
         self.lent.replace(glib::WeakRef::new());
     }
 
-    // Mirrors the room classes (tint, skin, background) onto the slot, which lets the room's
-    // rules reach its bar. One watch at a time.
     fn watch_look(&self, tab: &RoomTab) {
         self.unwatch_look();
         self.mirror_look(&room_classes(tab));
@@ -432,10 +421,7 @@ mod tests {
         }
         skip_without_gtk!();
         crate::settings::MAIN_MENU_SEEN.set("");
-        let app = crate::application::MatrixClientApplication::new(
-            "io.github.ceearrbee.Breve.Test",
-            gtk::gio::ApplicationFlags::NON_UNIQUE,
-        );
+        let app = crate::test_support::breve_app();
         app.set_default();
         let first = crate::chat_window::ChatWindow::new(&app);
         let second = crate::chat_window::ChatWindow::new(&app);
@@ -552,7 +538,7 @@ mod tests {
         let toolbar = adw::ToolbarView::new();
         let strip = adw::TabBar::builder().view(&view).build();
         header.host_tabs(&toolbar, &strip);
-        let top = crate::settings::tab_position() == crate::settings::TabPosition::Top;
+        let top = crate::settings::TAB_POSITION.get() == crate::settings::TabPosition::Top;
         assert_eq!(
             strip.parent().as_ref() == Some(header.tabs_slot.upcast_ref()),
             top

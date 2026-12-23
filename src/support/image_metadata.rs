@@ -1,8 +1,5 @@
-//! Removes EXIF, XMP, IPTC, comments, thumbnail and trailer from a JPEG, PNG, WebP, HEIC, AVIF or
-//! TIFF before upload. Pixels and the color profile stay.
 // Each format keeps an allow-list of the parts that draw the image, except HEIF properties, which
-// have a drop list. A HEIF thumbnail stays. A JPEG, PNG or WebP that the camera rotated gets a new
-// EXIF block that holds only the rotation.
+// have a drop list.
 
 use img_parts::jpeg::{markers, Jpeg, JpegSegment};
 use img_parts::png::Png;
@@ -14,11 +11,8 @@ use std::io::Read;
 mod heif;
 mod tiff;
 
-// Header of an APP2 segment that holds a color profile.
 const ICC_HEADER: &[u8] = b"ICC_PROFILE\0";
-// Header of the APP14 segment that names the color transform.
 const ADOBE_HEADER: &[u8] = b"Adobe";
-// PNG chunks that draw the image: critical, color, transparency, pixel size and animation.
 const PNG_KEEP: [[u8; 4]; 18] = [
     *b"IHDR", *b"PLTE", *b"IDAT", *b"IEND", *b"tRNS", *b"cHRM", *b"gAMA", *b"iCCP", *b"sBIT",
     *b"sRGB", *b"cICP", *b"mDCV", *b"cLLI", *b"bKGD", *b"pHYs", *b"acTL", *b"fcTL", *b"fdAT",
@@ -27,15 +21,12 @@ const WEBP_KEEP: [[u8; 4]; 7] = [
     *b"VP8 ", *b"VP8L", *b"VP8X", *b"ALPH", *b"ANIM", *b"ANMF", *b"ICCP",
 ];
 const WEBP_XMP_FLAG: u8 = 0x04;
-// Bytes that a file may name more than once, such as a color profile that its pages share. A
-// crafted file can name one range thousands of times.
+// A crafted file can name one byte range thousands of times.
 const MAX_SHARED: usize = 64 << 20;
 
-/// Follows the `strip-image-metadata` key so uploads on a worker can read it. On by default.
 pub(crate) static STRIP: std::sync::LazyLock<std::sync::Arc<std::sync::atomic::AtomicBool>> =
     std::sync::LazyLock::new(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)));
 
-/// `data` cleaned if [`STRIP`] is on and `mime` is a format [`clean`] reads, else unchanged.
 /// `None` if cleaning a readable format failed. The data must not be sent with its metadata.
 pub(crate) fn for_upload(mime: &str, data: Vec<u8>) -> Option<Vec<u8>> {
     if !STRIP.load(std::sync::atomic::Ordering::Relaxed) || !cleans(mime) || !read_format(&data) {
@@ -44,8 +35,8 @@ pub(crate) fn for_upload(mime: &str, data: Vec<u8>) -> Option<Vec<u8>> {
     clean(&data).map(|cleaned| cleaned.bytes)
 }
 
-/// Whether `bytes` start as a format that must go through [`clean`]. An HEIF file with unknown
-/// brands and a `BigTIFF` count too, so they are refused and never sent with their metadata.
+/// An HEIF file with unknown brands and a `BigTIFF` count too, so they are refused and never sent
+/// with their metadata.
 pub(crate) fn read_format(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xFF, markers::SOI])
         || bytes.starts_with(b"\x89PNG")
@@ -60,7 +51,6 @@ pub(crate) struct Cleaned {
     pub mime: &'static str,
 }
 
-/// `None` for an unsupported format or a damaged file.
 pub(crate) fn clean(bytes: &[u8]) -> Option<Cleaned> {
     let data = || Bytes::copy_from_slice(bytes);
     if bytes.starts_with(&[0xFF, markers::SOI]) {
@@ -85,7 +75,7 @@ pub(crate) fn clean(bytes: &[u8]) -> Option<Cleaned> {
         let turn = webp.exif().map_or(0, |exif| orientation(&exif));
         webp.chunks_mut()
             .retain(|chunk| WEBP_KEEP.contains(&chunk.id()));
-        // Also sets the flags of the extended header for EXIF and ICC.
+        // `set_exif` also sets the flags of the extended header for EXIF and ICC.
         webp.set_exif(turn_block(turn));
         clear_xmp_flag(&mut webp);
         return Some(Cleaned {
@@ -127,7 +117,6 @@ fn clean_jpeg(mut jpeg: Jpeg) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-// Keeps the frame, tables, scan, color profile and color transform.
 fn retains_segment(segment: &JpegSegment) -> bool {
     let contents = segment.contents();
     match segment.marker() {
@@ -138,7 +127,6 @@ fn retains_segment(segment: &JpegSegment) -> bool {
     }
 }
 
-// An EXIF block holding only `orientation`; `None` for upright (1) or an invalid value.
 fn turn_block(orientation: u16) -> Option<Bytes> {
     if !(2..=8).contains(&orientation) {
         return None;
@@ -155,7 +143,7 @@ fn turn_block(orientation: u16) -> Option<Bytes> {
     Some(Bytes::from(block))
 }
 
-// Clears the XMP flag of the extended header, which `set_exif` keeps.
+// `set_exif` keeps the XMP flag of the extended header, so clear it here.
 fn clear_xmp_flag(webp: &mut WebP) {
     for chunk in webp.chunks_mut() {
         if chunk.id() != *b"VP8X" {
@@ -171,8 +159,6 @@ fn clear_xmp_flag(webp: &mut WebP) {
     }
 }
 
-/// Orientation tag (0x0112) in the first directory of a TIFF block. 1 is upright; 0 means
-/// no tag or a damaged block.
 pub(crate) fn orientation(tiff: &[u8]) -> u16 {
     read_orientation(tiff).unwrap_or(0)
 }
@@ -208,18 +194,15 @@ fn read_orientation(tiff: &[u8]) -> Option<u16> {
 }
 
 const FOLDER: &str = "cleaned";
-// The bytes that `read_format` looks at.
 const FORMAT_LEN: u64 = 12;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Cleaning {
     AsItIs,
-    /// The cleaned copy, which the caller deletes with [`discard`], and its MIME type.
     Cleaned(std::path::PathBuf, &'static str),
 }
 
-/// A cleaned copy of the image at `path`, under the same name. `None` if the read, the
-/// cleaning or the write failed, and the caller then sends nothing.
+/// `None` if the read, the cleaning or the write failed, and the caller must then send nothing.
 pub(crate) fn cleaned_copy(path: &std::path::Path) -> Option<Cleaning> {
     let name = path.file_name()?;
     let mut file = std::fs::File::open(path).ok()?;
@@ -254,7 +237,6 @@ pub(crate) fn discard(copy: &std::path::Path) {
     }
 }
 
-/// Deletes a cleaned copy when dropped. A canceled send leaves no copy behind.
 pub(crate) struct Discard(pub(crate) std::path::PathBuf);
 
 impl Drop for Discard {
@@ -263,7 +245,7 @@ impl Drop for Discard {
     }
 }
 
-// Every picture. The type can come from a name, so `read_format` then decides by the bytes.
+// The type can come from a name, so `read_format` then decides by the bytes.
 pub(crate) fn cleans(mime: &str) -> bool {
     mime.starts_with("image/")
 }

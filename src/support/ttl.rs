@@ -1,5 +1,5 @@
-//! One running lookup per key, shared by every caller for a while. GTK thread only. Each cache is a
-//! [`LocalScoped`] store and drops its lookups at the end of a session.
+//! GTK thread only. Each cache is a [`LocalScoped`] store and drops its lookups at the end of a
+//! session.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -14,9 +14,7 @@ pub(crate) type Lookup<V> = Shared<LocalBoxFuture<'static, V>>;
 
 pub(crate) struct SharedCache<K, V: Clone> {
     fresh_for: Duration,
-    // How long an answer that isn't kept is still served. `None` drops it at once.
     miss_for: Option<Duration>,
-    // When each lookup started, how long it stays, and the lookup itself.
     entries: HashMap<K, (Instant, Duration, Lookup<V>)>,
 }
 
@@ -29,15 +27,11 @@ impl<K: Hash + Eq + Clone + 'static, V: Clone + 'static> SharedCache<K, V> {
         }
     }
 
-    /// Keeps an unkept answer for `miss_for`. A flood of callers after a failure then doesn't
-    /// ask again at once.
     pub(crate) fn with_miss_for(mut self, miss_for: Duration) -> Self {
         self.miss_for = Some(miss_for);
         self
     }
 
-    /// The lookup of `key`: a fresh one that runs or ran, else the future of `start`.
-    /// An answer for which `keep` is false leaves the cache.
     pub(crate) fn start(
         cell: &'static LocalKey<LocalScoped<Self>>,
         key: K,
@@ -73,15 +67,13 @@ impl<K: Hash + Eq + Clone + 'static, V: Clone + 'static> SharedCache<K, V> {
         self.entries.remove(key);
     }
 
-    // Settles the entry of `key` made at `born` after an unkept answer. It stays for the miss
-    // time, else it goes. A newer lookup of the same key may have replaced it after it expired.
+    // A newer lookup of the same key may have replaced the entry after it expired.
     fn settle_miss(&mut self, key: &K, born: Instant) {
         let miss_for = self.miss_for;
         let Some((_, life, _)) = self.entries.get_mut(key).filter(|(at, _, _)| *at == born) else {
             return;
         };
         match miss_for {
-            // The miss time counts from the answer, not from the start.
             Some(miss_for) => *life = born.elapsed().saturating_add(miss_for),
             None => {
                 self.entries.remove(key);

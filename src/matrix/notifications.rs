@@ -1,7 +1,5 @@
-//! Desktop notifications from the SDK push engine, via the handler in [`crate::matrix::sync`].
-//! [`build_notification`] decrypts on demand. [`crate::matrix::notify_portal`] shows the result.
-
 use crate::matrix::media_limiter::under_media_limiter;
+use gettextrs::gettext;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use matrix_sdk::latest_events::LatestEventValue;
@@ -18,36 +16,32 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedRoomId, UInt, UserId};
 use matrix_sdk::Room;
 
-// Post without the avatar after this long. The SDK download has no timeout.
+// Post without the avatar after this long, as the SDK download has no timeout.
 const AVATAR_TIMEOUT: Duration = Duration::from_secs(10);
 const AVATAR_SIZE: u32 = 64;
 const IMAGE_EDGE: u32 = 256;
 
 pub(crate) const MENTION_LOG_CAP: usize = 200;
 
-// Cap on plain body characters. The notification server re-parses and lays out each one.
+// Cap on plain body characters, as the notification server re-parses and lays out each one.
 const NOTIFY_CHARS: usize = 512;
 
-// Longest formatted body a notification parses. A longer one shows as its plain body.
 const NOTIFY_HTML_BYTES: usize = 4096;
 
-/// Each kind has its own cue, buttons and bubble.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NoticeKind {
-    /// `mention` is set when the message highlighted us. The thread origin is a leading marker in
-    /// `body`.
-    Message { mention: bool },
-    /// The buddy list plays the invite cue, and the message cue stays silent.
+    Message {
+        mention: bool,
+    },
+    /// The buddy list plays the invite cue, so the message cue stays silent.
     Invite,
-    /// `ring` is set when an `m.rtc.notification` rings this device.
-    Call { ring: bool },
-    /// The user was removed or banned. It has no cue and only an Open action.
+    Call {
+        ring: bool,
+    },
     Removal,
 }
 
 impl NoticeKind {
-    /// `Some(mention)` when the message sound plays. Invites, calls and removals have their own
-    /// sound or none.
     pub(crate) fn message_cue(self) -> Option<bool> {
         match self {
             Self::Message { mention } => Some(mention),
@@ -60,18 +54,16 @@ impl NoticeKind {
 pub(crate) struct Notification {
     pub room_id: OwnedRoomId,
     pub title: String,
-    /// The room name alone, for the mentions log.
     pub room_name: String,
     pub body: String,
     pub kind: NoticeKind,
     pub sender_avatar: Option<Vec<u8>>,
-    /// Image of an image message, replacing the sender avatar. See [`super::notification_image`].
     pub message_image: Option<Vec<u8>>,
     pub room_avatar: Option<Vec<u8>>,
-    /// For the mentions log's jump-to-message, or `None` if the event didn't parse.
+    /// `None` if the event didn't parse.
     pub event_id: Option<OwnedEventId>,
+    pub thread_root: Option<OwnedEventId>,
     pub sender: String,
-    /// Empty where no user sent it.
     pub sender_id: String,
     pub timestamp_ms: u64,
     /// Plain text for the in-app mentions log regardless of `show_content`. The log is local and
@@ -92,8 +84,6 @@ pub(crate) struct MentionEntry {
     pub emote: bool,
 }
 
-/// Reads `GET /notifications?only=highlight`, newest first. Skips our own messages and
-/// non-highlights, decrypts each body once, fetches no avatar.
 pub(crate) async fn history_mentions(client: &matrix_sdk::Client, limit: u32) -> Vec<MentionEntry> {
     use matrix_sdk::ruma::api::client::push::get_notifications::v3 as notif_api;
 
@@ -125,7 +115,6 @@ pub(crate) async fn history_mentions(client: &matrix_sdk::Client, limit: u32) ->
     entries
 }
 
-// Skips our own echoes and makes a single decrypt attempt, with no retry loop.
 async fn history_mention_entry(
     room: &Room,
     event: &Raw<AnySyncTimelineEvent>,
@@ -202,18 +191,16 @@ impl Notification {
     }
 }
 
-// An encrypted event often arrives before its room key, which follows over to-device within
-// seconds.
+// The room key often arrives seconds after the event, over to-device.
 const DECRYPT_ATTEMPTS: u8 = 9;
 const DECRYPT_BACKOFF: Duration = Duration::from_secs(2);
-// Limit on concurrent waits for a late key. A busy room with missing keys would otherwise hold
+// Limit on concurrent waits for a late key, as a busy room with missing keys would otherwise hold
 // one 16 s task per notifying event.
 const KEY_WAIT_LIMIT: u32 = 8;
 static KEY_WAITS: tokio::sync::Semaphore =
     tokio::sync::Semaphore::const_new(KEY_WAIT_LIMIT as usize);
 
 /// `None` for our own messages, backlog from before this session, and events with nothing to show.
-/// Encrypted events decrypt on demand.
 pub(crate) async fn build_notification(
     room: &Room,
     event: &Raw<AnySyncTimelineEvent>,
@@ -269,6 +256,9 @@ pub(crate) async fn build_notification(
         message_image: images.message_image,
         room_avatar: images.room_avatar,
         event_id: Some(parsed.event_id().to_owned()),
+        thread_root: super::edit_thread::thread_of_event(room, event)
+            .await
+            .and_then(|root| root.try_into().ok()),
         sender: heading.sender_name,
         sender_id: sender.to_string(),
         timestamp_ms: u64::from(parsed.origin_server_ts().0),
@@ -283,14 +273,13 @@ struct Resolved {
     message: Option<Message>,
 }
 
-// `None` when the push rules no longer notify for the decrypted event.
 async fn resolve(
     room: &Room,
     event: &Raw<AnySyncTimelineEvent>,
     parsed: &AnySyncTimelineEvent,
     actions: &[Action],
 ) -> Option<Resolved> {
-    // Read the push actions again on the decrypted event: an encrypted event's actions can't see
+    // Read the push actions again on the decrypted event, as an encrypted event's actions can't see
     // `m.mentions`.
     let resolved = resolve_message(room, event, parsed).await;
     let decrypted = is_encrypted(parsed);
@@ -369,7 +358,7 @@ async fn message_images(
     } else {
         None
     };
-    let message_image = if let Some(source) = picture_source(message, show_content) {
+    let message_image = if let Some(source) = picture_source(room, message, show_content) {
         message_image_bytes(room, source).await
     } else {
         None
@@ -387,14 +376,17 @@ async fn message_images(
     }
 }
 
-fn picture_source(message: Option<&Message>, show_content: bool) -> Option<MediaSource> {
+fn picture_source(
+    room: &Room,
+    message: Option<&Message>,
+    show_content: bool,
+) -> Option<MediaSource> {
     message
         .and_then(|m| m.image_source.clone())
         .filter(|_| super::notification_image::wanted(show_content))
+        .filter(|_| super::media_preview::media_allowed(room, false) == Some(true))
 }
 
-/// Uses the room as title and names the inviter in the body. `None` where the account's
-/// Invites switch is off.
 pub(crate) async fn invite_notification(
     room: &Room,
     layout: layout::Layout,
@@ -425,6 +417,7 @@ pub(crate) async fn invite_notification(
         message_image: None,
         room_avatar,
         event_id: None,
+        thread_root: None,
         sender: inviter.unwrap_or_default(),
         sender_id: String::new(),
         timestamp_ms: 0,
@@ -433,7 +426,6 @@ pub(crate) async fn invite_notification(
     })
 }
 
-/// `None` in a muted room or where the account's Calls switch is off.
 pub(crate) async fn call_notification(room: &Room, layout: layout::Layout) -> Option<Notification> {
     if room.notification_mode().await == Some(RoomNotificationMode::Mute) {
         return None;
@@ -474,6 +466,7 @@ pub(crate) async fn call_notification(room: &Room, layout: layout::Layout) -> Op
         message_image: None,
         room_avatar,
         event_id: None,
+        thread_root: None,
         sender: name.unwrap_or_default(),
         sender_id: caller.as_ref().map(ToString::to_string).unwrap_or_default(),
         timestamp_ms: 0,
@@ -482,8 +475,6 @@ pub(crate) async fn call_notification(room: &Room, layout: layout::Layout) -> Op
     })
 }
 
-/// Returns title, roster name and avatar for a notice about the room itself (invite, call,
-/// removal).
 pub(crate) async fn room_notice(
     room: &Room,
     layout: layout::Layout,
@@ -499,17 +490,18 @@ async fn notice_parts(
 ) -> (String, String, Option<Vec<u8>>) {
     let layout = layout::about_the_room(layout);
     let (title, name) = naming::room_heading(room, cards, layout).await;
-    let avatar =
-        if layout::is_showing_room_avatar(room.is_dm(), room.avatar_url().is_some(), layout) {
-            room_avatar_bytes(room).await
-        } else {
-            None
-        };
+    let allowed = room.state() != matrix_sdk::RoomState::Invited
+        || super::media_preview::invite_avatars_allowed() == Some(true);
+    let avatar = if allowed
+        && layout::is_showing_room_avatar(room.is_dm(), room.avatar_url().is_some(), layout)
+    {
+        room_avatar_bytes(room).await
+    } else {
+        None
+    };
     (title, name, avatar)
 }
 
-/// Matches the roster, which uses the nickname, else the name (with the user ID if ambiguous),
-/// else the user ID.
 pub(crate) async fn roster_user_name(
     room: &Room,
     user: &UserId,
@@ -519,7 +511,7 @@ pub(crate) async fn roster_user_name(
     naming::user_name_in(&cards, user, member)
 }
 
-// The call notice reads call membership instead. A ring must not also show as a new message.
+// A ring must not also show as a new message.
 fn is_ring(event: &AnySyncTimelineEvent) -> bool {
     matches!(
         event,
@@ -533,20 +525,17 @@ fn is_ring(event: &AnySyncTimelineEvent) -> bool {
 
 fn invite_body(inviter: Option<&str>) -> String {
     match inviter {
-        Some(name) => gettextrs::gettext("{name} invited you").replace("{name}", name),
-        None => gettextrs::gettext("You have an invite"),
+        Some(name) => gettext("{name} invited you").replace("{name}", name),
+        None => gettext("You have an invite"),
     }
 }
 
 enum Resolution {
     Message(Message, Raw<AnySyncTimelineEvent>),
     Other(Raw<AnySyncTimelineEvent>),
-    // The event has no text: it is a non-message plain event, or it never decrypts.
     Missing,
 }
 
-// Returns the raw decrypted event for the push actions. Only a failed decrypt retries: the key can
-// come late.
 async fn resolve_message(
     room: &Room,
     event: &Raw<AnySyncTimelineEvent>,
@@ -555,7 +544,7 @@ async fn resolve_message(
     if let Some(message) = message_text(parsed) {
         return Resolution::Message(message, event.clone());
     }
-    // Only an encrypted event is worth decrypting. Any other non-message never yields a body.
+    // Other non-message events never yield a body.
     if !is_encrypted(parsed) {
         return Resolution::Missing;
     }
@@ -586,8 +575,8 @@ async fn resolve_message(
     Resolution::Missing
 }
 
-// The push actions computed from the ciphertext allow every encrypted event. The push rules
-// therefore decide on the decrypted one. A ring has its own call notice.
+// The push actions computed from the ciphertext allow every encrypted event, so the push rules
+// decide on the decrypted one. A ring has its own call notice.
 async fn still_notifies(room: &Room, decrypted: &Raw<AnySyncTimelineEvent>) -> bool {
     if decrypted.deserialize().ok().as_ref().is_some_and(is_ring) {
         return false;
@@ -596,7 +585,6 @@ async fn still_notifies(room: &Room, decrypted: &Raw<AnySyncTimelineEvent>) -> b
     notifies(actions.as_deref())
 }
 
-// No answer from the rules also notifies.
 fn notifies(actions: Option<&[Action]>) -> bool {
     actions.is_none_or(|actions| {
         actions
@@ -613,8 +601,8 @@ async fn highlight_for(room: &Room, event: &Raw<AnySyncTimelineEvent>) -> bool {
         .is_some_and(|actions| actions.iter().any(Action::is_highlight))
 }
 
-// Tolerance for a local clock ahead of the server's. An event stamped up to this long before
-// session start still counts as live. A server clock further behind counts the event as backlog.
+// Tolerance for a local clock ahead of the server's. A server clock further behind counts live
+// events as backlog.
 const CLOCK_SLACK_MS: u64 = 60_000;
 
 pub(crate) fn before_start(event_ms: u64, start_ms: u64) -> bool {
@@ -630,8 +618,8 @@ fn is_backlog(ts: MilliSecondsSinceUnixEpoch, session_start: SystemTime) -> bool
     before_start(u64::from(ts.0), start_ms)
 }
 
-/// Falls back from push actions to the push rules: sliding sync often has no actions. The default
-/// rules need an `m.mentions` block that names us.
+/// Sliding sync often has no push actions, so fall back to the push rules. The default rules need
+/// an `m.mentions` block that names us.
 pub(crate) async fn latest_event_is_highlight(room: &Room) -> bool {
     let LatestEventValue::Remote(event) = room.latest_event() else {
         return false;
@@ -668,7 +656,6 @@ async fn member_avatar(member: Option<&RoomMember>) -> Option<Vec<u8>> {
     super::notification_image::usable(bytes).await
 }
 
-// Bounded by `AVATAR_TIMEOUT`. The SDK decrypts images of encrypted rooms.
 async fn message_image_bytes(room: &Room, source: MediaSource) -> Option<Vec<u8>> {
     let request = MediaRequestParameters {
         source,
@@ -700,9 +687,8 @@ pub(super) async fn room_avatar_bytes(room: &Room) -> Option<Vec<u8>> {
     super::notification_image::usable(bytes).await
 }
 
-// Converts `formatted_body` HTML to the markup subset GNOME renders in notifications (`<b>`,
-// `<i>`, `<u>`). GNOME Shell escapes `<a href>`, so a link becomes its text and the shell links
-// bare URLs. Other tags pass through as text and block breaks become spaces.
+// The markup subset GNOME renders (`<b>`, `<i>`, `<u>`). GNOME Shell escapes `<a href>`, so a link
+// becomes its text and the shell links bare URLs.
 fn html_to_notif(html: &str) -> String {
     let parsed = crate::support::html::parse(html);
     parsed.sanitize();
@@ -725,7 +711,7 @@ fn notif_node(node: &ruma_html::NodeRef, out: &mut String) {
                 .iter()
                 .any(|attr| attr.name.local.as_ref() == "data-mx-spoiler") =>
         {
-            out.push_str(&glib::markup_escape_text(&gettextrs::gettext("(spoiler)")));
+            out.push_str(&glib::markup_escape_text(&gettext("(spoiler)")));
         }
         NodeData::Element(element) => notif_element(node, element.name.local.as_ref(), out),
         NodeData::Document | NodeData::Other => notif_children(node, out),
@@ -762,9 +748,8 @@ fn notif_children(node: &ruma_html::NodeRef, out: &mut String) {
     }
 }
 
-// Builds one body line as GNOME markup. A DM shows the text. Any other line is
-// `"sender: text"`. A thread reply gets a marker. `text` is already markup. With `show_content`
-// false, a generic body keeps the text from the notification daemon.
+// `text` is already markup. With `show_content` false, a generic body keeps the text from the
+// notification daemon.
 fn notification_body(
     is_dm: bool,
     is_thread: bool,
@@ -773,7 +758,7 @@ fn notification_body(
     show_content: bool,
 ) -> String {
     if !show_content {
-        return glib::markup_escape_text(&gettextrs::gettext("New message")).into();
+        return glib::markup_escape_text(&gettext("New message")).into();
     }
     let base = if is_dm {
         text.to_owned()
@@ -787,8 +772,6 @@ fn notification_body(
     }
 }
 
-// An action names its sender itself and takes no lead in a group or a DM. `stand_in` is the
-// line for an event with no text.
 fn note_body(
     message: Option<&Message>,
     is_dm: bool,
@@ -849,7 +832,6 @@ fn message_text(event: &AnySyncTimelineEvent) -> Option<Message> {
     }
     .filter(|formatted| formatted.format == MessageFormat::Html)
     .map(|formatted| formatted.body);
-    // A media body is often the file name. The kind and the caption stand in for it.
     let plain = layout::media_line(&original.content.msgtype)
         .unwrap_or_else(|| original.content.body().to_owned());
     Some(Message {
@@ -862,13 +844,13 @@ fn message_text(event: &AnySyncTimelineEvent) -> Option<Message> {
 }
 
 fn message_markup(message: &Message) -> String {
-    // The plain body of a spoiler holds its text. A body too long to parse must not show it.
+    // The plain body of a spoiler holds its text, so a body too long to parse must not show it.
     if message
         .formatted
         .as_deref()
         .is_some_and(|html| html.len() > NOTIFY_HTML_BYTES && html.contains("data-mx-spoiler"))
     {
-        return glib::markup_escape_text(&gettextrs::gettext("(spoiler)")).into();
+        return glib::markup_escape_text(&gettext("(spoiler)")).into();
     }
     if let Some(html) = message
         .formatted

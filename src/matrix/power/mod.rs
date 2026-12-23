@@ -1,5 +1,5 @@
-//! The single path that changes power levels, plus the checks before a change. [`prepare`] and
-//! [`commit`] each read the event from the homeserver.
+//! The single path that changes power levels. [`prepare`] and [`commit`] each read the event from
+//! the homeserver.
 
 pub(crate) mod bot;
 mod control;
@@ -63,7 +63,7 @@ pub(crate) enum Rule {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UserLevel {
     Exact(i64),
-    /// The room default. The user leaves the map.
+    /// `Default` removes the user from the map.
     Default,
     Mute,
     Unmute,
@@ -75,7 +75,6 @@ pub(crate) enum Change {
         user_id: OwnedUserId,
         to: UserLevel,
     },
-    /// One write for everyone. A refusal for one person stops it for all.
     People {
         user_ids: Vec<OwnedUserId>,
         to: UserLevel,
@@ -90,12 +89,10 @@ pub(crate) enum Resolved {
     Rules(Vec<(Rule, i64)>),
 }
 
-/// Creators of room version 12 or later are [`i64::MAX`] and sort above every level.
 pub(crate) fn flatten(level: UserPowerLevel) -> i64 {
     match level {
         UserPowerLevel::Int(value) => value.into(),
         UserPowerLevel::Infinite => i64::MAX,
-        // `UserPowerLevel` is `#[non_exhaustive]`, so an unknown level reads as 0.
         _ => 0,
     }
 }

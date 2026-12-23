@@ -1,13 +1,8 @@
-//! Reads the text of a saved message from the local event cache with no request, as the saved list
-//! stores none.
-
 use matrix_sdk::ruma::EventId;
 use matrix_sdk::Client;
 
 const LONGEST: usize = 140;
 
-/// First line of message `event_id` after its newest edit; `None` if this device can't read it.
-/// A reply's quoted fallback is left out.
 pub(crate) async fn saved_text(client: &Client, room_id: &str, event_id: &str) -> Option<String> {
     use matrix_sdk::ruma::events::relation::RelationType;
     use matrix_sdk::ruma::events::room::message::Relation;
@@ -19,7 +14,6 @@ pub(crate) async fn saved_text(client: &Client, room_id: &str, event_id: &str) -
         .await
         .ok()??;
     let Some(original) = super::edited::room_message(event.raw()) else {
-        // Not a text-like message (a sticker, say), so use the body of the raw content.
         let content = event
             .raw()
             .get_field::<serde_json::Value>("content")
@@ -40,7 +34,7 @@ pub(crate) async fn saved_text(client: &Client, room_id: &str, event_id: &str) -
     })
 }
 
-// Only a spec-shaped fallback (first line `> <@user:server>`) goes, and a user's own quote stays.
+// Strip only a spec-shaped fallback, so a user's own quote stays.
 fn without_reply_fallback(body: &str) -> &str {
     if !(body.starts_with("> <@") || body.starts_with("> * <@")) {
         return body;
@@ -52,7 +46,6 @@ fn without_reply_fallback(body: &str) -> &str {
     rest.strip_prefix('\n').unwrap_or(rest)
 }
 
-// Cut at `LONGEST` characters, skipping blank lines.
 fn first_line(body: &str) -> Option<String> {
     let line = body.lines().map(str::trim).find(|line| !line.is_empty())?;
     let mut cut: String = line.chars().take(LONGEST).collect();

@@ -1,17 +1,10 @@
-//! "Jump to first unread" pill. Records the first unread message from the first batches. The "New
-//! messages" divider moves once the room is read.
-
 use adw::subclass::prelude::*;
 use gtk::prelude::*;
 
 use crate::models::{ItemKind, RoomObject, TimelineItemObject};
 
-// Longest wait for the batches of an open, after which a quiet room with no divider uses
-// the fully-read marker.
 const CAPTURE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Diff batches after an open that may carry the divider. If none does, the first unread message is
-/// older than the loaded page, so it falls back to the fully-read marker.
 pub(super) const CAPTURE_BATCHES: u8 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,8 +14,6 @@ pub(super) enum Place {
     Below,
 }
 
-/// Event ID of the first message after the "New messages" divider in `items` (kind and ID,
-/// in timeline order). `None` without a divider or a message after it.
 pub(super) fn first_after_divider<'a>(
     items: impl IntoIterator<Item = (ItemKind, &'a str)>,
 ) -> Option<&'a str> {
@@ -37,8 +28,7 @@ pub(super) fn first_after_divider<'a>(
     None
 }
 
-/// Falls back to the fully-read marker once no batch is left to show the divider and none showed
-/// it. The marker is the last message read, so the pill stops above the first unread.
+/// The fully-read marker is the last message read, so the pill stops above the first unread.
 pub(super) fn older_target(
     capture_left: u8,
     divider_seen: bool,
@@ -80,8 +70,7 @@ impl super::ChatView {
         self.update_unread_jump();
     }
 
-    /// Notes the open room's fully-read marker before a receipt moves it. Runs once this open's
-    /// timeline adopts its command sender.
+    /// Must read the marker before a receipt moves it.
     pub(super) fn read_fully_read_marker(&self) {
         let Some(room) = self.imp().room.borrow().as_ref().and_then(RoomObject::room) else {
             return;
@@ -166,7 +155,6 @@ impl super::ChatView {
     pub(super) fn update_unread_jump(&self) {
         let imp = self.imp();
         let target = imp.read.first_unread.borrow().clone();
-        // A target that isn't in the timeline is older than the page.
         let place = target.as_deref().and_then(|id| {
             self.place_of_event(id)
                 .or_else(|| (!self.in_log(id)).then_some(Place::Above))
@@ -182,7 +170,6 @@ impl super::ChatView {
     pub(super) fn jump_to_first_unread(&self) {
         self.stop_walk();
         let target = self.imp().read.first_unread.take();
-        // A collapsed run stays collapsed, and a row inside it goes to its leader.
         if let Some(event_id) = target {
             if !self.in_log(&event_id) {
                 self.jump_to_event_walking(&event_id);
@@ -217,7 +204,6 @@ impl super::ChatView {
     }
 }
 
-// The realized row that shows `event_id`. A list builds only the rows near the view.
 fn realized_row(widget: &gtk::Widget, event_id: &str) -> Option<gtk::Widget> {
     realized_rows(widget)
         .into_iter()

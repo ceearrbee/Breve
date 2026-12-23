@@ -244,6 +244,19 @@ tabbar tab:selected {
   box-shadow: 0 0 0 1px @aero_dp_edge;
 }
 
+/* The space's color ring, as in the base sheet, which this layer would hide. */
+.spaces-rail button.space-c0 avatar { box-shadow: 0 0 0 3px @space_c0; }
+.spaces-rail button.space-c1 avatar { box-shadow: 0 0 0 3px @space_c1; }
+.spaces-rail button.space-c2 avatar { box-shadow: 0 0 0 3px @space_c2; }
+.spaces-rail button.space-c3 avatar { box-shadow: 0 0 0 3px @space_c3; }
+.spaces-rail button.space-c4 avatar { box-shadow: 0 0 0 3px @space_c4; }
+.spaces-rail button.space-c5 avatar { box-shadow: 0 0 0 3px @space_c5; }
+.spaces-rail button.space-c6 avatar { box-shadow: 0 0 0 3px @space_c6; }
+.spaces-rail button.space-c7 avatar { box-shadow: 0 0 0 3px @space_c7; }
+.space-rail-plain .spaces-rail button avatar,
+.spaces-rail button:checked avatar,
+.spaces-rail button.space-parent avatar { box-shadow: 0 0 0 1px @aero_dp_edge; }
+
 .spaces-rail button:hover {
   background-color: @aero_hover_wash;
 }

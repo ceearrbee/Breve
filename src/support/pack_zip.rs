@@ -1,13 +1,10 @@
-//! ZIP files of images, for sticker pack import and export.
 //! Reads are bounded: a ZIP can unpack far larger than it is.
 
 use std::io::{Read, Write};
 
 pub(crate) const MOST_FILES: usize = 200;
 pub(crate) const MOST_BYTES: u64 = 10 * 1024 * 1024;
-/// Maximum image bytes one import holds in memory.
 pub(crate) const MOST_TOTAL: u64 = 100 * 1024 * 1024;
-// Longest image name in characters. It becomes the sticker text.
 const NAME_MAX: usize = 64;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -17,7 +14,6 @@ pub(crate) struct Entry {
     pub data: Vec<u8>,
 }
 
-/// MIME type from the extension of `name`; `None` for a file a pack can't hold.
 pub(crate) fn image_mime(name: &str) -> Option<&'static str> {
     let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
     match extension.as_str() {
@@ -29,8 +25,6 @@ pub(crate) fn image_mime(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Images of the ZIP `bytes` in file order, up to [`MOST_FILES`] and [`MOST_TOTAL`] bytes.
-/// Non-images, folders and images over [`MOST_BYTES`] are skipped.
 pub(crate) fn read_images(bytes: &[u8]) -> Result<Vec<Entry>, String> {
     let mut archive =
         zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|error| error.to_string())?;
@@ -50,7 +44,7 @@ pub(crate) fn read_images(bytes: &[u8]) -> Result<Vec<Entry>, String> {
             continue;
         };
         let base = full.rsplit('/').next().unwrap_or_default();
-        // The type comes from the whole name, and only the stem is cut.
+        // The type comes from the whole name, so only the stem is cut.
         let Some(mime) = image_mime(base) else {
             continue;
         };

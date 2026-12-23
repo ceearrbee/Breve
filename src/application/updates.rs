@@ -1,21 +1,13 @@
-//! Hourly check for a newer published build. It emits [`Signal::Update`] for each main menu.
-//! It lives on the application, as windows come and go.
-
 use super::*;
 use crate::shell::updates::Release;
 
 pub(crate) enum UpdateOutcome {
     Available(Release),
-    /// The published version is the running one, or older.
     Current,
-    /// The check didn't finish or the answer was unreadable. The reason goes to the log
-    /// (untranslated).
     Failed,
 }
 
 impl MatrixClientApplication {
-    /// Starts the update checks and registers the notification button's action, which needs no
-    /// open window.
     pub(super) fn start_update_checks(&self) {
         self.setup_download_update_action();
 
@@ -39,20 +31,19 @@ impl MatrixClientApplication {
         );
     }
 
-    // Both the notification button and the main menu item run it.
     fn setup_download_update_action(&self) {
         let action = gio::SimpleAction::new("download-update", None);
         action.connect_activate(weak!(self as app, move |_, _| {
             crate::support::uri::open(&crate::shell::updates::download_url());
-            // Seen before the clear, so the next hourly check doesn't bring the dot back.
+            // Mark seen before the clear, so the next hourly check doesn't bring the dot back.
             crate::window::main_menu_seen();
-            app.clear_latest_release();
+            // Removes the menu item until the next hourly check finds the release again.
+            app.imp().latest_release.replace(None);
             super::emit(super::Signal::Update);
         }));
         self.add_action(&action);
     }
 
-    // Fails silently, as this is the scheduled path and the user didn't ask for the check.
     fn check_for_update_quietly(&self) {
         if !crate::settings::UPDATE_CHECK.get() {
             return;
@@ -62,7 +53,6 @@ impl MatrixClientApplication {
         }));
     }
 
-    /// The Check button in Settings waits for the result and ignores the setting. The user asked.
     pub(crate) async fn check_for_update(&self) -> UpdateOutcome {
         tracing::debug!("checking for newer published version");
         match crate::support::runtime::spawn_tokio_try(crate::shell::updates::fetch()).await {
@@ -88,7 +78,6 @@ impl MatrixClientApplication {
         }
     }
 
-    // Shows one desktop notification, the first time this device sees the version.
     fn announce_update(&self, release: &Release) {
         tracing::info!(version = %release.version, "newer version published");
         self.imp().latest_release.replace(Some(release.clone()));
@@ -103,7 +92,7 @@ impl MatrixClientApplication {
     }
 
     // Uses D-Bus instead of `GNotification`, which needs an installed desktop file that an
-    // `AppImage` lacks. The button opens the link.
+    // `AppImage` lacks.
     fn post_update_notice(&self, release: &Release) {
         let (title, button) = crate::shell::updates::banner_copy(&release.version);
         let body = crate::shell::updates::notice_body(release);
@@ -115,7 +104,7 @@ impl MatrixClientApplication {
                 tracing::debug!(%error, "failed to show update notification");
             }
         });
-        // An async `#[weak]` upgrades before the first await, so this upgrades after it.
+        // An async `#[weak]` upgrades before the first await, so upgrade by hand after it.
         let app = self.downgrade();
         glib::spawn_future_local(async move {
             if press.recv().await.is_some() {
@@ -126,14 +115,8 @@ impl MatrixClientApplication {
         });
     }
 
-    /// The newest release a check found, for a window created after the check finished.
     pub(crate) fn latest_release(&self) -> Option<Release> {
         self.imp().latest_release.borrow().clone()
-    }
-
-    // Removes the menu item until the next hourly check finds the release again.
-    fn clear_latest_release(&self) {
-        self.imp().latest_release.replace(None);
     }
 }
 

@@ -4,9 +4,8 @@
 using Gtk 4.0;
 using Adw 1;
 
-// One timeline entry. The factory reconfigures it per item kind (message, date divider, or
-// tombstone) in `chat.rs`: see `ChatRow::configure`. Hover reveals the action bar, which is an
-// Overlay child so it never reflows the message.
+// One timeline entry. `ChatRow::bind_item` configures it per item kind (message, date divider, or
+// tombstone). Hover reveals the action bar. It is an Overlay child and never reflows the message.
 template $ChatRow: Adw.Bin {
   styles ["message-row"]
 
@@ -233,7 +232,7 @@ template $ChatRow: Adw.Bin {
             }
 
             // The row shows the first part of a long message. This button asks for the rest,
-            // because a label with thousands of lines blocks the window.
+            // as a label with thousands of lines blocks the window.
             Gtk.Button show_full_button {
               visible: false;
               halign: start;
@@ -328,7 +327,7 @@ template $ChatRow: Adw.Bin {
 
 // The middle of the message menu: `chat/row/menu.rs` puts the hover actions before it, and the
 // moderation and Delete after it. Items activate the `row.*` actions of `ChatRow::constructed`. An
-// item that can never apply to this message hides; one that waits for the message to send is
+// item that can never apply to this message hides. One that waits for the message to send is
 // grayed.
 menu row_menu {
   // Only one of Pin and Unpin shows.

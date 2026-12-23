@@ -1,6 +1,4 @@
-//! Head of a Room Settings page. It shows a spinner while loading, or the failure reason with
-//! Try Again. On a page the user can't change, it holds one line saying who can.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -13,13 +11,11 @@ use crate::matrix::power::{ADMIN, MODERATOR};
 /// `level` is `None` when the store has no level.
 pub(super) fn who_can_change(level: Option<i64>) -> String {
     match level {
-        Some(ADMIN) => gettextrs::gettext("An admin can change these settings."),
-        Some(MODERATOR) => gettextrs::gettext("A moderator can change these settings."),
-        Some(level) => {
-            gettextrs::gettext("Members with level {n} or higher can change these settings.")
-                .replace("{n}", &level.to_string())
-        }
-        None => gettextrs::gettext("Members with a higher level can change these settings."),
+        Some(ADMIN) => gettext("An admin can change these settings."),
+        Some(MODERATOR) => gettext("A moderator can change these settings."),
+        Some(level) => gettext("Members with level {n} or higher can change these settings.")
+            .replace("{n}", &level.to_string()),
+        None => gettext("Members with a higher level can change these settings."),
     }
 }
 
@@ -47,7 +43,6 @@ pub(super) fn shown(load: &Load, can_change: bool) -> Shown {
     }
 }
 
-/// A spinner or a failure shows alone, so no row shows a value that didn't load.
 pub(super) fn rows_show(load: &Load) -> bool {
     *load == Load::Done
 }
@@ -67,7 +62,6 @@ impl Head {
         Self::in_group(&group)
     }
 
-    /// A head in `group`, for a part of a page that loads separately from the rest.
     pub(super) fn in_group(group: &adw::PreferencesGroup) -> Self {
         let holder = gtk::Box::new(gtk::Orientation::Vertical, 12);
         group.add(&holder);
@@ -108,7 +102,7 @@ impl Head {
                     .build();
                 crate::support::widgets::name_control(
                     &spinner,
-                    &gettextrs::gettext("Getting the room settings"),
+                    &gettext("Getting the room settings"),
                 );
                 self.holder.append(&spinner);
             }
@@ -129,7 +123,7 @@ impl Head {
 
     fn failure(&self, reason: &str, retry: impl Fn() + 'static) {
         let title = gtk::Label::builder()
-            .label(gettextrs::gettext("Couldn't Load the Room Settings"))
+            .label(gettext("Couldn't Load the Room Settings"))
             .wrap(true)
             .css_classes(["heading"])
             .build();
@@ -140,7 +134,7 @@ impl Head {
             .css_classes(["dimmed"])
             .build();
         let again = gtk::Button::builder()
-            .label(gettextrs::gettext("Try Again"))
+            .label(gettext("Try Again"))
             .halign(gtk::Align::Center)
             .css_classes(["pill"])
             .build();
@@ -158,15 +152,14 @@ impl Head {
             .map(|line| line.label().to_string())
     }
 
-    /// Reads the group's own visibility flag. `is_visible` also depends on the parent window, which
-    /// tests don't show.
+    /// Reads the group's own flag, as `is_visible` also depends on the parent window, which tests
+    /// don't show.
     #[cfg(test)]
     pub(super) fn is_shown(&self) -> bool {
         self.group.get_visible()
     }
 }
 
-// The fields the General page edits. The main address is edited on the Access page.
 pub(super) const ROOM_TYPES: [StateEventType; 3] = [
     StateEventType::RoomName,
     StateEventType::RoomTopic,
@@ -182,8 +175,6 @@ const ACCESS_TYPES: [StateEventType; 6] = [
     StateEventType::RoomServerAcl,
 ];
 
-/// State events the Access page can still change. Only a room known to be unencrypted includes
-/// encryption, which can't be turned off (see [`super::access::can_change_any`]).
 pub(super) fn access_types(encrypted: Option<bool>) -> &'static [StateEventType] {
     if encrypted == Some(false) {
         &ACCESS_TYPES
@@ -265,9 +256,7 @@ mod tests {
 
     #[test]
     fn encryption_not_in_access_level() {
-        use matrix_sdk::ruma::events::room::power_levels::{
-            RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-        };
+        use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
         use matrix_sdk::ruma::int;
         use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
         let mut content = RoomPowerLevelsEventContent::new(&AuthorizationRules::V11);
@@ -275,11 +264,7 @@ mod tests {
         content
             .events
             .insert(StateEventType::RoomEncryption.into(), int!(50));
-        let levels = RoomPowerLevels::new(
-            RoomPowerLevelsSource::Original(content),
-            &AuthorizationRules::V11,
-            Vec::new(),
-        );
+        let levels = crate::test_support::levels_of(content);
         let level = |encrypted| {
             crate::matrix::power::view::level_to_change(&levels, access_types(encrypted))
         };

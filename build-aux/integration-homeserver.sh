@@ -16,12 +16,16 @@ DATA="${TMPDIR:-/tmp}/breve-test-synapse"
 ENGINE="$(command -v podman || command -v docker || true)"
 [[ -n "$ENGINE" ]] || { echo "error: no podman and no docker" >&2; exit 1; }
 
+# Rootless podman maps root in the container to this user, who must be able to write the data.
+OWNER=()
+[[ "$ENGINE" == */podman && $EUID -ne 0 ]] && OWNER=(-e UID=0 -e GID=0)
+
 case "${1:-}" in
 start)
     "$ENGINE" rm -f "$NAME" >/dev/null 2>&1 || true
     rm -rf "$DATA"
     mkdir -p "$DATA"
-    "$ENGINE" run --rm -v "$DATA:/data:Z" \
+    "$ENGINE" run --rm -v "$DATA:/data:Z" "${OWNER[@]}" \
         -e SYNAPSE_SERVER_NAME=localhost -e SYNAPSE_REPORT_STATS=no \
         "$IMAGE" generate >/dev/null
     # The generated file ends in a comment with no newline.
@@ -34,9 +38,10 @@ rc_registration: {per_second: 1000, burst_count: 1000}
 rc_login: {address: {per_second: 1000, burst_count: 1000}, account: {per_second: 1000, burst_count: 1000}}
 rc_joins: {local: {per_second: 1000, burst_count: 1000}, remote: {per_second: 1000, burst_count: 1000}}
 rc_invites: {per_room: {per_second: 1000, burst_count: 1000}, per_user: {per_second: 1000, burst_count: 1000}}
+experimental_features: {msc4155_enabled: true}
 YAML
     # The test server allows open registration: it listens on this computer only.
-    "$ENGINE" run -d --name "$NAME" -p 127.0.0.1:8008:8008 -v "$DATA:/data:Z" "$IMAGE" >/dev/null
+    "$ENGINE" run -d --name "$NAME" -p 127.0.0.1:8008:8008 -v "$DATA:/data:Z" "${OWNER[@]}" "$IMAGE" >/dev/null
     for _ in $(seq 60); do
         if curl -fs http://localhost:8008/_matrix/client/versions >/dev/null; then
             echo "✓ Synapse answers on http://localhost:8008"

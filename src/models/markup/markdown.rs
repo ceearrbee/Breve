@@ -1,6 +1,3 @@
-//! Converts a `formatted_body` back to Markdown for editing. An edit starts from Markdown
-//! that renders the same HTML. Tags Markdown can't express (`<u>`, spoilers) stay as HTML.
-
 use ruma_html::{NodeData, NodeRef};
 
 use super::render::{at_line_edge, attribute, collapse_whitespace};
@@ -19,9 +16,8 @@ const KEPT_ATTRIBUTES: &[&str] = &[
     "data-mx-emoticon",
 ];
 
-/// Empty when only whitespace is left. The caller uses the plain body.
 pub(crate) fn html_to_markdown(html: &str) -> String {
-    // The walk and the tree's drop recurse once per level. They run on a worker's stack.
+    // The walk and the tree's drop recurse once per level, so they run on a worker's stack.
     super::on_worker_stack(|| markdown_of(html))
 }
 
@@ -174,7 +170,6 @@ fn write_link(node: &NodeRef, out: &mut String) {
         out.push_str(&inner);
         return;
     };
-    // A link whose text is only its URL becomes the bare URL, which the app linkifies.
     let shown = inner.replace('\\', "");
     if !href.starts_with(MENTION_PREFIX)
         && (shown == href || shown == href.trim_start_matches("mailto:"))
@@ -246,7 +241,6 @@ fn write_list(node: &NodeRef, ordered: bool, out: &mut String) {
     block(out, &items.join(separator));
 }
 
-// A nested list starts on the next line. A tight list stays tight.
 fn list_item_text(item: &NodeRef) -> String {
     let mut text = String::new();
     for child in item.children() {
@@ -280,7 +274,6 @@ fn write_tag(node: &NodeRef, name: &str, out: &mut String) {
             }
         }
     }
-    // A span with no attribute the composer keeps becomes plain text.
     if matches!(name, "span" | "font") && attributes.is_empty() {
         write_children(node, out);
         return;
@@ -298,8 +291,6 @@ fn write_tag(node: &NodeRef, name: &str, out: &mut String) {
     out.push('>');
 }
 
-// Escapes characters Markdown would read as formatting. A collapsed text node holds no line
-// break.
 fn push_escaped(out: &mut String, text: &str) {
     let line_start = out.is_empty() || out.ends_with('\n');
     let chars: Vec<char> = text.chars().collect();
@@ -320,7 +311,6 @@ fn needs_escape(character: char, before: Option<char>, after: Option<char>, firs
     let alphanumeric = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     match character {
         '\\' | '`' | '*' | '[' | ']' | '~' => true,
-        // An underscore inside a word isn't emphasis.
         '_' => !(alphanumeric(before) && alphanumeric(after)),
         '<' => after.is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')),
         '&' => after.is_some_and(|c| c.is_ascii_alphabetic() || c == '#'),
@@ -329,7 +319,6 @@ fn needs_escape(character: char, before: Option<char>, after: Option<char>, firs
     }
 }
 
-// True for `1.` or `1)` at the start of a line, with `head` the digits before `character`.
 fn opens_a_numbered_list(character: char, head: &[char]) -> bool {
     matches!(character, '.' | ')') && !head.is_empty() && head.iter().all(char::is_ascii_digit)
 }

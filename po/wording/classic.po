@@ -779,6 +779,12 @@ msgstr "{name} changed the group of this chat room"
 msgid "{name} changed a room setting"
 msgstr "{name} changed a chat room setting"
 
+msgid "{name} changed a ban rule for rooms"
+msgstr "{name} changed a ban rule for chat rooms"
+
+msgid "{name} changed the room setting “{setting}”"
+msgstr "{name} changed the chat room setting “{setting}”"
+
 msgid "Not sent. Someone in this room has a device or identity that isn't verified."
 msgstr "Not sent. Someone in this chat room has a device or identity that isn't verified."
 
@@ -1119,9 +1125,6 @@ msgstr "Private message"
 msgid "One window that opens on your spaces and unread messages."
 msgstr "One window that opens on your groups and unread messages."
 
-msgid "Start a direct message or browse rooms to join."
-msgstr "Start a private message or browse chat rooms to join."
-
 msgid "Join a Room"
 msgstr "Join a Chat Room"
 
@@ -1218,6 +1221,24 @@ msgstr "Breve chat room"
 msgid "Resets appearance, behavior, and keyboard shortcuts to defaults. Your account, conversations, per-room settings, and privacy/network settings won't change. Some changes apply after restart."
 msgstr "Resets appearance, behavior, and keyboard shortcuts to defaults. Your account, conversations, per-chat room settings, and privacy/network settings won't change. Some changes apply after restart."
 
+msgid "Space color dot"
+msgstr "Group color dot"
+
+msgid "A dot in the space's color after the picture"
+msgstr "A dot in the group's color after the picture"
+
+msgid "Space name"
+msgstr "Group name"
+
+msgid "The name of the room's space after the room name"
+msgstr "The name of the chat room's group after the chat room name"
+
+msgid "Space colors in the icon column"
+msgstr "Group colors in the icon column"
+
+msgid "A ring in each space's color around its icon"
+msgstr "A ring in each group's color around its icon"
+
 msgid "Applies to the next room you open"
 msgstr "Applies to the next chat room you open"
 
@@ -1254,14 +1275,14 @@ msgstr "Chat room calls"
 msgid "Block joining rooms"
 msgstr "Block joining chat rooms"
 
-msgid "Hide public rooms, room addresses, links to rooms and requests to join"
-msgstr "Hide public chat rooms, chat room addresses, links to chat rooms and requests to join"
+msgid "Ask for the parent password before joining a room or opening public rooms"
+msgstr "Ask for the parent password before joining a chat room or opening public chat rooms"
 
 msgid "Show media only in private rooms"
 msgstr "Show media only in private chat rooms"
 
-msgid "Pictures and videos from public rooms stay hidden. Synced with your account."
-msgstr "Pictures and videos from public chat rooms stay hidden. Synced with your account."
+msgid "Pictures and videos from public rooms stay hidden"
+msgstr "Pictures and videos from public chat rooms stay hidden"
 
 msgid "Blocking a person, leaving a room, reporting a message, a person or a room, and turning notifications off never need the password."
 msgstr "Blocking a person, leaving a chat room, reporting a message, a person or a chat room, and turning notifications off never need the password."
@@ -1700,9 +1721,6 @@ msgstr "Add to Group"
 msgid "Room menu"
 msgstr "Chat room menu"
 
-msgid "Encrypted. Only room members can read the messages."
-msgstr "Encrypted. Only chat room members can read the messages."
-
 msgid "Open space"
 msgstr "Open group"
 
@@ -2052,3 +2070,24 @@ msgstr "Change who can join this chat room"
 
 msgid "Change room setting {}"
 msgstr "Change chat room setting {}"
+
+msgid "Your homeserver doesn't support this room's version."
+msgstr "Your homeserver doesn't support this chat room's version."
+
+msgid "This room doesn't allow guest access."
+msgstr "This chat room doesn't allow guest access."
+
+msgid "None of this room's homeservers could check that you're allowed to join. Try again later."
+msgstr "None of this chat room's homeservers could check that you're allowed to join. Try again later."
+
+msgid "You can't leave the Server Notices room."
+msgstr "You can't leave the Server Notices chat room."
+
+msgid "Server rules, View Source, the room ID, homeserver details, Export and Import Settings, and other settings for people who know Matrix well"
+msgstr "Server rules, View Source, the chat room ID, homeserver details, Export and Import Settings, and other settings for people who know Matrix well"
+
+msgid "Encrypted Rooms"
+msgstr "Encrypted Chat Rooms"
+
+msgid "In an encrypted room, only the people in the room can read new messages. Your homeserver passes them on but can't read them. In a room that isn't encrypted, the homeservers can read them too."
+msgstr "In an encrypted chat room, only the people in the chat room can read new messages. Your homeserver passes them on but can't read them. In a chat room that isn't encrypted, the homeservers can read them too."

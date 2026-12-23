@@ -1,3 +1,4 @@
+use gettextrs::gettext;
 use std::collections::HashMap;
 
 use super::*;
@@ -10,26 +11,19 @@ fn identity_key_of(room_id: &str, obj: &TimelineItemObject) -> String {
 #[derive(Debug)]
 pub(crate) struct TimelineLog {
     store: gtk::gio::ListStore,
-    // Lowest index whose technical-group state may be stale. `u32::MAX` when clean.
     tech_dirty_from: std::cell::Cell<u32>,
-    // The room's last open state and choices. A change forces a full pass.
     tech_applied: std::cell::Cell<Option<(bool, RoomEventChoices)>>,
-    // Key of every row of each run the user expanded, as of the expansion. These are the anchors.
-    // A run whose leader is hidden stays expanded through the anchors of its other rows.
+    // Keys of every row of each expanded run. A run whose leader is hidden stays expanded through
+    // its other rows.
     expanded_runs: std::cell::RefCell<std::collections::HashSet<String>>,
-    // Keys of the leaders of runs that the last collapse left collapsed.
-    // A run that contains one stays collapsed, even if it also contains an anchor.
+    // Leaders of runs left collapsed. Such a run stays collapsed even if it contains an expanded
+    // row.
     collapsed_leaders: std::cell::RefCell<std::collections::HashSet<String>>,
-    // If empty, each sender counts as their own user.
     room_id: std::cell::RefCell<String>,
-    // Set once a poll, vote or end enters the timeline. Until then each batch skips the row scan.
     has_polls: std::cell::Cell<bool>,
     fetched_votes: std::cell::RefCell<HashMap<String, Vec<super::PollRelation>>>,
-    // Stable polls whose relations were already requested, once per open.
     asked_polls: std::cell::RefCell<std::collections::HashSet<String>>,
-    // This log is the earlier room's log after an upgrade. Its rows are marked `earlier`.
     earlier: std::cell::Cell<bool>,
-    // The earlier room's log is joined above this one. This log's start row is the divider.
     divider: std::cell::Cell<bool>,
 }
 
@@ -67,7 +61,7 @@ impl TimelineLog {
         self.mark_divider();
     }
 
-    // A diff can rebuild the start row. Every batch calls this again.
+    // A diff can rebuild the start row, so every batch calls this again.
     fn mark_divider(&self) {
         let Some(start) = self
             .store
@@ -78,11 +72,11 @@ impl TimelineLog {
             return;
         };
         let divider = self.divider.get();
-        // An update of the row rewrites the start text. Check the text too.
+        // An update of the row rewrites the start text, so check the text too.
         let text = if divider {
-            gettextrs::gettext("The room was upgraded here")
+            gettext("The room was upgraded here")
         } else {
-            gettextrs::gettext("Beginning of the conversation")
+            gettext("Beginning of the conversation")
         };
         if start.upgrade_divider() == divider && start.timestamp() == text {
             return;
@@ -92,12 +86,10 @@ impl TimelineLog {
         start.set_revision(start.revision().wrapping_add(1));
     }
 
-    /// Room key for the lookups in [`crate::identity::index`].
     pub(crate) fn set_room_id(&self, room_id: &str) {
         self.room_id.replace(room_id.to_owned());
     }
 
-    /// Regroups every loaded row after the user links or separates accounts.
     pub(crate) fn regroup(&self) {
         self.recompute_grouping(0);
         // Receipt avatars collapse by user, and nothing else triggers their render.
@@ -108,7 +100,6 @@ impl TimelineLog {
         }
     }
 
-    /// The backing model, to wrap in a selection model for a `ListView`.
     pub(crate) fn model(&self) -> gtk::gio::ListStore {
         self.store.clone()
     }
@@ -120,7 +111,6 @@ impl TimelineLog {
             .is_some_and(|obj| obj.kind() == ItemKind::TimelineStart)
     }
 
-    /// 0 if no loaded item has a time.
     pub(crate) fn oldest_timestamp_ms(&self) -> u64 {
         self.store
             .iter::<TimelineItemObject>()
@@ -134,9 +124,6 @@ impl TimelineLog {
         self.store.n_items()
     }
 
-    /// Collapses room events in the range `apply` marked, over rows the filter keeps for `open`
-    /// and `choices` (`summary::collapse_places`). Bumps `revision` on changed items and returns
-    /// whether any changed.
     pub(crate) fn recompute_tech_groups(&self, open: bool, choices: RoomEventChoices) -> bool {
         let n = self.store.n_items();
         let applied = Some((open, choices));
@@ -201,8 +188,6 @@ impl TimelineLog {
         any_changed
     }
 
-    // Records the leader of each collapsed run in `places`. Also forgets the rows of expanded
-    // runs, for the next collapse.
     fn note_collapsed_leaders(
         &self,
         objects: &[TimelineItemObject],
@@ -221,7 +206,6 @@ impl TimelineLog {
         }
     }
 
-    // Each row of the run becomes an anchor, and none of them leads a collapsed run.
     fn expand_keys(&self, keys: &[String]) {
         let mut collapsed = self.collapsed_leaders.borrow_mut();
         let mut anchors = self.expanded_runs.borrow_mut();
@@ -231,8 +215,6 @@ impl TimelineLog {
         }
     }
 
-    /// Expands the run of room events that `leader_key` leads, or collapses it again. The next
-    /// [`Self::recompute_tech_groups`] makes a full pass.
     pub(crate) fn toggle_run(&self, leader_key: &str) {
         let Some((open, choices)) = self.tech_applied.get() else {
             return;
@@ -260,14 +242,10 @@ impl TimelineLog {
         self.tech_applied.set(None);
     }
 
-    /// Expands the collapsed run containing `event_id`. A jump or saved position can stop on it.
-    /// Returns whether a run expanded, and the caller then runs
-    /// [`Self::recompute_tech_groups`].
     pub(crate) fn reveal_event(&self, event_id: &str) -> bool {
         let Some((open, choices)) = self.tech_applied.get() else {
             return false;
         };
-        // A miss builds no vectors, which matters on each step of a walk.
         let Some((at, _)) = self.row_of(event_id).filter(|(_, obj)| {
             super::summary::collapse_hides_line(
                 obj.tech_collapsed(),
@@ -290,7 +268,6 @@ impl TimelineLog {
         true
     }
 
-    /// Store index of the collapsed leader hiding row `at`, or `None` if its run shows all rows.
     /// Between [`Self::reveal_event`] and the next collapse the run counts as shown, so this
     /// returns `at`.
     pub(crate) fn collapsed_leader(&self, at: usize) -> Option<usize> {
@@ -305,7 +282,6 @@ impl TimelineLog {
         })
     }
 
-    /// The row and store index of `event_id`, even if the filter drops it.
     pub(crate) fn row_of(&self, event_id: &str) -> Option<(usize, TimelineItemObject)> {
         crate::support::list_model::items::<TimelineItemObject>(&self.store)
             .enumerate()
@@ -323,15 +299,13 @@ impl TimelineLog {
         (objects, kinds, classes)
     }
 
-    /// A `Set` updates in place ([`TimelineItemObject::update`]). Returns the batch shape. The
-    /// caller can skip a full filter pass when the batch only appended.
     pub(crate) fn apply(
         &self,
         diffs: Vec<matrix_sdk_ui::eyeball_im::VectorDiff<Arc<TimelineItem>>>,
     ) -> super::BatchShape {
         use matrix_sdk_ui::eyeball_im::VectorDiff;
-        // Merge a removal followed by an insert at the same index into a `Set`. The SDK
-        // swaps a local echo that way, and a removal at the tail moves the scroll anchor.
+        // The SDK swaps a local echo as a removal plus an insert, and a removal at the tail moves
+        // the scroll anchor.
         let diffs = super::minimize_diffs(diffs, self.store.n_items() as usize);
         let facts = BatchFacts::of(&diffs, self.store.n_items());
         let touched = std::cell::Cell::new(super::ChangeMask::default());
@@ -351,7 +325,6 @@ impl TimelineLog {
         };
         for diff in diffs {
             match diff {
-                // A reset keeps the row, and its fetches, of every item that stays.
                 VectorDiff::Reset { values } => crate::models::reduce::reset_keyed(
                     &self.store,
                     values.into_iter().collect(),
@@ -373,7 +346,6 @@ impl TimelineLog {
         }
         let from = facts.grouping_from(mask);
         self.recompute_grouping(from);
-        // A tail removal also dirties technical groups; `recompute_tech_groups` finds the leader.
         let tech_from = if facts.tail_removed {
             from.min(self.store.n_items())
         } else {
@@ -407,16 +379,15 @@ impl TimelineLog {
         if obj.kind() == ItemKind::Poll || relation.is_some() {
             self.has_polls.set(true);
         }
-        // Only a fetch knows a sender's power level. A new end, such as a moderator's,
-        // requests its poll's relations again.
+        // Only a fetch knows a sender's power level, so a new end requests its poll's relations
+        // again.
         if let Some(rel) = relation.filter(|rel| rel.kind == super::stable_poll::RelationKind::End)
         {
             self.asked_polls.borrow_mut().remove(&rel.poll_id);
         }
     }
 
-    // The SDK combines only unstable votes, and only on an unstable start. Hands each poll the
-    // stable votes and ends pointing to it, plus fetched relations. A changed poll re-renders.
+    // The SDK combines only unstable votes, and only on an unstable start.
     fn hand_out_poll_votes(&self) {
         if !self.has_polls.get() {
             return;
@@ -449,7 +420,6 @@ impl TimelineLog {
         }
     }
 
-    /// Marks each returned poll as requested. A poll is returned once until [`Self::clear`].
     pub(crate) fn take_polls_to_fetch(&self) -> Vec<String> {
         if !self.has_polls.get() {
             return Vec::new();
@@ -471,7 +441,6 @@ impl TimelineLog {
         ids
     }
 
-    /// A later call for the same poll replaces the earlier relations.
     pub(crate) fn add_fetched_relations(
         &self,
         poll_id: &str,
@@ -489,26 +458,19 @@ impl TimelineLog {
         self.hand_out_poll_votes();
     }
 
-    // Marks each message that continues a run by one user as `grouped` and sets the long-pause
-    // marker after a big gap. Starts at `from`, using row `from - 1` as context.
     fn recompute_grouping(&self, from: u32) {
         let n = self.store.n_items();
         if from >= n {
             return;
         }
-        // The row above, past hidden rows, which break no run.
         let seed = (0..from)
             .rev()
             .filter_map(|i| self.store.item(i).and_downcast::<TimelineItemObject>())
             .find(|obj| obj.kind() != ItemKind::Other);
         let seed_message = seed.as_ref().filter(|obj| obj.kind() == ItemKind::Message);
         let room_id = self.room_id.borrow().clone();
-        // The user and account of the row above. A run needs the same account
-        // (`identity::continues_run`).
         let mut above: Option<(String, String)> =
             seed_message.map(|obj| (identity_key_of(&room_id, obj), obj.sender_id()));
-        // The pause is measured from the last message above, past room events. No gap marker
-        // follows a date divider, which already shows the break, or the first message.
         let anchor = (0..from)
             .rev()
             .filter_map(|i| self.store.item(i).and_downcast::<TimelineItemObject>())
@@ -525,7 +487,6 @@ impl TimelineLog {
                 continue;
             };
             let kind = obj.kind();
-            // A hidden row, such as a stable poll vote, breaks no run.
             if kind == ItemKind::Other {
                 continue;
             }
@@ -533,9 +494,7 @@ impl TimelineLog {
                 divider_since_prev = true;
             }
             let is_message = kind == ItemKind::Message;
-            // Two accounts of one user share a key, so the mark says which one wrote.
             let (key, mark) = crate::identity::index::resolve(&room_id, &obj.sender_id());
-            // Bump the revision once per row. Each bump runs a full refresh.
             let mut moved = sync_field(&obj.identity_key(), &key, |k| {
                 obj.set_identity_key(k.as_str());
             });
@@ -567,8 +526,6 @@ impl TimelineLog {
         }
     }
 
-    /// Recomputes the relative label of each loaded message at `now_ms`, on a slow timer. Sets only
-    /// changed labels and bumps no `revision`. A bound label follows its property notify.
     pub(crate) fn reage(&self, now_ms: u64) {
         for i in 0..self.store.n_items() {
             let Some(obj) = self.store.item(i).and_downcast::<TimelineItemObject>() else {
@@ -582,8 +539,6 @@ impl TimelineLog {
             if obj.relative_age() != rel {
                 obj.set_relative_age(rel);
             }
-            // One of our sends in flight this long gets the discard option of a failed send.
-            // A progress bar that still moves isn't a stall, and the row already has Cancel.
             let stalled = super::mapping::send_has_stalled(obj.send_status(), age.unwrap_or(0))
                 && !super::upload::is_uploading(obj.upload_permille());
             if stalled != obj.send_stalled() {
@@ -605,7 +560,6 @@ impl TimelineLog {
             let time = crate::support::time::format_ms(ms, format);
             if obj.timestamp() != time {
                 obj.set_timestamp(time);
-                // The warm style's gutter shows the time too and updates with the revision.
                 obj.set_revision(obj.revision().wrapping_add(1));
             }
         }
@@ -633,9 +587,8 @@ impl TimelineLog {
             .collect()
     }
 
-    /// Releases the decoded media of every unbound row not in `keep` and returns how many it
-    /// released. Matches by identity, as a row's store index isn't its position in the view's
-    /// filtered list.
+    /// Matches by identity, as a row's store index isn't its position in the view's filtered
+    /// list.
     pub(crate) fn release_media_except(
         &self,
         keep: &std::collections::HashSet<TimelineItemObject>,
@@ -658,7 +611,6 @@ impl TimelineLog {
     }
 }
 
-// True when the filter keeps `obj` and it isn't a room event.
 fn ends_a_run(obj: &TimelineItemObject, open: bool, choices: RoomEventChoices) -> bool {
     let kind = obj.kind();
     kind != ItemKind::Technical && row_visible(kind, obj.room_event_class(), open, choices)
@@ -689,8 +641,7 @@ fn apply_place(obj: &TimelineItemObject, place: super::summary::RunPlace) -> boo
     changed
 }
 
-// Lowest index a diff batch can regroup, for `len` rows before it. `None` if unaffected.
-// A `Set` can change `kind` (a UTD row decrypts). A tail append regroups from where it lands.
+// A `Set` can change `kind` (a UTD row decrypts).
 fn min_touched_index<T: Clone>(
     diffs: &[matrix_sdk_ui::eyeball_im::VectorDiff<T>],
     len: usize,
@@ -721,7 +672,6 @@ fn min_touched_index<T: Clone>(
 
 struct BatchFacts {
     structural: bool,
-    // True for appends only (a new live message). A mixed batch counts as no new row.
     pure_append: bool,
     // A tail removal, which `min_touched_index` doesn't report, shortens a technical run.
     tail_removed: bool,
@@ -749,12 +699,10 @@ impl BatchFacts {
         }
     }
 
-    // An append regroups from its first new row, any other batch from its lowest touched index.
     fn grouping_from(&self, mask: super::ChangeMask) -> u32 {
         if self.pure_append {
             self.first_new
         } else if !self.structural && !mask.structural() {
-            // Only annotations changed, and grouping reads only kind, sender and timestamp.
             u32::MAX
         } else {
             self.min_touched
@@ -780,7 +728,6 @@ fn gap_for(divider_since_prev: bool, prev_ms: Option<u64>, ts_ms: u64) -> String
         .unwrap_or_default()
 }
 
-// Distinct non-empty session IDs of UTD items, in order of first appearance.
 fn dedup_utd_sessions(items: impl Iterator<Item = (ItemKind, String)>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();

@@ -1,6 +1,3 @@
-//! The buddy list is a spaces icon strip plus the room list, as grouped sections or one list by
-//! activity. Binds to the [`Roster`] model, which the room-list sync stream feeds.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::gdk;
@@ -11,8 +8,8 @@ use crate::models::{RoomObject, Roster, SortMode, ThreadObject, ViewMode};
 use crate::room_settings::RoomSettingsWindow;
 
 type RoomActivatedCallback = Box<dyn Fn(RoomObject)>;
+type ThreadActivatedCallback = Box<dyn Fn(RoomObject, String)>;
 
-// Called on a collapse change so the window can move the divider.
 type CollapseCallback = Box<dyn Fn(crate::domain::layout::Collapse)>;
 
 mod imp;
@@ -31,7 +28,7 @@ impl Default for RosterView {
 }
 
 impl RosterView {
-    // Records each user scroll, so an update doesn't snap a scroll started at the top back up.
+    // Records user scrolls, so an update doesn't snap a scroll started at the top back up.
     fn watch_scrolls(&self) {
         let scrolls = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
         scrolls.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -54,7 +51,7 @@ impl RosterView {
         let Some(sdk_room) = room.room() else {
             return;
         };
-        // Shares the minimum gap with the chat view poll. An open room doesn't page again.
+        // Shares the minimum gap with the chat view poll, so an open room is not paged again.
         if !crate::matrix::thread_poll_due(sdk_room.room_id()) {
             return;
         }
@@ -89,7 +86,6 @@ impl RosterView {
         }
     }
 
-    /// Retries avatars that failed to load. The Help page calls it.
     pub(crate) fn reload_avatars(&self) {
         if let Some(roster) = self.imp().roster.get() {
             roster.reload_avatars();
@@ -125,8 +121,13 @@ impl RosterView {
             .replace(Some(Box::new(callback)));
     }
 
-    /// Widget for the onboarding pointer of `step`. `None` if this view doesn't own it, or if
-    /// the widget isn't on screen with a width above zero.
+    pub(crate) fn connect_thread_activated(&self, callback: impl Fn(RoomObject, String) + 'static) {
+        self.imp()
+            .on_thread_activated
+            .replace(Some(Box::new(callback)));
+    }
+
+    /// `None` if this view doesn't own the widget, or it isn't on screen with a width above zero.
     pub(crate) fn onboarding_target(
         &self,
         step: crate::onboarding::eligibility::CoachStep,
@@ -150,7 +151,6 @@ impl RosterView {
         self.imp().search_entry.grab_focus();
     }
 
-    /// `(space_id, space_name)` of the room's primary parent space.
     pub(crate) fn parent_of(&self, room_id: &str) -> Option<(String, String)> {
         self.imp().roster.get().and_then(|r| r.parent_of(room_id))
     }
@@ -174,8 +174,6 @@ impl RosterView {
             .unwrap_or_default()
     }
 
-    /// Sets `.room-open` on open rooms, `.room-open-apart` on those in their own window and
-    /// `.room-current` on the current room.
     pub(crate) fn set_open_state(
         &self,
         open: &std::collections::HashSet<String>,
@@ -187,7 +185,6 @@ impl RosterView {
                 if crate::settings::layout_toggles().home_surface {
                     self.refresh_home();
                 }
-                // The tree keeps a branch with an open room expanded.
                 self.rebuild_tree();
             }
         }
@@ -198,7 +195,6 @@ impl RosterView {
         button.set_class("has-mentions", unseen);
     }
 
-    /// Reads the Home model, which no space or search narrows. The order matches Home.
     pub(crate) fn catch_up(&self) {
         let Some(roster) = self.imp().roster.get() else {
             return;
@@ -233,7 +229,7 @@ impl RosterView {
         if tree::toggle_space(&list_row) {
             return;
         }
-        // A room row opens its room. A thread child row opens its parent room.
+        let thread = list_row.item().and_downcast::<ThreadObject>();
         let room = list_row.item().and_downcast::<RoomObject>().or_else(|| {
             list_row
                 .parent()
@@ -241,6 +237,12 @@ impl RosterView {
         });
         if let Some(room) = room {
             self.refresh_room_threads(&room);
+            if let Some(thread) = thread {
+                if let Some(callback) = self.imp().on_thread_activated.borrow().as_ref() {
+                    callback(room, thread.root_event_id());
+                    return;
+                }
+            }
             if let Some(callback) = self.imp().on_room_activated.borrow().as_ref() {
                 callback(room);
             }
@@ -256,7 +258,6 @@ fn bind_section(
         std::cell::RefCell<std::collections::HashMap<String, gtk::gio::ListStore>>,
     >,
 ) {
-    // A tree lets a room row expand to its threads. A thread row is a leaf.
     let stores = stores.clone();
     let tree = gtk::TreeListModel::new(model.clone(), false, false, move |item| {
         item.downcast_ref::<RoomObject>().map(|room| {
@@ -273,8 +274,7 @@ fn bind_section(
     list.set_single_click_activate(true);
 }
 
-// Menu or Shift+F10 on the focused row opens the room menu, and Alt+Return opens its settings.
-// Add this once per list, as a layout change rebinds the list.
+// Call once per list, as a layout change rebinds the list.
 fn add_menu_keys(list: &gtk::ListView) {
     crate::support::keys::on_menu_key(list, |list| {
         let Some(row) = list.focus_child().as_ref().and_then(descendant_room_row) else {
@@ -295,15 +295,13 @@ fn resolve_applies(current: Option<&str>, resolved: &str) -> bool {
     current == Some(resolved)
 }
 
-// Quiet period after a user scroll, in µs, as a kinetic scroll continues past its last event.
+// Quiet time after a user scroll, in µs: a kinetic scroll runs past its last event.
 const SCROLL_QUIET_US: i64 = 1_500_000;
 
-// Away from the top, the list's anchor keeps the visible rows in place.
 fn is_settled_at_top(value: f64, since_scroll_us: i64) -> bool {
     value < 1.0 && since_scroll_us >= SCROLL_QUIET_US
 }
 
-// Depth-first. The list item wraps the row.
 fn descendant_room_row(widget: &gtk::Widget) -> Option<row::RoomRow> {
     if let Some(row) = widget.downcast_ref::<row::RoomRow>() {
         return Some(row.clone());
@@ -318,13 +316,11 @@ fn descendant_room_row(widget: &gtk::Widget) -> Option<row::RoomRow> {
     None
 }
 
-// Shown in any layout, but only when `chat-navigation=roster` hides the tab strip.
 fn open_section_visible(chat_navigation: crate::settings::ChatNavigation, open_count: u32) -> bool {
     chat_navigation == crate::settings::ChatNavigation::Roster && open_count > 0
 }
 
-// `populate_spaces` activates "All" only with no space to reopen and not on Home. It
-// moves the content stack off Home.
+// Activating "All" moves the content stack off Home.
 fn should_default_to_all(reopen_present: bool, on_home: bool) -> bool {
     !reopen_present && !on_home
 }
@@ -515,6 +511,22 @@ mod tests {
         row.unbind();
         row.bind(&room);
         assert!(!row.has_css_class("activity-step-0"));
+    }
+
+    #[test]
+    fn rail_colours_off_adds_plain_class() {
+        use gtk::prelude::*;
+
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        skip_without_gtk!();
+        let view = RosterView::default();
+        view.imp().apply_rail_colours();
+        assert!(!view.has_css_class("space-rail-plain"));
+        crate::settings::SPACE_RAIL_COLOURS.set(false);
+        view.imp().apply_rail_colours();
+        assert!(view.has_css_class("space-rail-plain"));
     }
 
     #[test]

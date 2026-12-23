@@ -1,7 +1,8 @@
-//! A widget that the integration manager serves gets the manager token in its URL (Element
-//! does the same). Without it the manager answers 403. No step logs the URL.
+//! A widget the integration manager serves gets the manager token in its URL (as in Element), or
+//! the manager answers 403. No step logs the URL.
 
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Room;
 use url::Url;
 
@@ -12,9 +13,6 @@ use crate::matrix::integrations::Consent;
 use super::consent;
 use super::flow::{find_manager, host_of, pending_terms, token_for};
 
-/// Runs `open` with `url` plus the manager token when the manager serves the widget. Without a
-/// kept consent it asks if `may_ask` and otherwise opens nothing. A refusal or failure opens the
-/// bare URL.
 pub(crate) fn open_with_token(
     parent: &gtk::Widget,
     room: &Room,
@@ -23,6 +21,20 @@ pub(crate) fn open_with_token(
     open: impl Fn(&gtk::Widget, &Url) + 'static,
 ) {
     let (room, url, parent_weak) = (room.clone(), url.clone(), parent.downgrade());
+    crate::support::parent_prompt::when_allowed(
+        parent,
+        crate::domain::parental::Limit::Widgets,
+        move || open_allowed(parent_weak, room, url, may_ask, open),
+    );
+}
+
+fn open_allowed(
+    parent_weak: glib::WeakRef<gtk::Widget>,
+    room: Room,
+    url: Url,
+    may_ask: bool,
+    open: impl Fn(&gtk::Widget, &Url) + 'static,
+) {
     glib::spawn_future_local(async move {
         let manager = find_manager(&room)
             .await
@@ -56,12 +68,9 @@ fn ask(
     open: impl Fn(&gtk::Widget, &Url) + 'static,
 ) {
     let dialog = crate::support::widgets::alert(
-        Some(&gettextrs::gettext("Use the Integration Manager?")),
+        Some(&gettext("Use the Integration Manager?")),
         Some(&consent_words(&host_of(&manager.api_url))),
-        &[
-            ("cancel", &gettextrs::gettext("Cancel")),
-            ("allow", &gettextrs::gettext("Allow")),
-        ],
+        &[("cancel", &gettext("Cancel")), ("allow", &gettext("Allow"))],
     );
     dialog.set_response_appearance("allow", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("cancel"));
@@ -130,13 +139,13 @@ fn with_consent(
 }
 
 fn terms_hint() -> String {
-    gettextrs::gettext(
+    gettext(
         "Accept the integration manager's terms first under Files and Widgets › Manage Integrations.",
     )
 }
 
 fn consent_words(host: &str) -> String {
-    gettextrs::gettext(
+    gettext(
         "This widget comes from the integration manager at {}, and it needs a manager token. \
          To get one, Breve sends your user ID and an OpenID identity token from your homeserver \
          to {}. The widget's address contains the token.",

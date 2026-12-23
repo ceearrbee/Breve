@@ -1,21 +1,18 @@
-//! Derives the widget kind from its `type` string. The type is attacker-controlled room state. It
-//! only picks an icon and a label, never a permission.
+//! The `type` string is attacker-controlled room state. It only picks an icon and a label, never a
+//! permission.
 
 use crate::support::i18n::N_;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WidgetKind {
-    /// Jitsi, Element Call and other call widgets.
     Call,
     Document,
     Whiteboard,
     Video,
-    /// Anything else, which uses the type string as its label.
     Custom,
 }
 
 impl WidgetKind {
-    /// Every name is bundled in `src/icons/`.
     pub(crate) fn icon_name(self) -> &'static str {
         match self {
             Self::Call => "system-users-symbolic",
@@ -26,7 +23,6 @@ impl WidgetKind {
         }
     }
 
-    /// `None` for a custom widget, which shows its type string instead.
     pub(crate) fn label(self) -> Option<&'static str> {
         match self {
             Self::Call => Some(N_("Video call")),
@@ -38,8 +34,6 @@ impl WidgetKind {
     }
 }
 
-/// Substring match on the lowercased type: one kind has many spellings (`m.jitsi`,
-/// `io.element.call`).
 pub(crate) fn classify(widget_type: &str) -> WidgetKind {
     let ty = widget_type.to_ascii_lowercase();
     let has = |needle: &str| ty.contains(needle);

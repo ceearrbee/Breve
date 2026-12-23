@@ -1,6 +1,5 @@
-//! Row factory of the links list: image or web icon, URL, then site, sender and count.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use gtk::{gdk, gio};
 
 use super::item::LinkObject;
@@ -51,14 +50,11 @@ pub(super) fn list(view: &RoomFilesView) -> gtk::SignalListItemFactory {
 fn model() -> gio::Menu {
     let menu = gio::Menu::new();
     let link = gio::Menu::new();
-    link.append(Some(&gettextrs::gettext("_Open Link")), Some("link.open"));
-    link.append(Some(&gettextrs::gettext("_Copy Link")), Some("link.copy"));
+    link.append(Some(&gettext("_Open Link")), Some("link.open"));
+    link.append(Some(&gettext("_Copy Link")), Some("link.copy"));
     menu.append_section(None, &link);
     let log = gio::Menu::new();
-    log.append(
-        Some(&gettextrs::gettext("Open in _Log")),
-        Some("link.open-in-log"),
-    );
+    log.append(Some(&gettext("Open in _Log")), Some("link.open-in-log"));
     menu.append_section(None, &log);
     menu
 }
@@ -89,7 +85,7 @@ fn actions(view: &RoomFilesView, link: &LinkObject) -> gio::SimpleActionGroup {
 
 pub(super) fn copy(view: &RoomFilesView, url: &str) {
     view.clipboard().set_text(url);
-    crate::support::widgets::toast_near(view, &gettextrs::gettext("Link copied"));
+    crate::support::widgets::toast_near(view, &gettext("Link copied"));
 }
 
 // Resolves the link when the menu opens, as the row can be recycled.

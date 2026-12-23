@@ -1,5 +1,3 @@
-//! Onboarding walk of a conversation: bar buttons, message box and expression button.
-
 use super::*;
 use crate::onboarding::eligibility::{CoachStep, CONVERSATION_STEPS};
 use crate::onboarding::walks::{self, WalkId};

@@ -1,14 +1,10 @@
-//! Renders a QR code as an image, dark on light in every theme, with the quiet zone scanners need
-//! and a whole number of pixels per module so edges stay sharp.
-
 use gtk::gdk;
 
-// Light border around the code, in modules (the QR standard requires 4).
+// The QR standard requires a quiet zone of 4 modules.
 const QUIET_ZONE: usize = 4;
 const MODULE_PX: usize = 6;
 
-// Returns the side length in pixels and the gray pixels for a code `width` modules wide.
-// `modules` is row-major, `true` for dark, and missing modules count as light.
+// `modules` is row-major, `true` for dark.
 fn pixels(width: usize, modules: &[bool]) -> (usize, Vec<u8>) {
     let side = (width + 2 * QUIET_ZONE) * MODULE_PX;
     let mut gray = vec![u8::MAX; side * side];
@@ -38,7 +34,6 @@ pub(crate) fn texture(width: usize, modules: &[bool]) -> gdk::MemoryTexture {
     )
 }
 
-/// Returns the modules row by row and the width. `None` if `text` is too long to encode.
 pub(crate) fn modules_of(text: &str) -> Option<(usize, Vec<bool>)> {
     use matrix_sdk_base::crypto::matrix_sdk_qrcode::qrcode::QrCode;
     let code = QrCode::new(text.as_bytes()).ok()?;

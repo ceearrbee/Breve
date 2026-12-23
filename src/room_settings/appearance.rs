@@ -1,13 +1,9 @@
-//! Appearance page of Room Settings: how one room looks on this device. It holds the text size row.
-//! [`crate::dialogs::room_appearance`] builds the rows for color, background image and skin.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
 use super::{RoomObject, RoomSettingsWindow};
 
 impl RoomSettingsWindow {
-    /// Reuses the window already open for this room.
     pub(crate) fn present_appearance(&self, parent: &impl IsA<gtk::Widget>, room: &RoomObject) {
         let shown = self.open(parent, room);
         shown.select_page(&shown.imp().appearance_page.get());
@@ -53,13 +49,11 @@ impl RoomSettingsWindow {
         }
     }
 
-    /// Safe to call again, as it removes the old groups first.
     pub(super) fn build_appearance_page(&self, room: &RoomObject) {
         let page = self.imp().appearance_page.get();
         for group in self.imp().appearance_groups.take() {
             page.remove(&group);
         }
-        // Insert right after Text size, before the reading groups.
         let groups = crate::dialogs::room_appearance::groups(room);
         for (offset, group) in groups.iter().enumerate() {
             page.insert(group, 1 + i32::try_from(offset).unwrap_or(0));

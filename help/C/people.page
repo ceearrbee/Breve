@@ -115,11 +115,11 @@
   <section id="invite">
     <title>Inviting people</title>
     <p>Select <gui>Invite People…</gui> from the room menu, member list, Room
-    Settings, or a space page (or type <cmd>/invite</cmd>). Search by name or
+    Settings, or a space page. Search by name or
     user ID, pick who you want, and click <gui>Invite …</gui>. If any invite
     fails, those people stay selected with the reason shown so you can retry.
-    You can also type <cmd>/invite</cmd> followed by a user ID or exact name,
-    or choose <gui>Invite to a Room…</gui> from someone's profile or direct
+    You can also type <cmd>/invite</cmd> to open the same window, add a user ID
+    or exact name to invite that person directly, or choose <gui>Invite to a Room…</gui> from someone's profile or direct
     message menu.</p>
 
     <p>At the bottom of <gui>Invite People</gui>, <gui>Copy Link</gui> copies

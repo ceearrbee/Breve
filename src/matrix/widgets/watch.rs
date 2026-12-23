@@ -1,6 +1,3 @@
-//! A sync batch with a widget or layout event for a room drops that room's memo and ticks. Open
-//! views then reload the state.
-
 use matrix_sdk::event_handler::EventHandlerDropGuard;
 use matrix_sdk::ruma::events::AnySyncStateEvent;
 use matrix_sdk::ruma::serde::Raw;
@@ -13,8 +10,6 @@ pub(super) fn is_widget_state(event_type: &str) -> bool {
     [LEGACY_TYPE, MODERN_TYPE, LAYOUT_TYPE].contains(&event_type)
 }
 
-/// Ticks per widget or layout event after dropping the room's state memo. The handler goes with
-/// the guard.
 pub(crate) fn watch_widget_state(
     room: &Room,
 ) -> (EventHandlerDropGuard, mpsc::UnboundedReceiver<()>) {
@@ -58,14 +53,11 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_synced_widget_reaches_watcher() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use matrix_sdk_test::JoinedRoomBuilder;
         use serde_json::json;
 
         let room_id = matrix_sdk::ruma::room_id!("!widgets:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server.sync_joined_room(&client, room_id).await;
+        let (server, client, room) = crate::test_support::mock_client_room(room_id).await;
         let (guard, mut changes) = watch_widget_state(&room);
         super::super::cache::put_if_fresh(room_id, &[], super::super::cache::generation());
         assert!(super::super::cache::get(room_id).is_some());

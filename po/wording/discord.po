@@ -27,67 +27,67 @@ msgid "Rooms where you use a custom name or picture"
 msgstr "Channels where you use a custom name or picture"
 
 msgid "Your homeserver can send a password reset email to these addresses."
-msgstr "Your provider can send a password reset email to these addresses."
+msgstr "Your homeserver can send a password reset email to these addresses."
 
 msgid "Manage your addresses on your homeserver's account page."
-msgstr "Manage your addresses on your provider's account page."
+msgstr "Manage your addresses on your homeserver's account page."
 
 msgid "Your homeserver will send a confirmation link to this address."
-msgstr "Your provider will send a confirmation link to this address."
+msgstr "Your homeserver will send a confirmation link to this address."
 
 msgid "The homeserver couldn't send the email"
-msgstr "The provider couldn't send the email"
+msgstr "The homeserver couldn't send the email"
 
 msgid "Your homeserver requires a verification step Breve doesn't support."
-msgstr "Your provider requires a verification step Breve doesn't support."
+msgstr "Your homeserver requires a verification step Breve doesn't support."
 
 msgid "Ask your homeserver to delete all your messages"
-msgstr "Ask your provider to delete all your messages"
+msgstr "Ask your homeserver to delete all your messages"
 
 msgid "Your homeserver sent a request that Breve doesn't support."
-msgstr "Your provider sent a request that Breve doesn't support."
+msgstr "Your homeserver sent a request that Breve doesn't support."
 
 msgid "Breve will open your homeserver's account page to deactivate your account. This can't be undone."
-msgstr "Breve will open your provider's account page to deactivate your account. This can't be undone."
+msgstr "Breve will open your homeserver's account page to deactivate your account. This can't be undone."
 
 msgid "You'll leave every room and all your devices will be signed out. This can't be undone."
 msgstr "You'll leave every channel and all your devices will be signed out. This can't be undone."
 
 msgid "Approve the new device on your homeserver's web page."
-msgstr "Approve the new device on your provider's web page."
+msgstr "Approve the new device on your homeserver's web page."
 
 msgid "The homeserver didn't accept the change"
-msgstr "The provider didn't accept the change"
+msgstr "The homeserver didn't accept the change"
 
 msgid "Your homeserver doesn't support this feature."
-msgstr "Your provider doesn't support this feature."
+msgstr "Your homeserver doesn't support this feature."
 
 msgid "The homeserver says the new password is too weak. Use a longer password."
-msgstr "The provider says the new password is too weak. Use a longer password."
+msgstr "The homeserver says the new password is too weak. Use a longer password."
 
 msgid "Your homeserver sends a code in a text message to this number. Start the number with + and the country code."
-msgstr "Your provider sends a code in a text message to this number. Start the number with + and the country code."
+msgstr "Your homeserver sends a code in a text message to this number. Start the number with + and the country code."
 
 msgid "The homeserver couldn't send the text message"
-msgstr "The provider couldn't send the text message"
+msgstr "The homeserver couldn't send the text message"
 
 msgid "Your homeserver sent a text message to {number}. Follow the steps in it, then select Continue."
-msgstr "Your provider sent a text message to {number}. Follow the steps in it, then select Continue."
+msgstr "Your homeserver sent a text message to {number}. Follow the steps in it, then select Continue."
 
 msgid "The homeserver didn't accept the code"
-msgstr "The provider didn't accept the code"
+msgstr "The homeserver didn't accept the code"
 
 msgid "Use Account Profile in This Room?"
 msgstr "Use Account Profile in This Channel?"
 
 msgid "Your homeserver doesn't provide an account page"
-msgstr "Your provider doesn't provide an account page"
+msgstr "Your homeserver doesn't provide an account page"
 
 msgid "More than one profile has an account on this address's homeserver. Select the profile to open it in."
-msgstr "More than one profile has an account on this address's provider. Select the profile to open it in."
+msgstr "More than one profile has an account on this address's homeserver. Select the profile to open it in."
 
 msgid "It will be sent when the homeserver accepts it. Don't send it again."
-msgstr "It will be sent when the provider accepts it. Don't send it again."
+msgstr "It will be sent when the homeserver accepts it. Don't send it again."
 
 msgid "You're not in this room."
 msgstr "You're not in this channel."
@@ -111,7 +111,7 @@ msgid "Show Room Events"
 msgstr "Show Channel Events"
 
 msgid "{name} is larger than your homeserver allows ({limit})"
-msgstr "{name} is larger than your provider allows ({limit})"
+msgstr "{name} is larger than your homeserver allows ({limit})"
 
 msgid "This computer can't play this file ({mime}) because it has no decoder for it. You can still send it. People in the room can play it if they have a decoder."
 msgstr "This computer can't play this file ({mime}) because it has no decoder for it. You can still send it. People in the channel can play it if they have a decoder."
@@ -129,7 +129,7 @@ msgid "Upgrade This Room?"
 msgstr "Upgrade This Channel?"
 
 msgid "The homeserver makes a new room and closes this one. Members see a link to the new room, and each member joins it on their own. You can't undo an upgrade."
-msgstr "The provider makes a new channel and closes this one. Members see a link to the new channel, and each member joins it on their own. You can't undo an upgrade."
+msgstr "The homeserver makes a new channel and closes this one. Members see a link to the new channel, and each member joins it on their own. You can't undo an upgrade."
 
 msgid "Opened direct message with {user}."
 msgstr "Opened DM with {user}."
@@ -213,7 +213,7 @@ msgid "Each member of the room loses the sticker."
 msgstr "Each member of the channel loses the sticker."
 
 msgid "Your homeserver can't look up a date"
-msgstr "Your provider can't look up a date"
+msgstr "Your homeserver can't look up a date"
 
 msgid "This room hides that type of event. Show it under Look and Reading in Room Settings."
 msgstr "This channel hides that type of event. Show it under Look and Reading in Channel Settings."
@@ -222,13 +222,13 @@ msgid "Everyone in this room can see this place: {place}"
 msgstr "Everyone in this channel can see this place: {place}"
 
 msgid "The sender's homeserver is busy. Retrying shortly."
-msgstr "The sender's provider is busy. Retrying shortly."
+msgstr "The sender's homeserver is busy. Retrying shortly."
 
 msgid "The sender's homeserver is rate-limiting image requests. Click to retry."
-msgstr "The sender's provider is rate-limiting image requests. Click to retry."
+msgstr "The sender's homeserver is rate-limiting image requests. Click to retry."
 
 msgid "Couldn't get image from the sender's homeserver. Click to retry."
-msgstr "Couldn't get image from the sender's provider. Click to retry."
+msgstr "Couldn't get image from the sender's homeserver. Click to retry."
 
 msgid "Notify everyone in the room"
 msgstr "Notify everyone in the channel"
@@ -266,10 +266,10 @@ msgid "_Remove from Room…"
 msgstr "_Remove from Channel…"
 
 msgid "Scheduled messages aren't available in encrypted rooms because the homeserver would store them unencrypted"
-msgstr "Scheduled messages aren't available in encrypted channels because the provider would store them unencrypted"
+msgstr "Scheduled messages aren't available in encrypted channels because the homeserver would store them unencrypted"
 
 msgid "Your homeserver can't schedule messages"
-msgstr "Your provider can't schedule messages"
+msgstr "Your homeserver can't schedule messages"
 
 msgid "Still checking whether this room is encrypted. Try again in a moment"
 msgstr "Still checking whether this channel is encrypted. Try again in a moment"
@@ -356,10 +356,10 @@ msgid "Removes the reaction for everyone in the room."
 msgstr "Removes the reaction for everyone in the channel."
 
 msgid "The homeserver couldn't remove the reaction"
-msgstr "The provider couldn't remove the reaction"
+msgstr "The homeserver couldn't remove the reaction"
 
 msgid "Other users can't read this, and this person never sees it. It syncs to your devices through your homeserver, which stores it unencrypted."
-msgstr "Other users can't read this, and this person never sees it. It syncs to your devices through your provider, which stores it unencrypted."
+msgstr "Other users can't read this, and this person never sees it. It syncs to your devices through your homeserver, which stores it unencrypted."
 
 msgid "Ask in the Matrix Room"
 msgstr "Ask in the Matrix Channel"
@@ -401,10 +401,10 @@ msgid "This room has no address, so it has no invite link. Add an address in Roo
 msgstr "This channel has no address, so it has no invite link. Add an address in Channel Settings."
 
 msgid "The homeserver didn't answer the search. Only the user ID shows."
-msgstr "The provider didn't answer the search. Only the user ID shows."
+msgstr "The homeserver didn't answer the search. Only the user ID shows."
 
 msgid "The Homeserver Didn't Answer"
-msgstr "The Provider Didn't Answer"
+msgstr "The Homeserver Didn't Answer"
 
 msgid "Anyone can join this room and see your name."
 msgstr "Anyone can join this channel and see your name."
@@ -425,7 +425,7 @@ msgid "Couldn't set your name for this room. Your default name is shown instead;
 msgstr "Couldn't set your name for this channel. Your default name is shown instead; you can change it in Channel Settings."
 
 msgid "This signs out “{}” and deletes its settings and files on this device. The account and its messages stay on the homeserver. If this device has the only copy of your encryption keys, you won't be able to read your encrypted messages again. To back up the keys first, open the profile and go to Encryption."
-msgstr "This signs out “{}” and deletes its settings and files on this device. The account and its messages stay on the provider. If this device has the only copy of your encryption keys, you won't be able to read your encrypted messages again. To back up the keys first, open the profile and go to Encryption."
+msgstr "This signs out “{}” and deletes its settings and files on this device. The account and its messages stay on the homeserver. If this device has the only copy of your encryption keys, you won't be able to read your encrypted messages again. To back up the keys first, open the profile and go to Encryption."
 
 msgid "Open this room, or join it"
 msgstr "Open this channel, or join it"
@@ -443,7 +443,7 @@ msgid "The export stopped before it reached the room's first message."
 msgstr "The export stopped before it reached the channel's first message."
 
 msgid "Can't connect to the homeserver. Check your connection and try again."
-msgstr "Can't connect to the provider. Check your connection and try again."
+msgstr "Can't connect to the homeserver. Check your connection and try again."
 
 msgid "New direct message"
 msgstr "New DM"
@@ -507,19 +507,19 @@ msgstr[0] "{n} channel"
 msgstr[1] "{n} channels"
 
 msgid "Your homeserver receives message keys for you while all your devices are signed out. Needs your recovery key."
-msgstr "Your provider receives message keys for you while all your devices are signed out. Needs your recovery key."
+msgstr "Your homeserver receives message keys for you while all your devices are signed out. Needs your recovery key."
 
 msgid "Done. Your homeserver now receives message keys for you."
-msgstr "Done. Your provider now receives message keys for you."
+msgstr "Done. Your homeserver now receives message keys for you."
 
 msgid "Room version"
 msgstr "Channel version"
 
 msgid "Policy server"
-msgstr "Policy provider"
+msgstr "Policy homeserver"
 
 msgid "A policy server checks each message"
-msgstr "A policy provider checks each message"
+msgstr "A policy homeserver checks each message"
 
 msgid "Join Space"
 msgstr "Join Server"
@@ -540,40 +540,40 @@ msgid "Members of a specific space can join. Other people can ask to join"
 msgstr "Members of a specific server can join. Other people can ask to join"
 
 msgid "The homeserver didn't specify who can join"
-msgstr "The provider didn't specify who can join"
+msgstr "The homeserver didn't specify who can join"
 
 msgid "Rooms selected by the Matrix.org Foundation"
 msgstr "Channels selected by the Matrix.org Foundation"
 
 msgid "Searches public rooms across many servers. Your search queries are sent to this service"
-msgstr "Searches public channels across many providers. Your search queries are sent to this service"
+msgstr "Searches public channels across many homeservers. Your search queries are sent to this service"
 
 msgid "Too many requests to the homeserver. Try again in a minute."
-msgstr "Too many requests to the provider. Try again in a minute."
+msgstr "You are being rate limited. Try again in a minute."
 
 msgid "The homeserver can't find it."
-msgstr "The provider can't find it."
+msgstr "The homeserver can't find it."
 
 msgid "Too large for the homeserver."
-msgstr "Too large for the provider."
+msgstr "Too large for the homeserver."
 
 msgid "The homeserver didn't answer. Make sure you have a network connection."
-msgstr "The provider didn't answer. Make sure you have a network connection."
+msgstr "The homeserver didn't answer. Make sure you have a network connection."
 
 msgid "The homeserver didn't return the room's current state, so the change wasn't sent."
-msgstr "The provider didn't return the channel's current state, so the change wasn't sent."
+msgstr "The homeserver didn't return the channel's current state, so the change wasn't sent."
 
 msgid "Your homeserver administrator locked your account. Ask them to unlock it."
-msgstr "Your provider administrator locked your account. Ask them to unlock it."
+msgstr "Your homeserver administrator locked your account. Ask them to unlock it."
 
 msgid "Your homeserver doesn't support this."
-msgstr "Your provider doesn't support this."
+msgstr "Your homeserver doesn't support this."
 
 msgid "Your homeserver administrator suspended your account. You can't send messages until the suspension is lifted."
-msgstr "Your provider administrator suspended your account. You can't send messages until the suspension is lifted."
+msgstr "Your homeserver administrator suspended your account. You can't send messages until the suspension is lifted."
 
 msgid "The homeserver didn't accept it."
-msgstr "The provider didn't accept it."
+msgstr "The homeserver didn't accept it."
 
 msgid "Banned in {n} of your rooms"
 msgid_plural "Banned in {n} of your rooms"
@@ -581,10 +581,10 @@ msgstr[0] "Banned in {n} of your channels"
 msgstr[1] "Banned in {n} of your channels"
 
 msgid "{list} blocks the homeserver {entity}"
-msgstr "{list} blocks the provider {entity}"
+msgstr "{list} blocks the homeserver {entity}"
 
 msgid "Name resembles a homeserver staff account"
-msgstr "Name resembles a provider staff account"
+msgstr "Name resembles a homeserver staff account"
 
 msgid "No display name or picture, and no rooms in common"
 msgstr "No display name or picture, and no channels in common"
@@ -593,15 +593,15 @@ msgid "In the room"
 msgstr "In the channel"
 
 msgid "Admins of each homeserver in the room can read messages."
-msgstr "Admins of each provider in the channel can read messages."
+msgstr "Admins of each homeserver in the channel can read messages."
 
 msgid "The homeserver keeps messages for {days} days."
-msgstr "The provider keeps messages for {days} days."
+msgstr "The homeserver keeps messages for {days} days."
 
 msgid "{list}, and {n} more homeserver"
 msgid_plural "{list}, and {n} more homeservers"
-msgstr[0] "{list}, and {n} more provider"
-msgstr[1] "{list}, and {n} more providers"
+msgstr[0] "{list}, and {n} more homeserver"
+msgstr[1] "{list}, and {n} more homeservers"
 
 msgid "No rooms with you"
 msgstr "No channels with you"
@@ -613,13 +613,13 @@ msgid "In {count} rooms with you"
 msgstr "In {count} channels with you"
 
 msgid "Your homeserver can't find that message. It may have been deleted."
-msgstr "Your provider can't find that message. It may have been deleted."
+msgstr "Your homeserver can't find that message. It may have been deleted."
 
 msgid "The new device or your homeserver doesn't support linking this way."
-msgstr "The new device or your provider doesn't support linking this way."
+msgstr "The new device or your homeserver doesn't support linking this way."
 
 msgid "Linking failed. Not all homeservers support it. Check the logs for details."
-msgstr "Linking failed. Not all providers support it. Check the logs for details."
+msgstr "Linking failed. Not all homeservers support it. Check the logs for details."
 
 msgid "{actor} removed you from this room"
 msgstr "{actor} removed you from this channel"
@@ -639,7 +639,7 @@ msgstr[0] "{n} channel in common"
 msgstr[1] "{n} channels in common"
 
 msgid "Your homeserver doesn't support this"
-msgstr "Your provider doesn't support this"
+msgstr "Your homeserver doesn't support this"
 
 msgid "Couldn't load shared rooms right now. Try again later."
 msgstr "Couldn't load shared channels right now. Try again later."
@@ -718,10 +718,10 @@ msgid "Couldn't load details about this room."
 msgstr "Couldn't load details about this channel."
 
 msgid "This room holds notices from your server. You can't reply here."
-msgstr "This channel holds notices from your provider. You can't reply here."
+msgstr "This channel holds notices from your homeserver. You can't reply here."
 
 msgid "Contact your server administrator:"
-msgstr "Contact your provider administrator:"
+msgstr "Contact your homeserver administrator:"
 
 msgid "{count} rooms"
 msgstr "{count} channels"
@@ -788,10 +788,10 @@ msgid "{name} made the room private"
 msgstr "{name} made the channel private"
 
 msgid "{name} blocked the server {server}"
-msgstr "{name} blocked the provider {server}"
+msgstr "{name} blocked the homeserver {server}"
 
 msgid "{name} unblocked the server {server}"
-msgstr "{name} unblocked the provider {server}"
+msgstr "{name} unblocked the homeserver {server}"
 
 msgid "Make This Room Public?"
 msgstr "Make This Channel Public?"
@@ -809,10 +809,10 @@ msgid "Show This Room in the Directory?"
 msgstr "Show This Channel in the Directory?"
 
 msgid "Anyone can find this room in the public room directory on your homeserver."
-msgstr "Anyone can find this channel in the public channel directory on your provider."
+msgstr "Anyone can find this channel in the public channel directory on your homeserver."
 
 msgid "People with guest accounts on the homeserver will be able to join and read this room."
-msgstr "People with guest accounts on the provider will be able to join and read this channel."
+msgstr "People with guest accounts on the homeserver will be able to join and read this channel."
 
 msgid "Show {n} Room in the Directory?"
 msgid_plural "Show {n} Rooms in the Directory?"
@@ -820,7 +820,7 @@ msgstr[0] "Show {n} Channel in the Directory?"
 msgstr[1] "Show {n} Channels in the Directory?"
 
 msgid "Anyone can find these rooms in the public room directory on your homeserver."
-msgstr "Anyone can find these channels in the public channel directory on your provider."
+msgstr "Anyone can find these channels in the public channel directory on your homeserver."
 
 msgid "Direct Messages"
 msgstr "DMs"
@@ -841,7 +841,7 @@ msgid "Breve will send your user ID, an OpenID token, the room ID and name, and 
 msgstr "Breve will send your user ID, an OpenID token, the channel ID and name, and a manager token to {}. It opens in your web browser, so its URL (including the token) will be saved in your browser history. This service can add widgets and bots to this channel."
 
 msgid "This widget comes from the integration manager at {}, and it needs a manager token. To get one, Breve sends your user ID and an OpenID identity token from your homeserver to {}. The widget's address contains the token."
-msgstr "This widget comes from the integration manager at {}, and it needs a manager token. To get one, Breve sends your user ID and an OpenID identity token from your provider to {}. The widget's address contains the token."
+msgstr "This widget comes from the integration manager at {}, and it needs a manager token. To get one, Breve sends your user ID and an OpenID identity token from your homeserver to {}. The widget's address contains the token."
 
 msgid "You don't share any rooms with this person."
 msgstr "You don't share any channels with this person."
@@ -850,25 +850,22 @@ msgid "Show the rooms you share with the person who invited you"
 msgstr "Show the channels you share with the person who invited you"
 
 msgid "Enter your Matrix homeserver to see its sign-in options."
-msgstr "Enter your Matrix provider to see its sign-in options."
+msgstr "Enter your Matrix homeserver to see its sign-in options."
 
 msgid "Your homeserver"
-msgstr "Your provider"
+msgstr "Your homeserver"
 
 msgid "The service that hosts your account, such as matrix.org or your own server. You can also enter your full user ID, like @you:example.org."
-msgstr "The service that hosts your account, such as matrix.org or your own provider. You can also enter your full user ID, like @you:example.org."
+msgstr "The service that hosts your account, such as matrix.org or your own homeserver. You can also enter your full user ID, like @you:example.org."
 
 msgid "Homeserver"
-msgstr "Provider"
+msgstr "Homeserver"
 
 msgid "This homeserver signs you in through your browser. If you don't have an account, you can usually create one on that page."
-msgstr "This provider signs you in through your browser. If you don't have an account, you can usually create one on that page."
+msgstr "This homeserver signs you in through your browser. If you don't have an account, you can usually create one on that page."
 
 msgid "Waiting for the homeserver"
-msgstr "Waiting for the provider"
-
-msgid "New to Matrix? Find a homeserver."
-msgstr "New to Matrix? Find a provider."
+msgstr "Waiting for the homeserver"
 
 msgid "Find a room"
 msgstr "Find a channel"
@@ -905,10 +902,10 @@ msgid "The center of Breve, where you reach your spaces, rooms, and direct messa
 msgstr "The center of Breve, where you reach your servers, channels, and DMs."
 
 msgid "The homeserver connection stopped. Breve will try again."
-msgstr "The provider connection stopped. Breve will try again."
+msgstr "The homeserver connection stopped. Breve will try again."
 
 msgid "A homeserver admin locked your account. Breve tries again every few minutes."
-msgstr "A provider admin locked your account. Breve tries again every few minutes."
+msgstr "A homeserver admin locked your account. Breve tries again every few minutes."
 
 msgid "Couldn't join this room. You might need an invite from a member."
 msgstr "Couldn't join this channel. You might need an invite from a member."
@@ -917,7 +914,7 @@ msgid "No room has that address."
 msgstr "No channel has that address."
 
 msgid "Too many requests to the homeserver. Try again in a moment."
-msgstr "Too many requests to the provider. Try again in a moment."
+msgstr "You are being rate limited. Try again in a moment."
 
 msgid "Couldn't join that room. Check the address and your connection."
 msgstr "Couldn't join that channel. Check the address and your connection."
@@ -932,19 +929,19 @@ msgid "Change the room avatar"
 msgstr "Change the channel avatar"
 
 msgid "Change the server access list"
-msgstr "Change the provider access list"
+msgstr "Change the homeserver access list"
 
 msgid "Upgrade the room"
 msgstr "Upgrade the channel"
 
 msgid "The homeserver keeps messages in this room"
-msgstr "The provider keeps messages in this channel"
+msgstr "The homeserver keeps messages in this channel"
 
 msgid "The homeserver deletes messages after {n}"
-msgstr "The provider deletes messages after {n}"
+msgstr "The homeserver deletes messages after {n}"
 
 msgid "The homeserver keeps messages for at least {n}"
-msgstr "The provider keeps messages for at least {n}"
+msgstr "The homeserver keeps messages for at least {n}"
 
 msgid "Invite someone to this room"
 msgstr "Invite someone to this channel"
@@ -988,17 +985,26 @@ msgstr "{name} changed the server of this channel"
 msgid "{name} changed a room setting"
 msgstr "{name} changed a channel setting"
 
+msgid "{name} changed a ban rule for rooms"
+msgstr "{name} changed a ban rule for channels"
+
+msgid "{name} changed a ban rule for servers"
+msgstr "{name} changed a ban rule for homeservers"
+
+msgid "{name} changed the room setting “{setting}”"
+msgstr "{name} changed the channel setting “{setting}”"
+
 msgid "Not sent. Someone in this room has a device or identity that isn't verified."
 msgstr "Not sent. Someone in this channel has a device or identity that isn't verified."
 
 msgid "Not sent. The file is too large for your homeserver."
-msgstr "Not sent. The file is too large for your provider."
+msgstr "Not sent. The file is too large for your homeserver."
 
 msgid "Not sent. The homeserver refused it."
-msgstr "Not sent. The provider refused it."
+msgstr "Not sent. The homeserver refused it."
 
 msgid "Not sent. The homeserver is busy. Try again."
-msgstr "Not sent. The provider is busy. Try again."
+msgstr "Not sent. The homeserver is busy. Try again."
 
 msgid "{n} room change"
 msgid_plural "{n} room changes"
@@ -1045,13 +1051,13 @@ msgid "Removed {name} from the room."
 msgstr "Removed {name} from the channel."
 
 msgid "The homeserver deleted every message from {name}."
-msgstr "The provider deleted every message from {name}."
+msgstr "The homeserver deleted every message from {name}."
 
 msgid "The homeserver accepted the request to delete every message from {name}."
-msgstr "The provider accepted the request to delete every message from {name}."
+msgstr "The homeserver accepted the request to delete every message from {name}."
 
 msgid "The homeserver rejected {count} of them."
-msgstr "The provider rejected {count} of them."
+msgstr "The homeserver rejected {count} of them."
 
 msgid "Breve can't remove {name} from the room."
 msgstr "Breve can't remove {name} from the channel."
@@ -1062,10 +1068,10 @@ msgstr[0] "Removed {count} person from the channel."
 msgstr[1] "Removed {count} people from the channel."
 
 msgid "The homeserver deleted their messages."
-msgstr "The provider deleted their messages."
+msgstr "The homeserver deleted their messages."
 
 msgid "The homeserver accepted the request to delete their messages."
-msgstr "The provider accepted the request to delete their messages."
+msgstr "The homeserver accepted the request to delete their messages."
 
 msgid "An admin has 100 and a moderator has 50. A new member has the room's default level."
 msgstr "An admin has 100 and a moderator has 50. A new member has the channel's default level."
@@ -1083,10 +1089,10 @@ msgid "{name} is a room owner. An owner's power can't change."
 msgstr "{name} is a channel owner. An owner's power can't change."
 
 msgid "This room's permissions list an owner, which the homeserver rejects. Only an owner can fix it."
-msgstr "This channel's permissions list an owner, which the provider rejects. Only an owner can fix it."
+msgstr "This channel's permissions list an owner, which the homeserver rejects. Only an owner can fix it."
 
 msgid "This room's permissions have reached the homeserver's size limit. Remove a person from the list first."
-msgstr "This channel's permissions have reached the provider's size limit. Remove a person from the list first."
+msgstr "This channel's permissions have reached the homeserver's size limit. Remove a person from the list first."
 
 msgid "After this, nobody in this room can change permissions. Give someone else that permission first."
 msgstr "After this, nobody in this channel can change permissions. Give someone else that permission first."
@@ -1122,10 +1128,10 @@ msgid "Report Space"
 msgstr "Report Server"
 
 msgid "Your homeserver's moderators receive the report and the reason."
-msgstr "Your provider's moderators receive the report and the reason."
+msgstr "Your homeserver's moderators receive the report and the reason."
 
 msgid "The homeserver didn't accept the report."
-msgstr "The provider didn't accept the report."
+msgstr "The homeserver didn't accept the report."
 
 msgid "A space groups rooms together. Add rooms to it after creating it."
 msgstr "A server groups channels together. Add channels to it after creating it."
@@ -1185,10 +1191,10 @@ msgid "No spaces"
 msgstr "No servers"
 
 msgid "Couldn't get this profile from the homeserver"
-msgstr "Couldn't get this profile from the provider"
+msgstr "Couldn't get this profile from the homeserver"
 
 msgid "The homeserver doesn't show this profile"
-msgstr "The provider doesn't show this profile"
+msgstr "The homeserver doesn't show this profile"
 
 msgid "Name in this room"
 msgstr "Name in this channel"
@@ -1218,7 +1224,7 @@ msgid "Couldn't open the direct message"
 msgstr "Couldn't open the DM"
 
 msgid "The homeserver didn't accept the change."
-msgstr "The provider didn't accept the change."
+msgstr "The homeserver didn't accept the change."
 
 msgid "Remove from Room…"
 msgstr "Remove from Channel…"
@@ -1251,40 +1257,40 @@ msgid "Search All Rooms"
 msgstr "Search All Channels"
 
 msgid "The homeserver has more results"
-msgstr "The provider has more results"
+msgstr "The homeserver has more results"
 
 msgid "The homeserver didn't answer the search. Try again."
-msgstr "The provider didn't answer the search. Try again."
+msgstr "The homeserver didn't answer the search. Try again."
 
 msgid "This homeserver doesn't support message search."
-msgstr "This provider doesn't support message search."
+msgstr "This homeserver doesn't support message search."
 
 msgid "The homeserver refused the search ({code})."
-msgstr "The provider refused the search ({code})."
+msgstr "The homeserver refused the search ({code})."
 
 msgid "This person's messages in this room, newest first."
 msgstr "This person's messages in this channel, newest first."
 
 msgid "Get more history from the homeserver"
-msgstr "Get more history from the provider"
+msgstr "Get more history from the homeserver"
 
 msgid "The homeserver has no messages from {name} in this room."
-msgstr "The provider has no messages from {name} in this channel."
+msgstr "The homeserver has no messages from {name} in this channel."
 
 msgid "This is all the history the homeserver has."
-msgstr "This is all the history the provider has."
+msgstr "This is all the history the homeserver has."
 
 msgid "The homeserver didn't answer. Try again."
-msgstr "The provider didn't answer. Try again."
+msgstr "The homeserver didn't answer. Try again."
 
 msgid "The homeserver refused the request ({code})."
-msgstr "The provider refused the request ({code})."
+msgstr "The homeserver refused the request ({code})."
 
 msgid "New Direct Message"
 msgstr "New DM"
 
 msgid "The homeserver didn't answer the search. Enter the full user ID, such as @name:example.org."
-msgstr "The provider didn't answer the search. Enter the full user ID, such as @name:example.org."
+msgstr "The homeserver didn't answer the search. Enter the full user ID, such as @name:example.org."
 
 msgid "Each row is a direct message or a room. Bold names and badges show unread messages. Select a row to open it."
 msgstr "Each row is a DM or a channel. Bold names and badges show unread messages. Select a row to open it."
@@ -1368,7 +1374,7 @@ msgid "Customize text size, colors, skin, background, room events, and link prev
 msgstr "Customize text size, colors, skin, background, channel events, and link previews for this channel."
 
 msgid "Set notification triggers, highlight keywords, sounds, and homeserver notification rules."
-msgstr "Set notification triggers, highlight keywords, sounds, and provider notification rules."
+msgstr "Set notification triggers, highlight keywords, sounds, and homeserver notification rules."
 
 msgid "Set unread scroll position, media autoplay, room events, and the composer."
 msgstr "Set unread scroll position, media autoplay, channel events, and the composer."
@@ -1395,13 +1401,10 @@ msgid "Direct message"
 msgstr "DM"
 
 msgid "The server hosting your account, such as matrix.org."
-msgstr "The provider hosting your account, such as matrix.org."
+msgstr "The homeserver hosting your account, such as matrix.org."
 
 msgid "One window that opens on your spaces and unread messages."
 msgstr "One window that opens on your servers and unread messages."
-
-msgid "Start a direct message or browse rooms to join."
-msgstr "Start a DM or browse channels to join."
 
 msgid "Join a Room"
 msgstr "Join a Channel"
@@ -1410,7 +1413,7 @@ msgid "Browse public rooms or enter a room address"
 msgstr "Browse public channels or enter a channel address"
 
 msgid "The words for rooms, spaces, direct messages and homeservers"
-msgstr "The words for channels, servers, DMs and providers"
+msgstr "The words for channels, servers, DMs and homeservers"
 
 msgid "The space between messages"
 msgstr "The server between messages"
@@ -1476,22 +1479,22 @@ msgid "Show pictures for rooms you're invited to before joining. Synced with you
 msgstr "Show pictures for channels you're invited to before joining. Synced with your account."
 
 msgid "What your homeserver sees"
-msgstr "What your provider sees"
+msgstr "What your homeserver sees"
 
 msgid "Your homeserver fetches each linked page to build the preview, so it sees the addresses in your rooms"
-msgstr "Your provider fetches each linked page to build the preview, so it sees the addresses in your channels"
+msgstr "Your homeserver fetches each linked page to build the preview, so it sees the addresses in your channels"
 
 msgid "Show link previews in encrypted rooms"
 msgstr "Show link previews in encrypted channels"
 
 msgid "Your homeserver then sees addresses that encryption would hide from it"
-msgstr "Your provider then sees addresses that encryption would hide from it"
+msgstr "Your homeserver then sees addresses that encryption would hide from it"
 
 msgid "Discover map and call servers configured on your user ID's domain"
-msgstr "Discover map and call providers configured on your user ID's domain"
+msgstr "Discover map and call homeservers configured on your user ID's domain"
 
 msgid "When on, a video link shows a thumbnail, but the video site sees your IP address. When off, Breve asks only your homeserver."
-msgstr "When on, a video link shows a thumbnail, but the video site sees your IP address. When off, Breve asks only your provider."
+msgstr "When on, a video link shows a thumbnail, but the video site sees your IP address. When off, Breve asks only your homeserver."
 
 msgid "Ask the first time before opening a room widget's website"
 msgstr "Ask the first time before opening a channel widget's website"
@@ -1500,10 +1503,10 @@ msgid "Room listings"
 msgstr "Channel listings"
 
 msgid "Join a Room can list rooms from these services. Your homeserver sends no request to a service until you select it in Join a Room."
-msgstr "Join a Channel can list channels from these services. Your provider sends no request to a service until you select it in Join a Channel."
+msgstr "Join a Channel can list channels from these services. Your homeserver sends no request to a service until you select it in Join a Channel."
 
 msgid "The homeserver temporarily refused some pictures. Ask again to load them."
-msgstr "The provider temporarily refused some pictures. Ask again to load them."
+msgstr "The homeserver temporarily refused some pictures. Ask again to load them."
 
 msgid "Ask a question, report a bug or share an idea in Breve's Matrix room."
 msgstr "Ask a question, report a bug or share an idea in Breve's Matrix channel."
@@ -1513,6 +1516,24 @@ msgstr "Breve channel"
 
 msgid "Resets appearance, behavior, and keyboard shortcuts to defaults. Your account, conversations, per-room settings, and privacy/network settings won't change. Some changes apply after restart."
 msgstr "Resets appearance, behavior, and keyboard shortcuts to defaults. Your account, conversations, per-channel settings, and privacy/network settings won't change. Some changes apply after restart."
+
+msgid "Space color dot"
+msgstr "Server color dot"
+
+msgid "A dot in the space's color after the picture"
+msgstr "A dot in the server's color after the picture"
+
+msgid "Space name"
+msgstr "Server name"
+
+msgid "The name of the room's space after the room name"
+msgstr "The name of the channel's server after the channel name"
+
+msgid "Space colors in the icon column"
+msgstr "Server colors in the icon column"
+
+msgid "A ring in each space's color around its icon"
+msgstr "A ring in each server's color around its icon"
 
 msgid "Applies to the next room you open"
 msgstr "Applies to the next channel you open"
@@ -1527,7 +1548,7 @@ msgid "Spaces with their rooms"
 msgstr "Servers with their channels"
 
 msgid "Lists public room bridges from your homeserver without member messages"
-msgstr "Lists public channel bridges from your provider without member messages"
+msgstr "Lists public channel bridges from your homeserver without member messages"
 
 msgid "Show room names"
 msgstr "Show channel names"
@@ -1547,32 +1568,35 @@ msgstr "An invite to a channel or conversation"
 msgid "Room calls"
 msgstr "Channel calls"
 
-msgid "The homeserver declines every invite to this account. Synced with your account."
-msgstr "The provider declines every invite to this account. Synced with your account."
+msgid "Enter a Matrix ID, such as @alice:example.org, or a server name"
+msgstr "Enter a Matrix ID, such as @alice:example.org, or a homeserver name"
+
+msgid "The homeserver declines every invite to this account"
+msgstr "The homeserver declines every invite to this account"
 
 msgid "Block joining rooms"
 msgstr "Block joining channels"
 
-msgid "Hide public rooms, room addresses, links to rooms and requests to join"
-msgstr "Hide public channels, channel addresses, links to channels and requests to join"
+msgid "Ask for the parent password before joining a room or opening public rooms"
+msgstr "Ask for the parent password before joining a channel or opening public channels"
 
 msgid "Show media only in private rooms"
 msgstr "Show media only in private channels"
 
-msgid "Pictures and videos from public rooms stay hidden. Synced with your account."
-msgstr "Pictures and videos from public channels stay hidden. Synced with your account."
+msgid "Pictures and videos from public rooms stay hidden"
+msgstr "Pictures and videos from public channels stay hidden"
 
 msgid "Blocking a person, leaving a room, reporting a message, a person or a room, and turning notifications off never need the password."
 msgstr "Blocking a person, leaving a channel, reporting a message, a person or a channel, and turning notifications off never need the password."
 
 msgid "Allow invites only from these people and servers"
-msgstr "Allow invites only from these people and providers"
+msgstr "Allow invites only from these people and homeservers"
 
 msgid "Your homeserver may ignore this list (MSC4155). Breve then declines other invites itself, but only while it runs."
-msgstr "Your provider may ignore this list (MSC4155). Breve then declines other invites itself, but only while it runs."
+msgstr "Your homeserver may ignore this list (MSC4155). Breve then declines other invites itself, but only while it runs."
 
 msgid "Add a person or a server"
-msgstr "Add a person or a provider"
+msgstr "Add a person or a homeserver"
 
 msgid "Room invites"
 msgstr "Channel invites"
@@ -1584,7 +1608,7 @@ msgid "Room upgrades"
 msgstr "Channel upgrades"
 
 msgid "Mute server access changes"
-msgstr "Mute provider access changes"
+msgstr "Mute homeserver access changes"
 
 msgid "Encrypted direct messages"
 msgstr "Encrypted DMs"
@@ -1596,19 +1620,19 @@ msgid "Encrypted messages in rooms"
 msgstr "Encrypted messages in channels"
 
 msgid "Your homeserver's rules decide which events notify you, on each device."
-msgstr "Your provider's rules decide which events notify you, on each device."
+msgstr "Your homeserver's rules decide which events notify you, on each device."
 
 msgid "Server Rules"
-msgstr "Provider Rules"
+msgstr "Homeserver Rules"
 
 msgid "The homeserver returned no rules"
-msgstr "The provider returned no rules"
+msgstr "The homeserver returned no rules"
 
 msgid "Server rules"
-msgstr "Provider rules"
+msgstr "Homeserver rules"
 
 msgid "On the homeserver"
-msgstr "On the provider"
+msgstr "On the homeserver"
 
 msgid "Role in this room"
 msgstr "Role in this channel"
@@ -1631,7 +1655,7 @@ msgid "An encrypted room"
 msgstr "An encrypted channel"
 
 msgid "Room details aren't available from your homeserver"
-msgstr "Channel details aren't available from your provider"
+msgstr "Channel details aren't available from your homeserver"
 
 msgid "Couldn't load room details right now"
 msgstr "Couldn't load channel details right now"
@@ -1653,7 +1677,7 @@ msgid "Requests to join rooms you moderate."
 msgstr "Requests to join channels you moderate."
 
 msgid "The homeserver refused the request. Try again."
-msgstr "The provider refused the request. Try again."
+msgstr "The homeserver refused the request. Try again."
 
 msgid "Waiting for a room member to approve."
 msgstr "Waiting for a channel member to approve."
@@ -1665,7 +1689,7 @@ msgid "Search rooms or type an address"
 msgstr "Search channels or type an address"
 
 msgid "The homeserver whose public rooms to list"
-msgstr "The provider whose public channels to list"
+msgstr "The homeserver whose public channels to list"
 
 msgid "Which kind of room to list"
 msgstr "Which kind of channel to list"
@@ -1707,13 +1731,13 @@ msgid "Hide Replaced Rooms"
 msgstr "Hide Replaced Channels"
 
 msgid "{server} (Your Server)"
-msgstr "{server} (Your Provider)"
+msgstr "{server} (Your Homeserver)"
 
 msgid "Add a Server…"
-msgstr "Add a Provider…"
+msgstr "Add a Homeserver…"
 
 msgid "Remove Server"
-msgstr "Remove Provider"
+msgstr "Remove Homeserver"
 
 msgid "Manage Your Rooms…"
 msgstr "Manage Your Channels…"
@@ -1722,13 +1746,13 @@ msgid "Public rooms on {server}"
 msgstr "Public channels on {server}"
 
 msgid "Server name"
-msgstr "Provider name"
+msgstr "Homeserver name"
 
 msgid "Add a Server"
-msgstr "Add a Provider"
+msgstr "Add a Homeserver"
 
 msgid "Enter a server domain to list its public rooms."
-msgstr "Enter a provider domain to list its public channels."
+msgstr "Enter a homeserver domain to list its public channels."
 
 msgid "Report Room to {server}"
 msgstr "Report Channel to {server}"
@@ -1737,10 +1761,10 @@ msgid "Only members can see room admins and moderators."
 msgstr "Only members can see channel admins and moderators."
 
 msgid "This homeserver lists no support contact."
-msgstr "This provider lists no support contact."
+msgstr "This homeserver lists no support contact."
 
 msgid "Homeserver support contact"
-msgstr "Provider support contact"
+msgstr "Homeserver support contact"
 
 msgid "Join Old Room"
 msgstr "Join Old Channel"
@@ -1761,10 +1785,10 @@ msgid "You have an invite to this room."
 msgstr "You have an invite to this channel."
 
 msgid "Homeservers and Bridges"
-msgstr "Providers and Bridges"
+msgstr "Homeservers and Bridges"
 
 msgid "Room history is replicated across participating servers."
-msgstr "Channel history is replicated across participating providers."
+msgstr "Channel history is replicated across participating homeservers."
 
 msgid "Only members can read this room's messages."
 msgstr "Only members can read this channel's messages."
@@ -1823,7 +1847,7 @@ msgid "When off, your read receipts in this room stay private."
 msgstr "When off, your read receipts in this channel stay private."
 
 msgid "Messages on the homeserver"
-msgstr "Messages on the provider"
+msgstr "Messages on the homeserver"
 
 msgid "Room ID"
 msgstr "Channel ID"
@@ -1850,7 +1874,7 @@ msgid "Shown next to your messages in this room only"
 msgstr "Shown next to your messages in this channel only"
 
 msgid "Report to your homeserver's moderators"
-msgstr "Report to your provider's moderators"
+msgstr "Report to your homeserver's moderators"
 
 msgid "Leave Room…"
 msgstr "Leave Channel…"
@@ -1874,7 +1898,7 @@ msgid "Override which room events appear here. Default follows Settings › Conv
 msgstr "Override which channel events appear here. Default follows Settings › Conversations."
 
 msgid "Your homeserver fetches each link. Your account stores this choice, and Element reads it too. The switch on the Privacy and Network page of Settings takes priority."
-msgstr "Your provider fetches each link. Your account stores this choice, and Element reads it too. The switch on the Privacy and Network page of Settings takes priority."
+msgstr "Your homeserver fetches each link. Your account stores this choice, and Element reads it too. The switch on the Privacy and Network page of Settings takes priority."
 
 msgid "Recent room events"
 msgstr "Recent channel events"
@@ -1883,16 +1907,16 @@ msgid "The room events this conversation doesn't show"
 msgstr "The channel events this conversation doesn't show"
 
 msgid "Guest accounts on the homeserver can read and join"
-msgstr "Guest accounts on the provider can read and join"
+msgstr "Guest accounts on the homeserver can read and join"
 
 msgid "List in the room directory"
 msgstr "List in the channel directory"
 
 msgid "People can find this room in your homeserver's directory"
-msgstr "People can find this channel in your provider's directory"
+msgstr "People can find this channel in your homeserver's directory"
 
 msgid "The homeserver creates a new room and closes this one. Members see a link to the new room and must join it themselves. You can't undo an upgrade."
-msgstr "The provider creates a new channel and closes this one. Members see a link to the new channel and must join it themselves. You can't undo an upgrade."
+msgstr "The homeserver creates a new channel and closes this one. Members see a link to the new channel and must join it themselves. You can't undo an upgrade."
 
 msgid "Breve can't change this room setting."
 msgstr "Breve can't change this channel setting."
@@ -1910,13 +1934,13 @@ msgid "The room stops showing this address."
 msgstr "The channel stops showing this address."
 
 msgid "Addresses registered on your homeserver for this room. Unlisted addresses still work."
-msgstr "Addresses registered on your provider for this channel. Unlisted addresses still work."
+msgstr "Addresses registered on your homeserver for this channel. Unlisted addresses still work."
 
 msgid "Your homeserver has no name for this room"
-msgstr "Your provider has no name for this channel"
+msgstr "Your homeserver has no name for this channel"
 
 msgid "Your homeserver doesn't let you see these names"
-msgstr "Your provider doesn't let you see these names"
+msgstr "Your homeserver doesn't let you see these names"
 
 msgid "Published on this room"
 msgstr "Published on this channel"
@@ -1928,7 +1952,7 @@ msgid "This is the main address. The room will have no main address after this."
 msgstr "This is the main address. The channel will have no main address after this."
 
 msgid "On your homeserver"
-msgstr "On your provider"
+msgstr "On your homeserver"
 
 msgid "Points to a different room"
 msgstr "Points to a different channel"
@@ -2036,34 +2060,34 @@ msgid "Select your picture for this room"
 msgstr "Select your picture for this channel"
 
 msgid "Servers"
-msgstr "Providers"
+msgstr "Homeservers"
 
 msgid "Homeservers allowed in this room. Blocked servers can't send messages or join."
-msgstr "Providers allowed in this channel. Blocked providers can't send messages or join."
+msgstr "Homeservers allowed in this channel. Blocked homeservers can't send messages or join."
 
 msgid "Breve couldn't get the list of servers, so you can't change it now"
-msgstr "Breve couldn't get the list of providers, so you can't change it now"
+msgstr "Breve couldn't get the list of homeservers, so you can't change it now"
 
 msgid "No server restrictions are set, so all homeservers can join"
-msgstr "No provider restrictions are set, so all providers can join"
+msgstr "No homeserver restrictions are set, so all homeservers can join"
 
 msgid "Allow a server, such as matrix.org or *.example.org"
-msgstr "Allow a provider, such as matrix.org or *.example.org"
+msgstr "Allow a homeserver, such as matrix.org or *.example.org"
 
 msgid "Block a server, such as example.org or *.example.org"
-msgstr "Block a provider, such as example.org or *.example.org"
+msgstr "Block a homeserver, such as example.org or *.example.org"
 
 msgid "Servers using IP addresses"
-msgstr "Providers using IP addresses"
+msgstr "Homeservers using IP addresses"
 
 msgid "Allow servers that have an IP address and no name"
-msgstr "Allow providers that have an IP address and no name"
+msgstr "Allow homeservers that have an IP address and no name"
 
 msgid "Show More Servers"
-msgstr "Show More Providers"
+msgstr "Show More Homeservers"
 
 msgid "Blocking your own homeserver would lock you out of the room."
-msgstr "Blocking your own provider would lock you out of the channel."
+msgstr "Blocking your own homeserver would lock you out of the channel."
 
 msgid "Not in any space."
 msgstr "Not in any server."
@@ -2095,9 +2119,6 @@ msgstr "Add to Server"
 msgid "Room menu"
 msgstr "Channel menu"
 
-msgid "Encrypted. Only room members can read the messages."
-msgstr "Encrypted. Only channel members can read the messages."
-
 msgid "Open space"
 msgstr "Open server"
 
@@ -2117,7 +2138,7 @@ msgid "In the earlier room"
 msgstr "In the earlier channel"
 
 msgid "Your homeserver doesn't support following threads"
-msgstr "Your provider doesn't support following threads"
+msgstr "Your homeserver doesn't support following threads"
 
 msgid "Nobody has added a widget to this room yet."
 msgstr "Nobody has added a widget to this channel yet."
@@ -2141,10 +2162,10 @@ msgid "All your rooms"
 msgstr "All your channels"
 
 msgid "Your homeserver refused the change to your widgets. Check that you're connected, then try again."
-msgstr "Your provider refused the change to your widgets. Check that you're connected, then try again."
+msgstr "Your homeserver refused the change to your widgets. Check that you're connected, then try again."
 
 msgid "Your homeserver refused the change. Your power level in this room might be too low."
-msgstr "Your provider refused the change. Your power level in this channel might be too low."
+msgstr "Your homeserver refused the change. Your power level in this channel might be too low."
 
 msgid "No widgets in this room yet."
 msgstr "No widgets in this channel yet."
@@ -2177,7 +2198,7 @@ msgid "Start a conversation or browse public rooms."
 msgstr "Start a conversation or browse public channels."
 
 msgid "Server Notices"
-msgstr "Provider Notices"
+msgstr "Homeserver Notices"
 
 msgid "Start a conversation or find a room. Your conversations appear here."
 msgstr "Start a conversation or find a channel. Your conversations appear here."
@@ -2242,7 +2263,7 @@ msgid "Ban in {count} Rooms"
 msgstr "Ban in {count} Channels"
 
 msgid "The homeserver didn't delete {count} of the messages."
-msgstr "The provider didn't delete {count} of the messages."
+msgstr "The homeserver didn't delete {count} of the messages."
 
 msgid "Banned {name} in {count} rooms."
 msgstr "Banned {name} in {count} channels."
@@ -2291,61 +2312,61 @@ msgid "in the earlier room"
 msgstr "in the earlier channel"
 
 msgid "The homeserver didn't answer. Check your network connection."
-msgstr "The provider didn't answer. Check your network connection."
+msgstr "The homeserver didn't answer. Check your network connection."
 
 msgid "The homeserver doesn't let you read this room's history."
-msgstr "The provider doesn't let you read this channel's history."
+msgstr "The homeserver doesn't let you read this channel's history."
 
 msgid "The homeserver couldn't find this room's history."
-msgstr "The provider couldn't find this channel's history."
+msgstr "The homeserver couldn't find this channel's history."
 
 msgid "Couldn't load message history from the homeserver ({code})."
-msgstr "Couldn't load message history from the provider ({code})."
+msgstr "Couldn't load message history from the homeserver ({code})."
 
 msgid "This homeserver can't jump to an end date. Results start from the newest message."
-msgstr "This provider can't jump to an end date. Results start from the newest message."
+msgstr "This homeserver can't jump to an end date. Results start from the newest message."
 
 msgid "{name} changed the server access list"
-msgstr "{name} changed the provider access list"
+msgstr "{name} changed the homeserver access list"
 
 msgid "The homeserver didn't send older messages"
-msgstr "The provider didn't send older messages"
+msgstr "The homeserver didn't send older messages"
 
 msgid "The homeserver can't read the text of an encrypted room."
-msgstr "The provider can't read the text of an encrypted channel."
+msgstr "The homeserver can't read the text of an encrypted channel."
 
 msgid "This device keeps the messages it has received. Get older messages from the homeserver to add more."
-msgstr "This device keeps the messages it has received. Get older messages from the provider to add more."
+msgstr "This device keeps the messages it has received. Get older messages from the homeserver to add more."
 
 msgid "Search messages on the homeserver"
-msgstr "Search messages on the provider"
+msgstr "Search messages on the homeserver"
 
 msgid "Load older messages from your homeserver"
-msgstr "Load older messages from your provider"
+msgstr "Load older messages from your homeserver"
 
 msgid "Not connected to the homeserver"
-msgstr "Not connected to the provider"
+msgstr "Not connected to the homeserver"
 
 msgid "Waiting for the connection to the homeserver"
-msgstr "Waiting for the connection to the provider"
+msgstr "Waiting for the connection to the homeserver"
 
 msgid "Breve uses your recovery key once and doesn't store it. Your homeserver then receives message keys for you while you're signed out."
-msgstr "Breve uses your recovery key once and doesn't store it. Your provider then receives message keys for you while you're signed out."
+msgstr "Breve uses your recovery key once and doesn't store it. Your homeserver then receives message keys for you while you're signed out."
 
 msgid "Deletes the offline device on your homeserver. Any unread message keys stored only there will be lost."
-msgstr "Deletes the offline device on your provider. Any unread message keys stored only there will be lost."
+msgstr "Deletes the offline device on your homeserver. Any unread message keys stored only there will be lost."
 
 msgid "Offline device removed from your homeserver."
-msgstr "Offline device removed from your provider."
+msgstr "Offline device removed from your homeserver."
 
 msgid "Deletes your key backup and creates new encryption keys. This device has no encrypted rooms, but your backup may hold keys from other devices. You'll need to verify your other devices again."
 msgstr "Deletes your key backup and creates new encryption keys. This device has no encrypted channels, but your backup may hold keys from other devices. You'll need to verify your other devices again."
 
 msgid "Deletes the key backup on your homeserver. New devices won't be able to read your older encrypted messages."
-msgstr "Deletes the key backup on your provider. New devices won't be able to read your older encrypted messages."
+msgstr "Deletes the key backup on your homeserver. New devices won't be able to read your older encrypted messages."
 
 msgid "The homeserver has a key backup, but this account has no recovery key for it. Replace it with a new key backup and a new recovery key."
-msgstr "The provider has a key backup, but this account has no recovery key for it. Replace it with a new key backup and a new recovery key."
+msgstr "The homeserver has a key backup, but this account has no recovery key for it. Replace it with a new key backup and a new recovery key."
 
 msgid "Leave Space…"
 msgstr "Leave Server…"
@@ -2419,46 +2440,46 @@ msgstr[0] "Leave Server and {n} Channel"
 msgstr[1] "Leave Server and {n} Channels"
 
 msgid "This homeserver doesn't support sliding sync, which Breve needs. Use another homeserver, or ask its admin to update it."
-msgstr "This provider doesn't support sliding sync, which Breve needs. Use another provider, or ask its admin to update it."
+msgstr "This homeserver doesn't support sliding sync, which Breve needs. Use another homeserver, or ask its admin to update it."
 
 msgid "The homeserver admin has locked this account. Ask the admin to unlock it."
-msgstr "The provider admin has locked this account. Ask the admin to unlock it."
+msgstr "The homeserver admin has locked this account. Ask the admin to unlock it."
 
 msgid "The homeserver admin has suspended this account. You can read messages but can't send them."
-msgstr "The provider admin has suspended this account. You can read messages but can't send them."
+msgstr "The homeserver admin has suspended this account. You can read messages but can't send them."
 
 msgid "Couldn't find a homeserver at this address. Check that the address is correct."
-msgstr "Couldn't find a provider at this address. Check that the address is correct."
+msgstr "Couldn't find a homeserver at this address. Check that the address is correct."
 
 msgid "Couldn't reach the homeserver. Check the address and your network connection."
-msgstr "Couldn't reach the provider. Check the address and your network connection."
+msgstr "Couldn't reach the homeserver. Check the address and your network connection."
 
 msgid "The homeserver isn't answering. Try again later."
-msgstr "The provider isn't answering. Try again later."
+msgstr "The homeserver isn't answering. Try again later."
 
 msgid "The homeserver received too many attempts. Wait a minute, then try again."
-msgstr "The provider received too many attempts. Wait a minute, then try again."
+msgstr "The homeserver received too many attempts. Wait a minute, then try again."
 
 msgid "This homeserver doesn't allow this sign-in method. Use another method."
-msgstr "This provider doesn't allow this sign-in method. Use another method."
+msgstr "This homeserver doesn't allow this sign-in method. Use another method."
 
 msgid "Enter a homeserver."
-msgstr "Enter a provider."
+msgstr "Enter a homeserver."
 
 msgid "This homeserver doesn't reset passwords by email. Ask the people who run it."
-msgstr "This provider doesn't reset passwords by email. Ask the people who run it."
+msgstr "This homeserver doesn't reset passwords by email. Ask the people who run it."
 
 msgid "The homeserver doesn't accept this email address."
-msgstr "The provider doesn't accept this email address."
+msgstr "The homeserver doesn't accept this email address."
 
 msgid "Breve couldn't reset your password. Your homeserver may not allow a reset from here, or the connection failed. Check the homeserver address, then try again."
-msgstr "Breve couldn't reset your password. Your provider may not allow a reset from here, or the connection failed. Check the provider address, then try again."
+msgstr "Breve couldn't reset your password. Your homeserver may not allow a reset from here, or the connection failed. Check the homeserver address, then try again."
 
 msgid "Enter the email address of your account and a new password. Your homeserver sends a link to that address."
-msgstr "Enter the email address of your account and a new password. Your provider sends a link to that address."
+msgstr "Enter the email address of your account and a new password. Your homeserver sends a link to that address."
 
 msgid "Open the link in the email that your homeserver sent to {email}. Then choose Change Password."
-msgstr "Open the link in the email that your provider sent to {email}. Then choose Change Password."
+msgstr "Open the link in the email that your homeserver sent to {email}. Then choose Change Password."
 
 msgid "_Room ID"
 msgstr "_Channel ID"
@@ -2503,7 +2524,7 @@ msgid "This room"
 msgstr "This channel"
 
 msgid "Find your homeserver's call servers"
-msgstr "Find your provider's call providers"
+msgstr "Find your homeserver's call homeservers"
 
 msgid "Read messages in this room"
 msgstr "Read messages in this channel"
@@ -2549,3 +2570,52 @@ msgstr "Change who can join this channel"
 
 msgid "Change room setting {}"
 msgstr "Change channel setting {}"
+
+msgid "Your homeserver has reached a resource limit. Contact its administrator."
+msgstr "Your homeserver has reached a resource limit. Contact its administrator."
+
+msgid "Your homeserver doesn't support this room's version."
+msgstr "Your homeserver doesn't support this channel's version."
+
+msgid "This room doesn't allow guest access."
+msgstr "This channel doesn't allow guest access."
+
+msgid "None of this room's homeservers could check that you're allowed to join. Try again later."
+msgstr "None of this channel's homeservers could check that you're allowed to join. Try again later."
+
+msgid "You can't leave the Server Notices room."
+msgstr "You can't leave the Homeserver Notices channel."
+
+msgid "Too many requests to the homeserver. Try again in {n} second."
+msgid_plural "Too many requests to the homeserver. Try again in {n} seconds."
+msgstr[0] "You are being rate limited. Try again in {n} second."
+msgstr[1] "You are being rate limited. Try again in {n} seconds."
+
+msgid "Too many requests to the homeserver. Try again in {n} minute."
+msgid_plural "Too many requests to the homeserver. Try again in {n} minutes."
+msgstr[0] "You are being rate limited. Try again in {n} minute."
+msgstr[1] "You are being rate limited. Try again in {n} minutes."
+
+msgid "The homeserver said: “{said}”"
+msgstr "The homeserver said: “{said}”"
+
+msgid "Not sent. Your homeserver administrator locked your account."
+msgstr "Not sent. Your homeserver administrator locked your account."
+
+msgid "Not sent. Your homeserver administrator suspended your account."
+msgstr "Not sent. Your homeserver administrator suspended your account."
+
+msgid "Not sent. Your homeserver has reached a resource limit."
+msgstr "Not sent. Your homeserver has reached a resource limit."
+
+msgid "Too many requests to the homeserver. Try again later."
+msgstr "You are being rate limited. Try again later."
+
+msgid "Server rules, View Source, the room ID, homeserver details, Export and Import Settings, and other settings for people who know Matrix well"
+msgstr "Homeserver rules, View Source, the channel ID, homeserver details, Export and Import Settings, and other settings for people who know Matrix well"
+
+msgid "Encrypted Rooms"
+msgstr "Encrypted Channels"
+
+msgid "In an encrypted room, only the people in the room can read new messages. Your homeserver passes them on but can't read them. In a room that isn't encrypted, the homeservers can read them too."
+msgstr "In an encrypted channel, only the people in the channel can read new messages. Your homeserver passes them on but can't read them. In a channel that isn't encrypted, the homeservers can read them too."

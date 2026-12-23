@@ -7,6 +7,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+mod common;
+use common::{files, root};
+
 const ICON_DIR: &str = "src/icons/scalable/actions";
 
 // Icons that GTK ships in its own resource; the app does not bundle them.
@@ -17,36 +20,8 @@ const APP_ICON_DIR: &str = "data/icons";
 // shared-mime-info recognizes an SVG only if `<svg` starts within these first bytes.
 const SVG_SNIFF_BYTES: usize = 256;
 
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
 fn sources(root: &Path, extensions: &[&str]) -> Vec<PathBuf> {
     files(&root.join("src"), extensions)
-}
-
-fn files(dir: &Path, extensions: &[&str]) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| extensions.contains(&e))
-            {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    found
 }
 
 fn names_in(line: &str) -> Vec<String> {

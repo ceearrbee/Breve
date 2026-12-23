@@ -1,11 +1,11 @@
-//! Media rows of the Privacy page (auto-shown media and invite avatars). Account data holds both
-//! and carries a change on another device to the rows. A rejected write restores the row.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::Preferences;
 use crate::domain::media_preview::MediaPolicy;
+use crate::domain::parental::Limit;
+use crate::support::advanced::lock_while_blocked;
 
 impl Preferences {
     pub(super) fn connect_media_rows(&self) {
@@ -27,16 +27,16 @@ impl Preferences {
                     crate::matrix::media_preview::set_invite_avatars(&client, show).await
                 });
             }));
-        // A change on another device, or the first read, reaches the rows.
         crate::application::listen(
             self,
             crate::application::Signal::MediaPreview,
             weak!(self as prefs, move || prefs.seed_media_rows()),
         );
         self.seed_media_rows();
+        lock_while_blocked(&*imp.media_previews_row, Limit::PrivateMedia);
+        lock_while_blocked(&*imp.invite_avatars_row, Limit::InvitePictures);
     }
 
-    // The group stays hidden until a read answers.
     fn seed_media_rows(&self) {
         let Some(config) = crate::matrix::media_preview::current() else {
             return;
@@ -49,7 +49,6 @@ impl Preferences {
         imp.media_group.set_visible(true);
     }
 
-    // A success updates every window, and a failure restores the rows.
     fn write_media_setting<F, Fut>(&self, op: F)
     where
         F: FnOnce(matrix_sdk::Client) -> Fut + 'static,
@@ -65,13 +64,12 @@ impl Preferences {
         };
         crate::support::widgets::on_tokio(self, op(client), |prefs, result| match result {
             Ok(Ok(())) => crate::application::emit(crate::application::Signal::MediaPreview),
-            // A stopped write was told already. The rows go back to what's stored.
             Err(_) => prefs.seed_media_rows(),
             Ok(Err(error)) => {
                 tracing::warn!(%error, "failed to change media setting");
                 crate::support::widgets::toast_near(
                     prefs,
-                    &error.after(&gettextrs::gettext("Couldn't update media setting")),
+                    &error.after(&gettext("Couldn't update media setting")),
                 );
                 prefs.seed_media_rows();
             }

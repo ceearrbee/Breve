@@ -1,5 +1,3 @@
-//! Sections of the Access page. A reload rebuilds only a section whose values changed.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
@@ -21,13 +19,11 @@ impl<T> Default for Section<T> {
 }
 
 impl<T: Clone + PartialEq> Section<T> {
-    /// The next [`Self::show`] builds the section again, even from equal values.
     pub(super) fn forget(&mut self) {
         self.from = None;
     }
 
-    /// Shows `value` before the group that `before` gives. Removing the old groups can replace the
-    /// groups below, so `before` runs after it. Returns the section's first group.
+    /// Removing the old groups can replace the groups below, so `before` runs after the removal.
     pub(super) fn show(
         &mut self,
         page: &adw::PreferencesPage,
@@ -83,7 +79,6 @@ fn row_titled(widget: &gtk::Widget, title: &str) -> Option<adw::PreferencesRow> 
 }
 
 impl RoomSettingsWindow {
-    /// Puts rows back to the room's values. The page stays disabled until they are there.
     pub(super) fn restore_access_rows(&self) {
         self.imp().access_built.borrow_mut().access.forget();
         self.set_access_busy(true);
@@ -107,7 +102,6 @@ impl RoomSettingsWindow {
         }
     }
 
-    /// Title of the row of `page` with the focus. The row can be rebuilt before the focus returns.
     pub(super) fn focused_row_title(&self, page: &adw::PreferencesPage) -> Option<String> {
         let focus =
             gtk::prelude::GtkWindowExt::focus(self).filter(|focus| focus.is_ancestor(page))?;
@@ -123,7 +117,6 @@ impl RoomSettingsWindow {
         Some(row.title().into())
     }
 
-    /// False if the user moved on while the write ran, or if no row has the title.
     pub(super) fn focus_row_titled(&self, page: &adw::PreferencesPage, title: &str) -> bool {
         gtk::prelude::GtkWindowExt::focus(self).is_none()
             && row_titled(page.upcast_ref(), title).is_some_and(|row| row.grab_focus())

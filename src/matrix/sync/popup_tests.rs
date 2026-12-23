@@ -21,6 +21,7 @@ fn notification(is_call: bool) -> Notification {
         message_image: None,
         room_avatar: None,
         event_id: None,
+        thread_root: None,
         sender: String::new(),
         sender_id: String::new(),
         timestamp_ms: 0,
@@ -147,8 +148,7 @@ fn test_withdrawing_reaches_task_once() {
 // queue or sync the old client.
 #[async_test]
 async fn test_starting_ended_session_does_nothing() {
-    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (_server, client) = crate::test_support::mock_client().await;
     crate::matrix::set_session_active(true);
     let generation = crate::matrix::current_session_generation();
     crate::matrix::retire_session_generation();

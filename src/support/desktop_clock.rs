@@ -1,13 +1,8 @@
-//! Follows the user's GNOME 12- or 24-hour clock setting through `desktop_setting`. A change
-//! emits `Signal::Clock`, and each open timeline rewrites its times.
-
 use crate::support::time::Clock;
 
 const SCHEMA: &str = "org.gnome.desktop.interface";
 const KEY: &str = "clock-format";
 
-/// Reads the clock once and follows it. Stays off the window start path: the bus
-/// answers later. No answer keeps the 24-hour clock. Later calls return at once.
 pub(crate) fn read() {
     static READ: std::sync::Once = std::sync::Once::new();
     READ.call_once(|| {
@@ -24,13 +19,11 @@ pub(crate) fn read() {
 const SLEEP_CHECK_SECS: u32 = 60;
 const SLEEP_GAP_US: i64 = 60_000_000;
 
-// A wall clock ahead of the awake clock means a sleep. GLib timers count awake time only;
-// a timestamp aged by a timer runs late after a sleep.
+// GLib timers count awake time only, so a wall clock ahead of the awake clock means a sleep.
 fn woke_from_sleep(wall_delta_us: i64, awake_delta_us: i64) -> bool {
     wall_delta_us.saturating_sub(awake_delta_us) > SLEEP_GAP_US
 }
 
-// Treats a sleep like a clock change, which tells the windows to recompute every stamp and age.
 fn watch_sleep() {
     let last = std::cell::Cell::new((glib::real_time(), glib::monotonic_time()));
     glib::timeout_add_seconds_local(SLEEP_CHECK_SECS, move || {
@@ -43,7 +36,6 @@ fn watch_sleep() {
     });
 }
 
-// Applies `value` and notifies the windows only if the clock changed.
 fn adopt(value: &str) {
     let Some(clock) = clock_of(value) else {
         return;

@@ -1,6 +1,3 @@
-//! GIF search rows of the Privacy page.
-//! One set of key rows follows the provider row.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gettextrs::gettext;
@@ -24,7 +21,7 @@ impl super::imp::Preferences {
         self.gif_provider_row
             .set_selected(u32::try_from(index).unwrap_or(0));
         obj.show_gif_provider(index);
-        // A provider is written only when the user picks one, and `auto` stays until then.
+        // The provider is written only when the user picks one, so `auto` stays until then.
         self.gif_provider_row
             .connect_selected_notify(weak!(obj, move |row| obj
                 .switch_gif_provider(row.selected() as usize)));
@@ -37,7 +34,6 @@ impl super::imp::Preferences {
                 row,
                 obj.gif_provider().keys_url
             )));
-        // Save a typed key that was never applied before the window closes.
         obj.connect_close_request(|prefs| {
             if let Some(key) = prefs.unsaved_gif_key() {
                 prefs.save_gif_key(&key);
@@ -47,15 +43,13 @@ impl super::imp::Preferences {
     }
 }
 
-// Key to write for `typed`, or `None` when the field still holds `seed` or the kept key (no edit).
-// A blank field that held a key deletes it.
+// `None` means no edit. A blank field that held a key deletes it.
 fn key_to_keep(typed: &str, seed: &str, kept: Option<&str>) -> Option<String> {
     let typed = typed.trim();
     let edited = typed != seed.trim() && typed != kept.unwrap_or_default().trim();
     edited.then(|| typed.to_owned())
 }
 
-// Typed key to save after a passing test, only if it is the key that was tested.
 fn tested_key_to_save(unsaved: Option<String>, tested: &str) -> Option<String> {
     unsaved.filter(|key| !key.is_empty() && key == tested)
 }
@@ -66,7 +60,6 @@ struct RowTexts {
     get_subtitle: String,
 }
 
-// `baked` says this build has a key for the provider.
 fn row_texts(provider: &Provider, baked: bool) -> RowTexts {
     let name = |text: String| text.replace("{provider}", provider.name);
     let steps = if provider.id == GIPHY.id {
@@ -119,8 +112,6 @@ impl super::Preferences {
         imp.gif_key_seed.replace(seed);
     }
 
-    // Shows the provider at `index` and makes it the one in use. Saves a key typed for the
-    // previous provider first.
     fn switch_gif_provider(&self, index: usize) {
         if index == self.imp().gif_provider_shown.get() {
             return;
@@ -141,7 +132,6 @@ impl super::Preferences {
         )
     }
 
-    // A blank `key` deletes the kept key.
     fn save_gif_key(&self, key: &str) {
         let key = key.trim().to_owned();
         let deleted = key.is_empty();
@@ -175,7 +165,6 @@ impl super::Preferences {
         });
     }
 
-    // Asks the shown provider once with the key in the field, or the key in use when it is empty.
     fn test_gif_key(&self) {
         let imp = self.imp();
         let provider = self.gif_provider();
@@ -200,7 +189,6 @@ impl super::Preferences {
         });
     }
 
-    // A result for a provider the rows no longer show changes no text.
     fn show_key_check(&self, provider: &'static Provider, tested: &str, check: KeyCheck) {
         let imp = self.imp();
         imp.gif_key_test_button.set_sensitive(true);
@@ -216,7 +204,6 @@ impl super::Preferences {
         }
     }
 
-    // Records a keyring-stored key as the field's seed if the rows still show `provider`.
     fn note_applied_gif_key(&self, provider: &'static Provider, key: &str) {
         if self.gif_provider().id == provider.id {
             self.imp().gif_key_seed.replace(key.to_owned());

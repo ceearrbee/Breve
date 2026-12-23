@@ -15,6 +15,7 @@ impl MatrixClientWindow {
         let imp = self.imp();
         imp.session_split.set_end_child(None::<&gtk::Widget>);
         imp.session_split.set_resize_end_child(false);
+        self.set_width_request(-1);
         self.refresh_chrome();
     }
 

@@ -1,6 +1,3 @@
-//! A launcher per profile, such as "Breve (Work)" in the application list. Native builds and the
-//! `AppImage` write a desktop file, while a Flatpak asks the `DynamicLauncher` portal.
-
 use std::path::{Path, PathBuf};
 
 use super::{Profile, ProfileName};
@@ -26,7 +23,6 @@ impl Install {
             .map(|path| Self::Native(program_path(path)))
     }
 
-    /// `None` if the program's path isn't UTF-8, as a desktop file holds only text.
     fn program(&self) -> Option<String> {
         Some(match self {
             Self::Native(path) | Self::AppImage(path) => path.to_str()?.to_owned(),
@@ -34,9 +30,8 @@ impl Install {
         })
     }
 
-    // For the login entry. A Flatpak's portal builds the line itself. Elsewhere, a portal from 1.19
-    // on needs `quoted`, and GNOME's backend adds quotes for an older one. Without a registration
-    // the portal's age is unknown, so a path with a space can still break on a new one.
+    // Outside a Flatpak, a portal from 1.19 on needs `quoted`, and GNOME's backend quotes for older
+    // ones. Without a registration the portal's age is unknown.
     #[cfg(unix)]
     pub(crate) fn login_command(&self, quoted: bool) -> Option<String> {
         let program = self.program()?;
@@ -49,7 +44,7 @@ impl Install {
 
     pub(crate) fn command(&self, profile: &Profile) -> Option<Vec<String>> {
         let program = self.program()?;
-        // The unnamed profile is named too. A bare start opens the chosen default profile.
+        // The default profile is named too, as a bare start opens the chosen default profile.
         let name = profile.name().map_or("default", ProfileName::as_str);
         Some(vec![
             program,
@@ -103,9 +98,8 @@ enum Refresh {
     Keep,
 }
 
-// Writes a missing launcher and rewrites a Breve launcher whose `AppImage` moved. A file Breve
-// didn't write stays. So does another native copy's launcher, which a second build must not take
-// over.
+// A file Breve didn't write stays, and so does another native copy's launcher, which a second build
+// must not take over.
 fn refresh_action(install: &Install, old: Option<&str>, new: &str, id: &str) -> Refresh {
     let ours = |text: &str| text.lines().any(|line| line.strip_prefix(MARK) == Some(id));
     match (install, old) {
@@ -116,8 +110,8 @@ fn refresh_action(install: &Install, old: Option<&str>, new: &str, id: &str) -> 
     }
 }
 
-// One `Exec` argument in double quotes, with each character the specification reserves inside
-// quotes escaped. A `%` is doubled, as a single one starts a field code.
+// The desktop entry spec reserves these characters inside quotes. A `%` is doubled, as a single one
+// starts a field code.
 fn quote_arg(arg: &str) -> String {
     let mut out = String::from("\"");
     for c in arg.chars() {
@@ -134,8 +128,6 @@ fn quote_arg(arg: &str) -> String {
     out
 }
 
-// Escapes a `string` or `localestring` value. A backslash is doubled, and a line break, tab or
-// carriage return gets its escape sequence.
 fn escape_value(value: &str) -> String {
     let mut out = String::new();
     for c in value.chars() {
@@ -168,8 +160,6 @@ pub(crate) async fn install(profile: &Profile) -> Result<(), LauncherError> {
     }
 }
 
-/// Puts the new label in the `Name` of this profile's launcher, if Breve wrote it. A Flatpak's
-/// launcher is the portal's copy, which keeps its name.
 pub(crate) fn rename(profile: &Profile) {
     if matches!(Install::detect(), None | Some(Install::Flatpak)) || profile.is_default() {
         return;
@@ -182,8 +172,6 @@ pub(crate) fn rename(profile: &Profile) {
     }
 }
 
-// `old` with its `Name` line set to the profile's name. `None` for a file Breve didn't write for
-// this profile.
 fn renamed_text(old: &str, profile: &Profile) -> Option<String> {
     let id = profile.desktop_id();
     if !old
@@ -211,7 +199,6 @@ fn renamed_text(old: &str, profile: &Profile) -> Option<String> {
     Some(format!("{}\n", lines.join("\n")))
 }
 
-/// See [`refresh_action`]. The portal keeps its own copy.
 pub(crate) fn refresh(profile: &Profile) {
     let Some(install) = Install::detect() else {
         return;
@@ -237,8 +224,6 @@ pub(crate) fn refresh(profile: &Profile) {
     }
 }
 
-/// Records whether the launcher of `profile` is in the application list, for the notifications. A
-/// Flatpak asks the portal, which stores launchers outside the sandbox.
 pub(crate) fn note_installed(profile: &Profile) {
     if profile.is_default() {
         return;
@@ -283,7 +268,7 @@ fn write_file(profile: &Profile, text: &str) -> Result<(), LauncherError> {
     Ok(())
 }
 
-// Replaces `path` through a rename. The file is world-readable, as the shell must read it.
+// World-readable, as the shell must read it.
 fn write_launcher(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let dir = path.parent().unwrap_or(Path::new("."));
@@ -369,8 +354,7 @@ async fn portal_remove(_: &Profile) -> Result<(), LauncherError> {
     Err(LauncherError::Portal("no launcher portal".into()))
 }
 
-/// Waits up to ten seconds for an early exit. Run it off the GTK thread. `uri`, a Matrix URI, goes
-/// to the profile, which opens it whether it starts now or is already running.
+/// Blocks up to ten seconds, so run it off the GTK thread.
 pub(crate) fn spawn_and_watch(
     profile: &Profile,
     uri: Option<&str>,
@@ -383,17 +367,14 @@ pub(crate) fn spawn_and_watch(
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    // It's running. A thread collects its exit status later.
     std::thread::spawn(move || {
         let _ = child.wait();
     });
     Ok(super::Watch::Running)
 }
 
-// The command that starts `profile` from a running copy, with `uri` last.
 fn start_command(install: Install, profile: &Profile, uri: Option<&str>) -> Option<Vec<String>> {
     let mut command = match install {
-        // In the sandbox the program is on the path.
         Install::Flatpak => Install::Native(PathBuf::from("/app/bin/breve")).command(profile),
         other => other.command(profile),
     }?;
@@ -416,7 +397,6 @@ fn spawn(profile: &Profile, uri: Option<&str>) -> std::io::Result<std::process::
 }
 
 // Linux appends " (deleted)" to the running program's path after an upgrade in place.
-// Strip that suffix.
 fn program_path(path: PathBuf) -> PathBuf {
     match path
         .to_str()

@@ -1,6 +1,4 @@
-//! Home: the catch-up page in the docked pane when no conversation is docked
-//! (`crate::window::home_min_width`). Requests come first, then people, then rooms.
-
+use gettextrs::gettext;
 use std::collections::{HashMap, HashSet};
 
 use adw::prelude::*;
@@ -28,7 +26,6 @@ const FEED_COALESCE_MS: u64 = 200;
 
 type RoomActivated = Box<dyn Fn(RoomObject)>;
 type ShowAllUnread = Box<dyn Fn()>;
-// Reads the buddy list's cache of space children, so the filter counts what the badges count.
 type SpaceChildren = Box<dyn Fn() -> HashMap<String, HashSet<String>>>;
 type ClientSource = Box<dyn Fn() -> Option<Client>>;
 type Shown = Vec<(RoomObject, Option<Mention>)>;
@@ -111,10 +108,8 @@ mod imp {
         pub(super) on_show_all_unread: RefCell<Option<ShowAllUnread>>,
         pub(super) space_children: RefCell<Option<SpaceChildren>>,
         pub(super) client_source: RefCell<Option<ClientSource>>,
-        /// `None` means every space.
         pub(super) space_filter: RefCell<Option<String>>,
         pub(super) chips_shown: RefCell<Option<(Vec<SpaceTile>, Option<String>)>>,
-        /// What the lists show now, so a pass with nothing new builds no row.
         pub(super) dms_shown: RefCell<Shown>,
         pub(super) rooms_shown: RefCell<Shown>,
         pub(super) muted_shown: RefCell<Shown>,
@@ -122,7 +117,6 @@ mod imp {
         pub(super) invites: Cell<u32>,
         pub(super) knocks: Cell<usize>,
         pub(super) sort_listener: RefCell<Option<glib::SignalHandlerId>>,
-        /// A pass was requested while the page was hidden, so the next map runs it.
         pub(super) stale: Cell<bool>,
         pub(super) greeting_clock: RefCell<Option<glib::SourceId>>,
     }
@@ -153,6 +147,7 @@ mod imp {
                 }
             });
             greeting::follow(&obj);
+            crate::support::advanced::hide_blocked_launchers(&*self.quiet_zone);
             obj.connect_lists();
             obj.connect_sort();
             obj.setup_whats_new();
@@ -172,7 +167,6 @@ mod imp {
             }
         }
     }
-    // A boxed closure can't be `Debug`.
     impl std::fmt::Debug for HomeView {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("HomeView")
@@ -236,7 +230,6 @@ impl HomeView {
         self.apply();
     }
 
-    /// Takes the space children from `source`, so Home doesn't walk the hierarchy a second time.
     pub(crate) fn set_space_children_source(
         &self,
         source: impl Fn() -> HashMap<String, HashSet<String>> + 'static,
@@ -262,8 +255,7 @@ impl HomeView {
             .replace(Some(Box::new(callback)));
     }
 
-    /// For a caller with no signal of its own. A hidden page waits for its next map. Requests
-    /// aren't re-read here. Knocks reach the page through the buddy list count and the map.
+    /// A hidden page waits for its next map. Requests aren't re-read here.
     pub(crate) fn refresh(&self) {
         if !self.is_mapped() {
             self.imp().stale.set(true);
@@ -272,7 +264,18 @@ impl HomeView {
         self.apply();
     }
 
-    /// Called when the buddy list's request count changes.
+    pub(crate) fn restyle(&self) {
+        let imp = self.imp();
+        // Restyled in place, so a focused chip keeps focus.
+        if let Some((tiles, chosen)) = imp.chips_shown.borrow().clone() {
+            self.restyle_chips(&tiles, chosen.as_deref());
+        }
+        for shown in [&imp.dms_shown, &imp.rooms_shown, &imp.muted_shown] {
+            shown.borrow_mut().clear();
+        }
+        self.refresh();
+    }
+
     pub(crate) fn refresh_requests(&self) {
         let client = self
             .imp()
@@ -308,8 +311,6 @@ impl HomeView {
         (widget.is_mapped() && widget.width() > 0).then_some(widget)
     }
 
-    // Row clicks open the conversation through the buddy list's own path, so Home and the buddy
-    // list then stay in sync.
     fn connect_lists(&self) {
         let imp = self.imp();
         for list in [&*imp.dms_list, &*imp.rooms_list, &*imp.muted_list] {
@@ -332,15 +333,14 @@ impl HomeView {
                 }
             }));
         for (heading, name) in [
-            (&*imp.requests_heading, gettextrs::gettext("Requests")),
-            (&*imp.dms_heading, gettextrs::gettext("Direct Messages")),
-            (&*imp.rooms_heading, gettextrs::gettext("Rooms")),
+            (&*imp.requests_heading, gettext("Requests")),
+            (&*imp.dms_heading, gettext("Direct Messages")),
+            (&*imp.rooms_heading, gettext("Rooms")),
         ] {
             heading.update_property(&[gtk::accessible::Property::Label(&name)]);
         }
     }
 
-    // Follows the setting live, so a choice in one window reaches Home in another.
     fn connect_sort(&self) {
         let imp = self.imp();
         imp.sort_slot.set_child(Some(&sort_control::sort_button(
@@ -361,7 +361,7 @@ impl HomeView {
         }
     }
 
-    // At most once per 200 ms. The ranking reads whole models and can't run per message.
+    // Coalesced as the ranking reads whole models and can't run per message.
     fn coalesced_pass(&self) -> impl Fn() + 'static {
         crate::support::debounce::coalesce(
             FEED_COALESCE_MS,
@@ -391,7 +391,6 @@ impl HomeView {
             .unwrap_or_default();
         let candidates = feed::candidates(&roster.home_unread, &mentions.model());
         let tiles = space_filter::tiles(&roster, &children, &candidates);
-        // A space with nothing unread has no chip and can't stay selected.
         let chosen = imp
             .space_filter
             .borrow()
@@ -447,7 +446,6 @@ impl HomeView {
         imp.unread_open_first.set_visible(lists.waits);
         imp.summary_label
             .set_label(&digest::waiting_label(lists.total));
-        // A page with requests alone shows no "0 conversations wait".
         imp.summary_label.set_visible(lists.total > 0);
         imp.waits.set(lists.waits);
         self.apply_requests();
@@ -519,7 +517,7 @@ impl HomeView {
         }
     }
 
-    // Runs the pass on idle. It can rebuild the chips, including the clicked one.
+    // Runs the pass on idle: it can rebuild the chips, including the clicked one.
     fn on_chip(&self, chip: &gtk::ToggleButton, space: Option<String>) {
         chip.connect_toggled(weak!(self as home, move |chip| {
             if !chip.is_active() {
@@ -545,12 +543,11 @@ impl HomeView {
         imp.summary_heading.set_visible(!quiet);
     }
 
-    // "Close" removes it until the next upgrade.
     fn setup_whats_new(&self) {
         let imp = self.imp();
         let running = crate::config::VERSION;
         let seen = crate::settings::WHATS_NEW_SEEN.get();
-        // A fresh install records its version and shows no card, as the tour teaches a new user.
+        // A fresh install records its version and shows no card.
         if seen.is_empty() {
             crate::settings::WHATS_NEW_SEEN.set(running);
         }
@@ -581,8 +578,8 @@ impl HomeView {
     }
 }
 
-// Nothing new keeps every row. A row follows changes of its room itself.
-// Otherwise rows rebind in place so keyboard focus survives.
+// Nothing new keeps every row, as a row follows its room's changes itself. Otherwise rows rebind in
+// place to keep keyboard focus.
 fn fill(list: &gtk::ListBox, held: &std::cell::RefCell<Shown>, rows: Shown) {
     if *held.borrow() == rows {
         return;
@@ -631,6 +628,34 @@ mod tests {
         room.set_has_unread(true);
         room.set_is_direct(direct);
         room
+    }
+
+    #[test]
+    fn restyle_rebinds_shown_rows() {
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        skip_without_gtk!();
+        let roster = Roster::new();
+        let room = unread("!book:example.org", "Book club", false);
+        room.set_parent_space_name("Readers");
+        roster.insert_synthetic(&room);
+        let home = HomeView::default();
+        home.set_roster(&roster);
+        let name = || {
+            home.imp()
+                .rooms_list
+                .row_at_index(0)
+                .and_then(|holder| holder.child())
+                .and_downcast::<FeedRow>()
+                .map(|row| row.imp().name_label.label())
+        };
+        assert_eq!(name().as_deref(), Some("Book club"));
+        crate::settings::ROSTER_SPACE_NAME.set(true);
+        home.restyle();
+        assert!(home.imp().stale.get(), "an unmapped Home waits for its map");
+        home.apply();
+        assert_eq!(name().as_deref(), Some("Readers / Book club"));
     }
 
     #[test]

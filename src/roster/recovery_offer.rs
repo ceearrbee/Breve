@@ -1,7 +1,5 @@
-//! Asks once, on the first run of an account with no recovery, to turn recovery on. After that
-//! the banner over the buddy list offers it.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::RosterView;
 
@@ -18,7 +16,6 @@ fn with_offered(user_id: &str, offered: &[String]) -> Vec<String> {
 }
 
 impl RosterView {
-    /// A dialog over the onboarding would cover it. Wait until no onboarding is on screen.
     pub(super) fn offer_recovery_when_free(&self, user_id: String, generation: u64) {
         // A sign-out ends the wait. The offer belongs to that account.
         if !crate::matrix::session_is(generation) {
@@ -36,19 +33,17 @@ impl RosterView {
     }
 
     fn offer_recovery(&self, user_id: &str) {
-        let offered = crate::settings::recovery_offered();
+        let offered = crate::settings::RECOVERY_OFFERED.get();
         if !offer_due(user_id, &offered) {
             return;
         }
-        crate::settings::set_recovery_offered(&with_offered(user_id, &offered));
+        crate::settings::RECOVERY_OFFERED.set(&with_offered(user_id, &offered));
         let dialog = crate::support::widgets::alert(
-            Some(&gettextrs::gettext("Turn On Recovery?")),
-            Some(&gettextrs::gettext(
-                "A key backup holds your encrypted history. Your recovery key unlocks it.",
-            )),
+            Some(&gettext("Turn On Recovery?")),
+            Some(&crate::security::recovery_reason()),
             &[
-                ("later", &gettextrs::gettext("Not Now")),
-                ("recovery", &gettextrs::gettext("Turn On Recovery")),
+                ("later", &gettext("Not Now")),
+                ("recovery", &gettext("Turn On Recovery")),
             ],
         );
         dialog.set_response_appearance("recovery", adw::ResponseAppearance::Suggested);

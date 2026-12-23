@@ -1,5 +1,5 @@
-//! Moderator removal of another user's reaction. The SDK timeline keeps no event ID for it.
-//! Reactions come from the cache, else `/relations`. The match on user and key is redacted.
+//! The SDK timeline keeps no event ID for another user's reaction, so it comes from the cache, else
+//! `/relations`.
 
 use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;

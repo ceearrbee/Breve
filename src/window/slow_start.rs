@@ -1,6 +1,3 @@
-//! Notice for a slow start. After `SLOW_START` on the loading page, the page says so and offers
-//! Try Again. A page that replaces the loading page ends the watch.
-
 use std::time::{Duration, Instant};
 
 use adw::subclass::prelude::*;
@@ -21,8 +18,6 @@ fn start_is_slow(page: Option<&str>, waited: Duration) -> bool {
 }
 
 impl MatrixClientWindow {
-    // Shows the notice and announces it to a screen reader, which doesn't speak a label that
-    // appears on its own.
     fn reveal_slow_notice(&self) {
         let imp = self.imp();
         imp.loading_slow.set_visible(true);
@@ -33,13 +28,10 @@ impl MatrixClientWindow {
         );
     }
 
-    /// A tick each second checks the page and the time. No source needs removing and closing
-    /// the window ends the watch.
     pub(super) fn watch_slow_start(&self) {
         let imp = self.imp();
         imp.loading_slow.set_visible(false);
-        let watch = imp.slow_watch.get().wrapping_add(1);
-        imp.slow_watch.set(watch);
+        let watch = imp.slow_watch.bump();
         let started = Instant::now();
         glib::timeout_add_seconds_local(
             1,
@@ -52,7 +44,7 @@ impl MatrixClientWindow {
                     let imp = window.imp();
                     let page = imp.stack.visible_child_name();
                     let page = page.as_deref();
-                    if imp.slow_watch.get() != watch || !watch_goes_on(page) {
+                    if !imp.slow_watch.is_current(watch) || !watch_goes_on(page) {
                         return glib::ControlFlow::Break;
                     }
                     if start_is_slow(page, started.elapsed()) {

@@ -1,5 +1,4 @@
-//! Link previews per room, from the account data `org.matrix.room.preview_urls` that Element also
-//! writes. A preview sends the URL to the homeserver, so check [`previews_off_loaded`] first.
+//! A preview sends the URL to the homeserver, so check [`previews_off_loaded`] first.
 
 use crate::support::session_scope::Scoped;
 use std::collections::BTreeMap;
@@ -10,8 +9,7 @@ use matrix_sdk::ruma::{OwnedRoomId, RoomId};
 use matrix_sdk::{Client, Room};
 use serde::{Deserialize, Serialize};
 
-/// `{"disable": true}` turns the room's previews off. An absent or false value defers to the app
-/// setting.
+/// Absent or `disable: false` defers to the app setting.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, EventContent)]
 #[ruma_event(type = "org.matrix.room.preview_urls", kind = RoomAccountData)]
 pub(crate) struct PreviewUrlsEventContent {
@@ -27,7 +25,7 @@ impl Known {
         self.0.insert(room.to_owned(), off);
     }
 
-    // A store value only fills a gap, and a newer value from sync stays.
+    // A store value only fills a gap, as a newer value from sync must stay.
     fn fill(&mut self, room: &RoomId, off: bool) -> bool {
         *self.0.entry(room.to_owned()).or_insert(off)
     }
@@ -37,16 +35,11 @@ impl Known {
     }
 }
 
-// Per-room choice for this session. It is cleared at session end so no choice reaches the next
-// account.
+// Cleared at session end so no choice reaches the next account.
 static KNOWN: Scoped<Known> = Scoped::new(|| Known(BTreeMap::new()));
 
-fn known() -> std::sync::MutexGuard<'static, Known> {
-    KNOWN.lock()
-}
-
 pub(crate) fn watch(client: &Client) {
-    // The handler can outlive the session. It writes for its own session only.
+    // The handler can outlive the session, so it writes for its own session only.
     let session = crate::support::session_scope::generation();
     client.add_event_handler(
         move |event: RoomAccountDataEvent<PreviewUrlsEventContent>, room: Room| async move {
@@ -59,12 +52,12 @@ pub(crate) fn watch(client: &Client) {
 
 /// An unread room has no answer, so the app setting decides. Requests use [`previews_off_loaded`].
 pub(crate) fn previews_off(room_id: &RoomId) -> bool {
-    known().get(room_id) == Some(true)
+    KNOWN.lock().get(room_id) == Some(true)
 }
 
-/// A failed read says "off": a preview that goes out can't be taken back.
+/// A failed read says "off", as a preview that goes out can't be taken back.
 pub(crate) async fn previews_off_loaded(room: &Room) -> bool {
-    if let Some(off) = known().get(room.room_id()) {
+    if let Some(off) = KNOWN.lock().get(room.room_id()) {
         return off;
     }
     let session = crate::support::session_scope::generation();
@@ -157,12 +150,10 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_write_after_sign_out_ignored() {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::matchers::{method, path_regex};
 
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!write:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!write:localhost")).await;
         wiremock::Mock::given(method("PUT"))
             .and(path_regex(
                 r"/account_data/org\.matrix\.room\.preview_urls$",
@@ -188,7 +179,7 @@ mod tests {
     #[test]
     fn sign_out_forgets_every_room() {
         let room = room_id!("!sign-out:example.org");
-        known().set(room, true);
+        KNOWN.lock().set(room, true);
         assert!(previews_off(room));
         crate::support::session_scope::end();
         assert!(!previews_off(room));

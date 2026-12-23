@@ -1,6 +1,5 @@
-//! The Appearance step of Welcome Setup: four message styles beside a live framed chat pane.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::ui::{clamp, column, heading, on_style_change};
 use super::OnboardingSetup;
@@ -8,7 +7,7 @@ use crate::settings::{MessageStyle, StoredChoice as _};
 use crate::support::i18n::N_;
 
 pub(super) fn style_name(style: MessageStyle) -> String {
-    gettextrs::gettext(match style {
+    gettext(match style {
         MessageStyle::Rows => N_("Compact rows"),
         MessageStyle::Warm => N_("Messenger rows"),
         MessageStyle::Bubbles => N_("Bubbles"),
@@ -17,7 +16,7 @@ pub(super) fn style_name(style: MessageStyle) -> String {
 }
 
 fn style_subtitle(style: MessageStyle) -> String {
-    gettextrs::gettext(match style {
+    gettext(match style {
         MessageStyle::Rows => N_("Dense rows with sender pictures on the left"),
         MessageStyle::Warm => N_("Timestamps on the left with grouped lines"),
         MessageStyle::Bubbles => N_("Rounded speech bubbles for each message"),
@@ -55,7 +54,7 @@ fn mini_chat_pane(sample: &gtk::Box) -> gtk::Box {
     composer.set_margin_bottom(8);
     composer.set_margin_start(12);
     composer.set_margin_end(12);
-    let hint = gtk::Label::new(Some(&gettextrs::gettext("Write a message…")));
+    let hint = gtk::Label::new(Some(&gettext("Write a message…")));
     hint.add_css_class("caption");
     hint.add_css_class("dim-label");
     hint.set_hexpand(true);
@@ -69,7 +68,7 @@ fn mini_chat_pane(sample: &gtk::Box) -> gtk::Box {
 impl OnboardingSetup {
     pub(super) fn appearance_page(&self) -> gtk::Widget {
         let page = column(16);
-        page.append(&heading(&gettextrs::gettext("Select a message style")));
+        page.append(&heading(&gettext("Select a message style")));
 
         let sample = crate::preferences::preview::build();
         on_style_change(

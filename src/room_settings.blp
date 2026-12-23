@@ -225,7 +225,7 @@ template $RoomSettingsWindow: Adw.Window {
               styles ["property"]
             }
 
-            // This room only; the sheet before a join sets it (room_settings/spaces.rs).
+            // This room only. The sheet before a join sets it (room_settings/spaces.rs).
             Adw.SwitchRow receipts_row {
               title: _("Send read receipts");
               subtitle: _("When off, your read receipts in this room stay private.");
@@ -516,7 +516,6 @@ template $RoomSettingsWindow: Adw.Window {
             description: _("Override which room events appear here. Default follows Settings › Conversations.");
           }
 
-          // Moved here from Appearance, which holds only the look on this device.
           Adw.PreferencesGroup {
             title: _("Link previews");
             description: _("Your homeserver fetches each link. Your account stores this choice, and Element reads it too. The switch on the Privacy and Network page of Settings takes priority.");

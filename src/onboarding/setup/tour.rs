@@ -1,5 +1,4 @@
-//! The Tour step of Welcome Setup: full-window screenshot with spotlight cutout and numbered pins.
-
+use gettextrs::gettext;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -55,7 +54,6 @@ fn load_regions() -> BTreeMap<String, Region> {
     parse_regions(text).expect("tour-regions.json parses")
 }
 
-// Maps an image of size (`img_w`, `img_h`) fitted with `ContentFit::Contain` into (`w`, `h`).
 fn contain_rect(
     container_w: f64,
     container_h: f64,
@@ -97,8 +95,8 @@ fn tour_parts() -> Vec<PartCopy> {
             let mut title = entry.map_or_else(String::new, |c| c.title.clone());
             let mut body = entry.map_or_else(String::new, |c| c.body.clone());
             if *key == "conversation" {
-                title = gettextrs::gettext("Conversation");
-                body = gettextrs::gettext(
+                title = gettext("Conversation");
+                body = gettext(
                     "Open conversations appear here with their header bar, timeline, and side panel button.",
                 );
             }
@@ -306,12 +304,12 @@ fn build_caption_card() -> (
         .icon_name("go-previous-symbolic")
         .css_classes(["circular"])
         .build();
-    crate::support::widgets::name_control(&previous, &gettextrs::gettext("Previous"));
+    crate::support::widgets::name_control(&previous, &gettext("Previous"));
     let next = gtk::Button::builder()
         .icon_name("go-next-symbolic")
         .css_classes(["circular"])
         .build();
-    crate::support::widgets::name_control(&next, &gettextrs::gettext("Next"));
+    crate::support::widgets::name_control(&next, &gettext("Next"));
 
     let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     title_row.append(&part_title);
@@ -353,7 +351,7 @@ fn apply_selection(parts: &[PartCopy], active: &Cell<usize>, ui: &TourControls, 
         }
         if let Some(counter) = ui.counter.upgrade() {
             counter.set_label(&crate::support::i18n::fill(
-                &gettextrs::gettext("{current} of {total}"),
+                &gettext("{current} of {total}"),
                 &[
                     ("{current}", &(clamped + 1).to_string()),
                     ("{total}", &parts.len().to_string()),

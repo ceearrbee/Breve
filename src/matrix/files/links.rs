@@ -1,6 +1,3 @@
-//! Web links for the Links chip of the files browser, each URL once with the messages that sent
-//! it. An edit replaces a message's links and a redaction removes them.
-
 use std::collections::{HashMap, HashSet};
 
 use matrix_sdk::ruma::events::room::message::sanitize::remove_plain_reply_fallback;
@@ -13,7 +10,7 @@ use super::FileSort;
 
 const BODY_CHARS: usize = 300;
 
-/// Per-message cap. A message with thousands of URLs can't fill the index.
+/// Per-message cap, so a message with thousands of URLs can't fill the index.
 pub(crate) const MESSAGE_LINKS: usize = 20;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -32,8 +29,6 @@ pub(crate) struct RoomLink {
 }
 
 impl RoomLink {
-    /// Latest share, and for equal times the later one. `None` only for a link built with no
-    /// shares.
     pub(crate) fn newest(&self) -> Option<&LinkShare> {
         self.shares.iter().max_by_key(|share| share.timestamp_ms)
     }
@@ -57,13 +52,13 @@ impl RoomLink {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum FoundLinks {
-    /// A message with no link is read too, with no text. An edit of it can add links.
+    /// A message with no link is read too, as an edit of it can add links.
     Sent {
         share: LinkShare,
         urls: Vec<String>,
     },
-    /// The links of an edit. `share.event_id` is the message it edits and
-    /// `share.sender_id` the edit's sender, which must be that message's sender.
+    /// `share.event_id` is the message the edit changes. `share.sender_id` is the edit's sender,
+    /// which must be that message's sender.
     Edited {
         share: LinkShare,
         urls: Vec<String>,
@@ -75,10 +70,10 @@ pub(crate) enum FoundLinks {
 pub(crate) struct LinkIndex {
     links: Vec<RoomLink>,
     at: HashMap<String, usize>,
-    // Messages already read. A scan reads newer events first, so an edit comes before its message.
+    // A scan reads newer events first, so an edit comes before its message.
     read: HashSet<String>,
-    // Edits of each message not read yet, newest first. The message decides which edit counts:
-    // the newest by its own sender.
+    // Edits of each message not read yet, newest first. Only an edit by the message's own sender
+    // counts.
     edits: HashMap<String, Vec<(LinkShare, Vec<String>)>>,
 }
 
@@ -107,8 +102,6 @@ impl LinkIndex {
         &self.links
     }
 
-    // Uses the content of the newest edit by the message's own sender. Another user's edit changes
-    // nothing. The share keeps the message's time.
     fn add_message(&mut self, mut share: LinkShare, mut urls: Vec<String>) {
         if !self.read.insert(share.event_id.clone()) {
             return;
@@ -134,7 +127,7 @@ impl LinkIndex {
         }
     }
 
-    // Removes a deleted message's links, and older content a later scan reads adds nothing.
+    // Marks a deleted message as read, so older content a later scan reads adds nothing.
     fn remove(&mut self, event_id: &str) {
         self.read.insert(event_id.to_owned());
         let before = self.links.len();
@@ -177,7 +170,6 @@ pub(crate) fn found_in(message: &AnySyncMessageLikeEvent) -> Option<FoundLinks> 
     };
     let edit = matches!(original.content.relates_to, Some(Relation::Replacement(_)));
     let urls = message_links(msgtype, reply);
-    // The text matters only with a link, or where an edit can bring one.
     let body = if urls.is_empty() && !edit {
         String::new()
     } else {
@@ -197,8 +189,6 @@ pub(crate) fn found_in(message: &AnySyncMessageLikeEvent) -> Option<FoundLinks> 
     })
 }
 
-/// Links as the timeline shows them, from the HTML where present, else from the plain text or
-/// caption. A reply leaves out its fallback.
 pub(crate) fn message_links(msgtype: &MessageType, reply: bool) -> Vec<String> {
     let (body, formatted) = text_of(msgtype);
     match formatted.filter(|formatted| formatted.format == MessageFormat::Html) {
@@ -242,13 +232,12 @@ fn shown_body(msgtype: &MessageType, reply: bool) -> String {
     line.chars().take(BODY_CHARS).collect()
 }
 
-// The URL of each `<a href>` in an HTML body, and each URL in its text that the timeline also
-// links, outside a reply fallback. Runs on a runtime worker, whose stack holds the deepest tree
-// one event can have. The walk keeps its own stack.
+// Runs on a runtime worker, whose stack holds the deepest tree one event can have. The walk keeps
+// its own stack.
 fn html_links(formatted: &FormattedBody) -> Vec<String> {
     let html = crate::support::html::parse(&formatted.body);
     let mut urls = Vec::new();
-    // `literal` is true inside `code`, `tt` and `pre`, where the timeline links no URL in the text.
+    // `literal` is true inside `code`, `tt` and `pre`, where the timeline links no URL.
     let mut stack: Vec<(ruma_html::NodeRef, bool)> =
         html.children().map(|child| (child, false)).collect();
     stack.reverse();
@@ -274,7 +263,6 @@ fn html_links(formatted: &FormattedBody) -> Vec<String> {
                     if let Some(url) = url {
                         push_new(&mut urls, url);
                     }
-                    // The text of a link is its label, not another link.
                     continue;
                 }
                 "code" | "tt" | "pre" => literal = true,
@@ -301,7 +289,6 @@ fn push_new(urls: &mut Vec<String>, url: String) {
     }
 }
 
-/// Link orderings, in dropdown order. A link has no size.
 pub(crate) const LINK_SORTS: [FileSort; 4] = [
     FileSort::Newest,
     FileSort::Oldest,
@@ -309,7 +296,6 @@ pub(crate) const LINK_SORTS: [FileSort; 4] = [
     FileSort::Sender,
 ];
 
-/// Name sorts by URL, and every ordering falls back to newest first.
 pub(crate) fn sort_links(links: &mut [RoomLink], sort: FileSort) {
     let newest = |link: &RoomLink| std::cmp::Reverse(link.newest_ms());
     match sort {
@@ -325,8 +311,6 @@ pub(crate) fn sort_links(links: &mut [RoomLink], sort: FileSort) {
     }
 }
 
-/// Matches `query` case-insensitively against URL, sender or message text. An empty query matches
-/// all.
 pub(crate) fn link_matches_query(link: &RoomLink, query: &str) -> bool {
     let query = crate::support::casefold::key(query);
     let haystacks = std::iter::once(link.url.as_str()).chain(

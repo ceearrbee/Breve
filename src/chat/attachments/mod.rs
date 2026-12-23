@@ -1,6 +1,3 @@
-//! Attachment intake for the composer.
-//! The chooser, paste and drop all stage their files and end in the one confirm dialog.
-
 use super::*;
 
 mod confirm;
@@ -12,17 +9,17 @@ pub(super) mod staged;
 mod trim_staged;
 
 use crate::support::widgets::SetClass;
+use gettextrs::gettext;
 use staged::{best_clipboard_mime, clipboard_extension, stage};
 pub(super) use staged::{ConfirmTarget, Source, Staged};
 
 impl super::ChatView {
-    /// Images and video send inline by MIME type, and anything else sends as a file card.
     pub(super) fn pick_attachment(&self, kind: AttachKind) {
         self.imp().attach_button.popdown();
         let parent = self.root().and_downcast::<gtk::Window>();
         crate::support::files::ask_open(
             parent.as_ref(),
-            &gettextrs::gettext(kind.title()),
+            &gettext(kind.title()),
             &kind.kinds(),
             true,
             weak!(self as view, move |chosen| view
@@ -35,12 +32,11 @@ impl super::ChatView {
         self.set_class("drop-target", active);
     }
 
-    /// Reads size and type on the blocking pool, as a portal or network file can be slow.
     pub(super) fn stage_and_confirm(&self, paths: Vec<std::path::PathBuf>) {
         let view = self.downgrade();
         glib::spawn_future_local(async move {
             let staged = crate::support::runtime::spawn_blocking_tokio(move || stage(paths)).await;
-            // Tabs can close during a slow read, so this skips the dialog then.
+            // The tab can close during a slow read.
             let (Ok(batch), Some(view)) = (
                 staged,
                 view.upgrade().filter(crate::support::widgets::shown),
@@ -51,12 +47,9 @@ impl super::ChatView {
         });
     }
 
-    /// Handles files dropped on this room's roster row and confirms like a drop on the timeline.
     pub(crate) fn attach_dropped(&self, chosen: Vec<crate::support::files::Chosen>) {
         if self.refuses_sends() {
-            self.toast(&gettextrs::gettext(
-                "You can't send a file to this conversation",
-            ));
+            self.toast(&gettext("You can't send a file to this conversation"));
             return;
         }
         self.stage_chosen_and_confirm(chosen);
@@ -88,14 +81,14 @@ impl super::ChatView {
         });
     }
 
-    /// Returns `false` when the clipboard has no image or files. The caller pastes text instead.
+    /// On `false` the caller pastes text instead.
     pub(super) fn try_paste_image(&self) -> bool {
         let clipboard = self.clipboard();
         let formats = clipboard.formats();
         let names = formats.mime_types();
         let offered: Vec<&str> = names.iter().map(glib::GString::as_str).collect();
 
-        // Raw bytes go first, as the texture path re-encodes to PNG and loses GIF animation.
+        // Raw bytes go first: the texture path re-encodes to PNG and loses GIF animation.
         if let Some(mime) = best_clipboard_mime(&offered) {
             self.paste_clipboard_bytes(&clipboard, mime);
             return true;
@@ -127,13 +120,13 @@ impl super::ChatView {
         );
     }
 
-    /// On screen, and `stamp` (`compose_generation` taken before the wait) is still current.
+    /// On screen, and `stamp` (`compose_generation` before the wait) is still current.
     pub(in crate::chat) fn still_composing(&self, stamp: u64) -> bool {
         crate::support::widgets::shown(self) && self.imp().compose_generation.is_current(stamp)
     }
 
-    // Falls back to the texture path on an empty stream, for sources that offer a MIME type
-    // they can't deliver.
+    // Some sources offer a MIME type they can't deliver, so an empty stream falls back to the
+    // texture path.
     fn spool_paste_stream(&self, stream: gio::InputStream, mime: &'static str, stamp: u64) {
         let weak = self.downgrade();
         glib::spawn_future_local(async move {
@@ -151,7 +144,7 @@ impl super::ChatView {
                 Err(spool::SpoolStop::TooLarge) => {
                     crate::support::widgets::toast_near(
                         &view,
-                        &gettextrs::gettext("The pasted file is too large"),
+                        &gettext("The pasted file is too large"),
                     );
                     return;
                 }
@@ -223,14 +216,13 @@ impl super::ChatView {
                     tracing::warn!(%why, "failed to read files from clipboard");
                     crate::support::widgets::toast_near(
                         &view,
-                        &gettextrs::gettext("Breve couldn't paste the files"),
+                        &gettext("Breve couldn't paste the files"),
                     );
                 }
             }),
         );
     }
 
-    /// Encodes and writes on the blocking pool, as a pasted screenshot can be 4K.
     pub(super) fn stage_texture(&self, texture: &gdk::Texture) {
         let texture = texture.clone();
         crate::support::widgets::when_ready(
@@ -246,22 +238,15 @@ impl super::ChatView {
     }
 
     fn paste_unread(&self) {
-        crate::support::widgets::toast_near(
-            self,
-            &gettextrs::gettext("Breve couldn't read that picture"),
-        );
+        crate::support::widgets::toast_near(self, &gettext("Breve couldn't read that picture"));
     }
 
-    // Toasts: Breve already consumed the Ctrl+V, and nothing else gives feedback.
+    // Toast: the Ctrl+V is already consumed, and nothing else gives feedback.
     fn paste_failed(&self) {
-        crate::support::widgets::toast_near(
-            self,
-            &gettextrs::gettext("Breve couldn't paste the picture"),
-        );
+        crate::support::widgets::toast_near(self, &gettext("Breve couldn't paste the picture"));
     }
 }
 
-// Clipboard data comes from another process, so it may be an error or the wrong type.
 fn file_list_of(result: Result<glib::Value, glib::Error>) -> Result<gdk::FileList, String> {
     let value = result.map_err(|error| error.to_string())?;
     value

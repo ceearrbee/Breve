@@ -1,6 +1,3 @@
-//! Chip for the connection state, which is offline, lost or a sync that did not start.
-//! `application/sync.rs` feeds it from [`crate::matrix::connection`].
-
 use super::*;
 use crate::matrix::connection::{
     banner_copy, start_failed_copy, start_failed_word, status_word, Connection,
@@ -8,8 +5,6 @@ use crate::matrix::connection::{
 use crate::shell::connection::Status;
 
 impl RosterView {
-    /// `Online` hides the chip. The chip waits out a short failure and records no state for a
-    /// control (see [`crate::shell::connection::record`]).
     pub(crate) fn show_connection(&self, connection: Connection) {
         let copy = banner_copy(connection).zip(status_word(connection)).map(
             |((sentence, button), word)| Status {
@@ -24,7 +19,6 @@ impl RosterView {
         crate::shell::connection::show(copy);
     }
 
-    /// After this, an empty list means the account has no conversations.
     pub(crate) fn set_list_loaded(&self) {
         let imp = self.imp();
         imp.list_loaded.set(true);
@@ -43,7 +37,6 @@ impl RosterView {
             button,
         }));
         self.set_sync_failed(true);
-        // No load is on its way. Show no spinner.
         self.set_list_loaded();
     }
 }

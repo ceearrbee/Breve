@@ -1,8 +1,6 @@
-//! Builds the line a screen reader reads for a timeline message or a buddy list row. Rows show
-//! the same facts as icons, colors and badges.
-
 use gettextrs::gettext;
 
+use crate::domain::trust_text::RoomLock;
 use crate::support::i18n::ngettext;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -10,15 +8,12 @@ use crate::support::i18n::ngettext;
 pub(crate) struct MessageFacts<'a> {
     pub(crate) sender: &'a str,
     pub(crate) own: bool,
-    /// An `m.notice` (bot or homeserver).
     pub(crate) notice: bool,
     pub(crate) time: &'a str,
-    /// Plain-text quote of the message replied to, or empty if there is none.
     pub(crate) reply: &'a str,
     pub(crate) body: &'a str,
     pub(crate) edited: bool,
     pub(crate) mention: bool,
-    /// Error text of a failed send, or empty if there is none.
     pub(crate) failure: &'a str,
     /// (key, count, true if the user sent this reaction).
     pub(crate) reactions: Vec<(&'a str, usize, bool)>,
@@ -33,21 +28,17 @@ pub(crate) struct RoomFacts<'a> {
     pub(crate) mentions: u32,
     pub(crate) marked_unread: bool,
     pub(crate) muted: bool,
-    /// Latest message with its sender, or empty if there is none.
     pub(crate) preview: &'a str,
-    /// Number of users in a call in the room.
     pub(crate) call_count: u32,
-    /// Call status of the other user in a DM, or empty if there is none.
     pub(crate) partner_call: &'a str,
-    /// Number of other users typing in the room.
     pub(crate) typists: u32,
+    pub(crate) lock: RoomLock,
 }
 
-// Maximum body length in the line. The row's own label shows the whole message, and every
-// bind sends this line to the screen reader.
+// Limits the body, as every bind sends the line to the screen reader.
 const BODY_CHARS: usize = 1000;
 
-// A reaction key can be any text, so this caps its length.
+// A reaction key can be any text.
 const KEY_CHARS: usize = 16;
 
 const REACTION_KEYS: usize = 20;
@@ -61,7 +52,6 @@ fn cut(text: &str, max: usize) -> String {
     }
 }
 
-/// Joins the non-empty parts, adding a full stop after each part that lacks one.
 pub(crate) fn sentences(parts: impl IntoIterator<Item = String>) -> String {
     parts
         .into_iter()
@@ -182,6 +172,7 @@ pub(crate) fn room_announcement(facts: &RoomFacts<'_>) -> String {
         );
     }
     parts.push(facts.preview.to_owned());
+    parts.extend(facts.lock.label());
     sentences(parts)
 }
 
@@ -355,6 +346,20 @@ mod tests {
             ..RoomFacts::default()
         };
         assert_eq!(room_announcement(&facts), "Kitchen. Ana: Hello.");
+    }
+
+    #[test]
+    fn lock_read_after_preview() {
+        let facts = RoomFacts {
+            name: "Kitchen",
+            preview: "Ana: Hello",
+            lock: RoomLock::Open,
+            ..RoomFacts::default()
+        };
+        assert_eq!(
+            room_announcement(&facts),
+            "Kitchen. Ana: Hello. Not encrypted."
+        );
     }
 
     #[test]

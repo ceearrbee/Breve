@@ -1,5 +1,5 @@
-//! OAuth sign-in on the saved session's device, which keeps the store's megolm keys and the
-//! encrypted history. [`login_browser`] tries it before making a new device.
+//! Keeps the store's megolm keys and the encrypted history. [`login_browser`] tries it before
+//! making a new device.
 
 use matrix_sdk::ruma::OwnedDeviceId;
 
@@ -11,7 +11,6 @@ pub(super) struct SameDevice {
     pub user: String,
 }
 
-/// `None` if the saved session isn't OAuth or is for another homeserver.
 pub(super) fn same_device_target(stored: &StoredSession, entered: &str) -> Option<SameDevice> {
     let StoredAuth::OAuth(oauth) = &stored.auth else {
         return None;
@@ -23,8 +22,7 @@ pub(super) fn same_device_target(stored: &StoredSession, entered: &str) -> Optio
     })
 }
 
-/// True only for a homeserver refusal (at its page or the code exchange) or a store of another
-/// account. Transport failure, cancel or no browser end the sign-in and keep the store.
+/// Transport failure, cancel or no browser must end the sign-in and keep the store.
 pub(super) fn tries_a_new_device(error: &SessionError) -> bool {
     use matrix_sdk::authentication::oauth::error::OAuthAuthorizationCodeError as Code;
     use matrix_sdk::authentication::oauth::OAuthError as E;
@@ -49,8 +47,7 @@ pub(super) fn tries_a_new_device(error: &SessionError) -> bool {
     }
 }
 
-/// `Ok(None)` if no saved session fits, its store doesn't open or the homeserver refused the old
-/// device, and the caller then makes a new device.
+/// `Ok(None)` means the caller makes a new device.
 pub(super) async fn relogin_oauth<F, Fut>(
     homeserver: &str,
     open_url: F,
@@ -68,7 +65,7 @@ where
     let Some(client) = super::login::open_for_sign_in(homeserver, &stored).await else {
         return Ok(None);
     };
-    // A new client: one registered before the portless redirect fails on every new port.
+    // A client registered before the portless redirect fails on each new port.
     let register = Some(super::login::client_metadata as Register);
     if let Err(error) = authorize(
         &client,
@@ -98,8 +95,7 @@ where
     Ok(Some(client))
 }
 
-// A failure after the code exchange leaves a live token that nothing keeps, so this revokes it.
-// Only a refusal lets a new device try.
+// A failure after the code exchange leaves a live token that nothing keeps, so revoke it.
 async fn failed(client: &Client, error: SessionError) -> Result<Option<Client>, SessionError> {
     revoke_unkept(client).await;
     if tries_a_new_device(&error) {
@@ -109,7 +105,6 @@ async fn failed(client: &Client, error: SessionError) -> Result<Option<Client>, 
     Err(error)
 }
 
-// No-op before the code exchange, while `client` holds no tokens.
 async fn revoke_unkept(client: &Client) {
     if client.session_tokens().is_none() {
         return;
@@ -121,8 +116,7 @@ async fn revoke_unkept(client: &Client) {
 
 pub(super) type Register = fn(&Url) -> Result<Raw<ClientMetadata>, SessionError>;
 
-/// Authorization-code flow: loopback redirect server, homeserver page, code exchange. `device`
-/// requests that device; `register` is `Some` for a client not yet registered.
+/// `device` requests that device; `register` is `Some` for a client not yet registered.
 pub(super) async fn authorize<F, Fut>(
     client: &Client,
     device: Option<OwnedDeviceId>,
@@ -148,7 +142,6 @@ where
     }
     let auth_data = login.build().await?;
     if !open_url(auth_data.url.to_string()).await {
-        // Dropping the handle shuts the redirect server down.
         return Err(SessionError::NoBrowser);
     }
     let query = redirect_handle.await.ok_or(SessionError::Cancelled)?;

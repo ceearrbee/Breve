@@ -1,6 +1,4 @@
-//! Menu of a widget row, where Change and Remove need the state power.
-//! Opened by right-click, long press, Menu and the row's menu button.
-
+use gettextrs::gettext;
 use gtk::gio;
 use gtk::prelude::*;
 
@@ -8,14 +6,11 @@ pub(super) const GROUP: &str = "widget";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RowMenu {
-    /// The URL resolves and opening widgets is turned on.
     pub(super) open: bool,
-    /// Open Here: the widget runs in a Breve window. Off where the build has no web view.
     pub(super) embed: bool,
-    /// Change… and Remove…: the power level permits the state event.
     pub(super) manage: bool,
-    /// Pin to Top and Unpin. `None` without the layout power, and `None` for a widget that isn't
-    /// pinned while the top is full. Otherwise `Some` says whether the widget is pinned now.
+    /// `None` without the layout power, or for an unpinned widget while the top is full. `Some`
+    /// says whether the widget is pinned now.
     pub(super) pinned: Option<bool>,
 }
 
@@ -29,7 +24,6 @@ impl RowMenu {
         }
     }
 
-    /// Unpin, or Pin to Top while the top `has_room`, for a user who `can_edit` the layout.
     pub(super) fn with_pin(self, can_edit: bool, pinned: bool, has_room: bool) -> Self {
         Self {
             pinned: (can_edit && (pinned || has_room)).then_some(pinned),
@@ -50,61 +44,44 @@ impl RowMenu {
     }
 }
 
-/// Change and Remove are hidden while disabled. Remove is last, in a section of its own.
 pub(super) fn model() -> gio::Menu {
     let menu = gio::Menu::new();
     let take = gio::Menu::new();
-    take.append(Some(&gettextrs::gettext("_Open")), Some("widget.open"));
-    take.append_item(&hidden_when_off(
-        &gettextrs::gettext("Open _Here"),
-        "widget.embed",
-    ));
+    take.append(Some(&gettext("_Open")), Some("widget.open"));
+    take.append_item(&hidden_when_off(&gettext("Open _Here"), "widget.embed"));
     take.append_item(&surfaces());
-    take.append(Some(&gettextrs::gettext("Copy _Link")), Some("widget.copy"));
+    take.append(Some(&gettext("Copy _Link")), Some("widget.copy"));
     take.append_item(&hidden_when_off(
-        &gettextrs::gettext("_Forget Widget Answers"),
+        &gettext("_Forget Widget Answers"),
         "widget.forget",
     ));
     menu.append_section(None, &take);
     let place = gio::Menu::new();
-    place.append_item(&hidden_when_off(
-        &gettextrs::gettext("_Pin to Top"),
-        "widget.pin",
-    ));
-    place.append_item(&hidden_when_off(
-        &gettextrs::gettext("_Unpin"),
-        "widget.unpin",
-    ));
+    place.append_item(&hidden_when_off(&gettext("_Pin to Top"), "widget.pin"));
+    place.append_item(&hidden_when_off(&gettext("_Unpin"), "widget.unpin"));
     menu.append_section(None, &place);
     let change = gio::Menu::new();
-    change.append_item(&hidden_when_off(
-        &gettextrs::gettext("_Change…"),
-        "widget.change",
-    ));
-    change.append_item(&hidden_when_off(
-        &gettextrs::gettext("_Remove…"),
-        "widget.remove",
-    ));
+    change.append_item(&hidden_when_off(&gettext("_Change…"), "widget.change"));
+    change.append_item(&hidden_when_off(&gettext("_Remove…"), "widget.remove"));
     menu.append_section(None, &change);
     menu
 }
 
-// Show In: each surface of `domain::widget_surface`, for this one open.
 fn surfaces() -> gio::MenuItem {
     use crate::domain::widget_surface::Surface;
     let menu = gio::Menu::new();
     for surface in Surface::ALL {
         let label = match surface {
-            Surface::Strip => gettextrs::gettext("_Top of Conversation"),
-            Surface::Pane => gettextrs::gettext("_Beside Messages"),
-            Surface::SideTab => gettextrs::gettext("_Side Panel"),
-            Surface::Window => gettextrs::gettext("Separate _Window"),
+            Surface::Strip => gettext("_Top of Conversation"),
+            Surface::Pane => gettext("_Beside Messages"),
+            Surface::SideTab => gettext("_Side Panel"),
+            Surface::Window => gettext("Separate _Window"),
         };
         let item = gio::MenuItem::new(Some(&label), None);
         item.set_action_and_target_value(Some("widget.surface"), Some(&surface.key().to_variant()));
         menu.append_item(&item);
     }
-    let item = gio::MenuItem::new_submenu(Some(&gettextrs::gettext("Show _In")), &menu);
+    let item = gio::MenuItem::new_submenu(Some(&gettext("Show _In")), &menu);
     item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
     item.set_attribute_value("action", Some(&"widget.surface".to_variant()));
     item

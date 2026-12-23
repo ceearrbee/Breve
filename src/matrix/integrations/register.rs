@@ -1,6 +1,3 @@
-//! Registers with a manager (MSC1961) by exchanging a homeserver `OpenID` token for a manager
-//! token, which the keyring keeps per API URL.
-
 use matrix_sdk::ruma::api::client::account::request_openid_token;
 use matrix_sdk::Client;
 use serde::{Deserialize, Serialize};
@@ -23,7 +20,6 @@ pub(super) struct RegisterBody {
     pub(super) expires_in: u64,
 }
 
-// Old Scalar names the token `scalar_token`.
 #[derive(Debug, Deserialize)]
 struct RegisterResponse {
     token: Option<String>,
@@ -57,8 +53,8 @@ pub(super) fn refusal(status: u16, body: &[u8]) -> Error {
     }
 }
 
-/// `body` is JSON for a POST and `None` makes a GET. Success returns bytes.
-/// A manager away from the homeserver host can't reach private addresses.
+/// A `None` `body` makes a GET. A manager away from the homeserver host can't reach private
+/// addresses.
 pub(super) async fn call(
     manager: &Manager,
     url: &str,
@@ -138,8 +134,8 @@ pub(super) fn account_is(body: &[u8], user: &str) -> bool {
         .is_some_and(|id| id == user)
 }
 
-/// `Ok(false)` if the manager refused the token or names another account, and the caller then
-/// forgets it and registers again.
+/// `Ok(false)` if the manager refused the token or names another account. The caller then forgets
+/// it and registers again.
 pub(crate) async fn check(
     manager: &Manager,
     consent: &Consent,

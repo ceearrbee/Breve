@@ -1,35 +1,33 @@
-//! Dialog that rebinds application shortcuts (setting `keyboard-shortcuts`). A key held by another
-//! action is refused and names it. The rules are in `crate::domain::shortcuts`.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use crate::application::accels::{current_keys, editable, ACCELS, ROOM_KEYS};
 use crate::new_conversation::{form_window, set_page};
 
 fn editor_description() -> String {
-    gettextrs::gettext(
+    gettext(
         "Select an action to give it a new key. Press Backspace to turn the key off. To see every shortcut, choose Keyboard Shortcuts in the main menu.",
     )
 }
 
 pub(crate) fn present(parent: &impl IsA<gtk::Widget>) {
-    let window = form_window(&gettextrs::gettext("Change Keyboard Shortcuts"));
+    let window = form_window(&gettext("Change Keyboard Shortcuts"));
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::builder()
         .description(editor_description())
         .build();
     let reset = gtk::Button::builder()
-        .label(gettextrs::gettext("Reset All"))
+        .label(gettext("Reset All"))
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
     let overview = gtk::Button::builder()
-        .label(gettextrs::gettext("View All"))
+        .label(gettext("View All"))
         .valign(gtk::Align::Center)
         .action_name("app.shortcuts")
         .css_classes(["flat"])
         .build();
-    overview.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+    overview.update_property(&[gtk::accessible::Property::Label(&gettext(
         "View All Shortcuts",
     ))]);
     let suffix = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -40,7 +38,7 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>) {
         .map(|(action, _)| {
             let label = adw::ShortcutLabel::new(&shown_keys(action));
             label.set_valign(gtk::Align::Center);
-            label.set_disabled_text(&gettextrs::gettext("Off"));
+            label.set_disabled_text(&gettext("Off"));
             let row = adw::ActionRow::builder()
                 .title(
                     crate::dialogs::shortcuts::title_of(action)
@@ -61,7 +59,7 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>) {
 
 type Shown = (&'static str, adw::ActionRow, adw::ShortcutLabel);
 
-// Handlers sit on those rows, so they hold the rows weakly.
+// Handlers sit on those rows, so they must hold the rows weakly.
 fn connect_key_rows(rows: &[Shown], reset: &gtk::Button) {
     let labels: std::rc::Rc<Vec<WeakShown>> = std::rc::Rc::new(
         rows.iter()
@@ -80,9 +78,9 @@ fn connect_key_rows(rows: &[Shown], reset: &gtk::Button) {
         let labels = labels.clone();
         crate::support::widgets::confirm(
             button,
-            &gettextrs::gettext("Reset All Shortcuts?"),
-            &gettextrs::gettext("Every shortcut you changed goes back to its default."),
-            &gettextrs::gettext("Reset"),
+            &gettext("Reset All Shortcuts?"),
+            &gettext("Every shortcut you changed goes back to its default."),
+            &gettext("Reset"),
             move || {
                 crate::settings::reset_shortcuts();
                 refresh(&labels);
@@ -108,7 +106,7 @@ fn key_words(keys: &[String]) -> String {
         .map(|(keyval, mods)| gtk::accelerator_get_label(keyval, mods).to_string())
         .collect();
     if words.is_empty() {
-        gettextrs::gettext("Off")
+        gettext("Off")
     } else {
         words.join(", ")
     }
@@ -117,7 +115,7 @@ fn key_words(keys: &[String]) -> String {
 fn say_key(anchor: &adw::ActionRow, title: &str, keys: &[String]) {
     crate::support::announce::announce(
         anchor.upcast_ref::<gtk::Widget>(),
-        &gettextrs::gettext("“{action}”: {keys}")
+        &gettext("“{action}”: {keys}")
             .replace("{action}", title)
             .replace("{keys}", &key_words(keys)),
         gtk::AccessibleAnnouncementPriority::Medium,
@@ -145,17 +143,14 @@ fn refresh(labels: &[WeakShown]) {
 
 fn ask_key(anchor: &adw::ActionRow, action: &'static str, done: impl Fn() + 'static) {
     let title = crate::dialogs::shortcuts::title_of(action).unwrap_or_else(|| action.to_owned());
-    let instructions = gettextrs::gettext(
+    let instructions = gettext(
         "Press the key for “{action}”. Backspace turns it off. Escape keeps the current key.",
     )
     .replace("{action}", &title);
-    let dialog = adw::AlertDialog::new(
-        Some(&gettextrs::gettext("Press the New Key")),
-        Some(&instructions),
-    );
+    let dialog = adw::AlertDialog::new(Some(&gettext("Press the New Key")), Some(&instructions));
     dialog.add_responses(&[
-        ("cancel", &gettextrs::gettext("Cancel")),
-        ("default", &gettextrs::gettext("Default Key")),
+        ("cancel", &gettext("Cancel")),
+        ("default", &gettext("Default Key")),
     ]);
     dialog.set_close_response("cancel");
     if let Some(words) = default_refusal(action) {
@@ -224,8 +219,8 @@ fn ask_key(anchor: &adw::ActionRow, action: &'static str, done: impl Fn() + 'sta
     dialog.present(Some(anchor));
 }
 
-// Returns the GTK accelerator name and whether it has Ctrl, Alt or Super. Shift alone doesn't
-// count (it types a letter), and symbols like `?` drop Shift, as GTK matches `<Control>question`.
+// Returns the accelerator name and whether it has Ctrl, Alt or Super. Symbols like `?` drop Shift,
+// as GTK matches `<Control>question`.
 fn key_name(keyval: gtk::gdk::Key, modifiers: gtk::gdk::ModifierType) -> (String, bool) {
     use gtk::gdk::ModifierType as M;
     let mut modifiers = modifiers;
@@ -239,14 +234,12 @@ fn key_name(keyval: gtk::gdk::Key, modifiers: gtk::gdk::ModifierType) -> (String
     (gtk::accelerator_name(keyval, modifiers).to_string(), strong)
 }
 
-// Normalizes `key` so the order of its modifiers doesn't matter when comparing.
 fn gtk_form(key: &str) -> Option<String> {
     gtk::accelerator_parse(key)
         .map(|(keyval, mods)| gtk::accelerator_name(keyval, mods).to_string())
 }
 
-// Keys GTK and libadwaita handle that no shortcut table lists (clipboard, undo, tab switching
-// and moving, menu, zoom). Ctrl+W also closes this dialog.
+// Keys GTK and libadwaita handle that no shortcut table lists.
 const GTK_KEYS: &[&str] = &[
     "<Control>w",
     "<Control>c",
@@ -300,13 +293,11 @@ const GTK_KEYS: &[&str] = &[
 
 #[derive(Debug, PartialEq, Eq)]
 enum KeyOutcome {
-    /// Tab, Enter and Space operate the dialog itself.
     Pass,
-    /// Only a modifier was pressed, so wait for the rest of the key press.
     Wait,
     Cancel,
     Refused(String),
-    /// The new key. An empty string turns the key off.
+    /// The new key, where an empty string turns the key off.
     Chosen(String),
 }
 
@@ -358,7 +349,7 @@ fn key_outcome(action: &str, keyval: gtk::gdk::Key, state: gtk::gdk::ModifierTyp
         .map(|name| name.to_string())
         .unwrap_or_default();
     if !crate::domain::shortcuts::can_bind(&name, strong) {
-        return KeyOutcome::Refused(gettextrs::gettext(
+        return KeyOutcome::Refused(gettext(
             "A shortcut needs Ctrl, Alt or Super, unless it's a function key. Press another key.",
         ));
     }
@@ -366,7 +357,7 @@ fn key_outcome(action: &str, keyval: gtk::gdk::Key, state: gtk::gdk::ModifierTyp
         .iter()
         .any(|taken| gtk_form(taken).as_deref() == Some(key.as_str()))
     {
-        return KeyOutcome::Refused(gettextrs::gettext(
+        return KeyOutcome::Refused(gettext(
             "This key is used for something else. Press another key.",
         ));
     }
@@ -374,7 +365,7 @@ fn key_outcome(action: &str, keyval: gtk::gdk::Key, state: gtk::gdk::ModifierTyp
         .iter()
         .find(|(owned, _)| gtk_form(owned).as_deref() == Some(key.as_str()))
     {
-        return KeyOutcome::Refused(held_words(&gettextrs::gettext(*task)));
+        return KeyOutcome::Refused(held_words(&gettext(*task)));
     }
     match holder_title(action, &key) {
         Some(other) => KeyOutcome::Refused(held_words(&other)),
@@ -383,10 +374,9 @@ fn key_outcome(action: &str, keyval: gtk::gdk::Key, state: gtk::gdk::ModifierTyp
 }
 
 fn held_words(other: &str) -> String {
-    gettextrs::gettext("“{other}” has this key. Press another key.").replace("{other}", other)
+    gettext("“{other}” has this key. Press another key.").replace("{other}", other)
 }
 
-// Title of the action other than `action` that holds `key` (GTK form).
 fn holder_title(action: &str, key: &str) -> Option<String> {
     let chosen = crate::settings::chosen_shortcuts();
     let current: Vec<(&str, Vec<String>)> = ACCELS
@@ -400,7 +390,7 @@ fn holder_title(action: &str, key: &str) -> Option<String> {
     let other = crate::domain::shortcuts::holder(action, key, &current)?;
     Some(
         crate::dialogs::shortcuts::title_of(other)
-            .unwrap_or_else(|| gettextrs::gettext("A conversation shortcut")),
+            .unwrap_or_else(|| gettext("A conversation shortcut")),
     )
 }
 
@@ -413,9 +403,7 @@ fn default_refusal(action: &str) -> Option<String> {
         .iter()
         .filter_map(|key| gtk_form(key))
         .find_map(|key| holder_title(action, &key))
-        .map(|other| {
-            gettextrs::gettext("“{other}” has the default key.").replace("{other}", &other)
-        })
+        .map(|other| gettext("“{other}” has the default key.").replace("{other}", &other))
 }
 
 #[cfg(test)]

@@ -1,6 +1,4 @@
-//! Where a bot command goes and whether the user can send it there.
-//! [`resolve`] does the lookup, and the checks are pure.
-
+use gettextrs::gettext;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::events::{MessageLikeEventType, StateEventType};
 use matrix_sdk::ruma::{OwnedRoomAliasId, OwnedRoomId, RoomAliasId, RoomId, UserId};
@@ -45,43 +43,43 @@ impl Refusal {
     pub(crate) fn words(&self) -> String {
         let room = |text: &str, words: String| words.replace("{room}", text);
         match self {
-            Self::Off => gettextrs::gettext(
+            Self::Off => gettext(
                 "Send Bot Ban is off in this room. Turn it on in Room Settings › Access and Moderation.",
             ),
-            Self::NotSetUp => gettextrs::gettext(
+            Self::NotSetUp => gettext(
                 "No ban bot configured. Set one up in Room Settings › Access and Moderation.",
             ),
             Self::Template(error) => error.words(),
             Self::BadRoom(text) => room(
                 text,
-                gettextrs::gettext(
+                gettext(
                     "{room} isn't a room ID or a room address. Write it like #bots:example.org.",
                 ),
             ),
             Self::NotFound(text) => room(
                 text,
-                gettextrs::gettext("Couldn't find {room}. Check the address."),
+                gettext("Couldn't find {room}. Check the address."),
             ),
             Self::Invited(name) => room(
                 name,
-                gettextrs::gettext("You have an invite to {room}. Join it first."),
+                gettext("You have an invite to {room}. Join it first."),
             ),
             Self::NotJoined(name) => room(
                 name,
-                gettextrs::gettext("You're not in {room}. Join it first."),
+                gettext("You're not in {room}. Join it first."),
             ),
             Self::CannotWrite(name) => room(
                 name,
-                gettextrs::gettext("You don't have permission to send messages in {room}."),
+                gettext("You don't have permission to send messages in {room}."),
             ),
-            Self::NoList => gettextrs::gettext(
+            Self::NoList => gettext(
                 "No ban list configured. Set one up in Room Settings › Access and Moderation.",
             ),
             Self::CannotWriteRules(name) => room(
                 name,
-                gettextrs::gettext("You don't have permission to edit ban rules in {room}."),
+                gettext("You don't have permission to edit ban rules in {room}."),
             ),
-            Self::Yourself => gettextrs::gettext("You can't ban yourself."),
+            Self::Yourself => gettext("You can't ban yourself."),
         }
     }
 }
@@ -101,8 +99,8 @@ pub(crate) fn refuse_self(target: &UserId, own: &UserId) -> Result<(), Refusal> 
     }
 }
 
-// Whether `user` can send a message under `levels`. An encrypted room takes an `m.room.encrypted`
-// event, and the homeserver checks that type. A room of unknown state must permit both types.
+// An encrypted room takes an `m.room.encrypted` event, and the homeserver checks that type. A room
+// of unknown state must permit both types.
 fn can_write(levels: &RoomPowerLevels, user: &UserId, encrypted: Option<bool>) -> bool {
     let can = |kind| levels.user_can_send_message(user, kind);
     match encrypted {
@@ -168,9 +166,8 @@ async fn resolve_room(
     })
 }
 
-// The room that `alias` points to, as the alias's homeserver says. A room on this device can
-// claim any alias in its own state and nobody checks the claim. Only the room with the ID
-// that the homeserver returns is the bot room.
+// A room on this device can claim any alias in its own state, unchecked. Only the ID the alias's
+// homeserver returns names the bot room.
 async fn find_by_alias(
     client: &Client,
     alias: &RoomAliasId,
@@ -187,26 +184,17 @@ async fn find_by_alias(
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
+    use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
     use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
     use matrix_sdk::ruma::{
         int, owned_room_alias_id, room_alias_id, room_id, user_id, RoomVersionId,
     };
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::{async_test, InvitedRoomBuilder, JoinedRoomBuilder};
 
     use super::*;
-
-    fn levels(content: RoomPowerLevelsEventContent) -> RoomPowerLevels {
-        RoomPowerLevels::new(
-            RoomPowerLevelsSource::Original(content),
-            &AuthorizationRules::V11,
-            Vec::new(),
-        )
-    }
+    use crate::test_support::levels_of as levels;
 
     fn config(room: &str) -> BotConfig {
         BotConfig {
@@ -302,8 +290,7 @@ mod tests {
     #[async_test]
     async fn test_joined_room_is_route() {
         let bots = room_id!("!bots:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server.sync_joined_room(&client, bots).await;
 
         let route = resolve(&client, &config("!bots:localhost"))
@@ -315,8 +302,7 @@ mod tests {
 
     #[async_test]
     async fn test_bot_room_unset() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         for text in ["", "   "] {
             assert_eq!(
                 resolve(&client, &config(text)).await.err(),
@@ -327,8 +313,7 @@ mod tests {
 
     #[async_test]
     async fn test_non_room_text_refused() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         assert_eq!(
             resolve(&client, &config("spambot")).await.err(),
             Some(Refusal::BadRoom("spambot".to_owned()))
@@ -337,8 +322,7 @@ mod tests {
 
     #[async_test]
     async fn test_unjoined_room_id_refused() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         assert_eq!(
             resolve(&client, &config("!elsewhere:localhost"))
                 .await
@@ -350,8 +334,7 @@ mod tests {
     #[async_test]
     async fn test_invite_is_named() {
         let bots = room_id!("!bots:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .sync_room(&client, InvitedRoomBuilder::new(bots))
             .await;
@@ -364,8 +347,7 @@ mod tests {
     async fn test_barring_room_refused() {
         let bots = room_id!("!bots:localhost");
         let ana = user_id!("@alice:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server.sync_joined_room(&client, bots).await;
 
         let f = EventFactory::new().room(bots);
@@ -393,8 +375,7 @@ mod tests {
         let bots = room_id!("!bots:localhost");
         let ana = user_id!("@alice:localhost");
         let alias = room_alias_id!("#spambot:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server.sync_joined_room(&client, bots).await;
         let f = EventFactory::new().room(bots);
         server
@@ -426,8 +407,7 @@ mod tests {
         let fake = room_id!("!fake:localhost");
         let ana = user_id!("@alice:localhost");
         let alias = room_alias_id!("#spambot:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server.sync_joined_room(&client, fake).await;
         let f = EventFactory::new().room(fake);
         server
@@ -456,8 +436,7 @@ mod tests {
 
     #[async_test]
     async fn test_unknown_address_not_found() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         let refusal = resolve(&client, &config("#nobody:localhost")).await.err();
         assert_eq!(
             refusal,
@@ -467,8 +446,7 @@ mod tests {
 
     #[async_test]
     async fn test_alias_to_unjoined_room_refused() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_room_directory_resolve_alias()
             .ok("!far:localhost", Vec::new())

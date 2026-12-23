@@ -1,6 +1,3 @@
-//! Keys of Join a Room. Escape goes back from the details page, then clears the field, then closes.
-//! An alert over the window keeps its own keys.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::gdk;
@@ -9,7 +6,6 @@ use super::RoomDirectoryDialog;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Escape {
-    /// Show the list again, at the narrow width.
     Back,
     ClearField,
     Close,
@@ -40,7 +36,6 @@ impl RoomDirectoryDialog {
     }
 
     pub(super) fn key_pressed(&self, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-        // An alert over the window, or a menu, owns its keys.
         let in_menu = GtkWindowExt::focus(self)
             .is_some_and(|focus| focus.ancestor(gtk::Popover::static_type()).is_some());
         if self.visible_dialog().is_some() || in_menu {

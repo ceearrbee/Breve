@@ -1,12 +1,12 @@
-//! Layout of the bin around the composer field. It grows to `MAX_LINES` lines, then scrolls. A key
-//! press scrolls the old page before growth, so growth must end that scroll, then show the cursor.
+//! A key press scrolls the old page before growth, so growth must end that scroll, then show the
+//! cursor.
 
 use gtk::{prelude::*, subclass::prelude::*};
 
-/// Lines the field grows to, with the text inset. A px cap shows fewer lines at larger zoom.
+/// Counted in lines, as a px cap shows fewer lines at larger zoom.
 pub(in crate::chat) const MAX_LINES: i32 = 10;
 
-/// `MAX_LINES` lines of `line` px, capped at half of `window`. `window` is 0 before layout.
+/// `window` is 0 before layout.
 pub(in crate::chat) fn height_cap(line: i32, window: i32) -> i32 {
     let lines = line.max(1).saturating_mul(MAX_LINES);
     if window > 0 {
@@ -16,8 +16,8 @@ pub(in crate::chat) fn height_cap(line: i32, window: i32) -> i32 {
     }
 }
 
-/// Smallest scroll from `top` that shows the cursor `(start, end)` in a page of `page` px, or
-/// `None` if it's already visible. All values are px from the top of the text.
+/// Smallest scroll from `top` that shows `cursor` `(start, end)` in `page` px, all from the text
+/// top. `None` if it's already visible.
 pub(in crate::chat) fn page_top(top: f64, page: f64, cursor: (f64, f64)) -> Option<f64> {
     let (start, end) = cursor;
     if start < top {
@@ -57,8 +57,8 @@ fn show_cursor(scroller: &gtk::ScrolledWindow) {
     }
 }
 
-// Top and height in px of the display line at `iter`. The height is 0 until GTK lays it out.
-// The cursor rectangle is taller under a CSS line-height, and `line_yrange` spans wrapped lines.
+// The height is 0 until GTK lays the line out. The cursor rectangle is taller under a CSS
+// line-height, and `line_yrange` spans wrapped lines.
 fn display_line(view: &gtk::TextView, iter: &gtk::TextIter) -> (i32, i32) {
     let (paragraph_y, paragraph_height) = view.line_yrange(iter);
     let mut paragraph = *iter;
@@ -92,8 +92,6 @@ fn line_height(child: &gtk::Widget) -> i32 {
     child.create_pango_layout(Some("Ag")).pixel_size().1
 }
 
-/// Caps the natural height of `bin`'s child. The scroller under it has minimum height 0 and
-/// takes the capped height and scrolls.
 pub(in crate::chat) fn install(bin: &adw::Bin) {
     bin.set_layout_manager(Some(glib::Object::new::<FieldLayout>()));
 }

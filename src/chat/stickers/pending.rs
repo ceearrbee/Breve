@@ -1,5 +1,5 @@
-//! Removals that the SDK store hasn't applied yet. Account data and room state reach it only with
-//! the next sync. A removal stays here until the store agrees, or for [`HOLD`] at most.
+//! The SDK store applies account data and room state only with the next sync, so a removal is held
+//! until then.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -53,7 +53,6 @@ pub(crate) fn clear() {
     }
 }
 
-/// Drops from `packs` (the packs of `room`) each sticker whose removal the store hasn't applied.
 pub(super) fn apply(packs: &mut [VisiblePack], room: &OwnedRoomId) {
     if let Ok(mut pending) = PENDING.lock() {
         apply_at(&mut pending, packs, room, Instant::now());
@@ -80,7 +79,6 @@ fn apply_at(
     pending.retain(|removal| {
         let mut seen = false;
         let mut held = false;
-        // A stable pack under the same key isn't the one Breve wrote.
         for pack in packs.iter_mut().filter(|pack| pack.ponies) {
             if key_of(&pack.source, room) != removal.pack {
                 continue;

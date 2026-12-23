@@ -1,8 +1,6 @@
-//! Opens or saves a selected file. Images open in a viewer, audio and video in an inline player and
-//! documents in the system handler. Downloads and writes run on the SDK runtime, off the main loop.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::item::FileObject;
 use super::RoomFilesView;
@@ -13,12 +11,30 @@ pub(super) fn open(view: &RoomFilesView, item: &FileObject, button: &gtk::Button
         button.set_sensitive(true);
         return;
     };
+    let again = glib::clone!(
+        #[weak]
+        view,
+        #[weak]
+        item,
+        #[weak]
+        button,
+        move || {
+            button.set_sensitive(false);
+            open(&view, &item, &button);
+        }
+    );
+    if crate::chat::refuses_file(view.upcast_ref(), &room, item.file(), again) {
+        button.set_sensitive(true);
+        return;
+    }
+    if crate::matrix::media_preview::parent_hides_file(&room, item.file()) {
+        item.show(&room);
+    }
     let room_for_viewer = room.clone();
     let file = item.file();
     let (kind, name, source) = (file.kind, file.file_name.clone(), file.source.clone());
-    // Kept for the viewer's "open in another app", which needs the sent bytes.
     let item = item.clone();
-    // Frame this download plays in. If another file took the panel meanwhile, nothing plays.
+    // If another file took the panel during the download, nothing plays.
     let asked_in = view.imp().detail_preview.borrow().clone();
 
     glib::spawn_future_local(glib::clone!(
@@ -28,13 +44,11 @@ pub(super) fn open(view: &RoomFilesView, item: &FileObject, button: &gtk::Button
         button,
         async move {
             let bytes = crate::chat::download_media_bytes(room, source).await;
-            // The button stays off until the decode or the write ends.
-            // The inner block lets every early return still re-enable it.
             async {
                 let Ok(bytes) = bytes else {
                     crate::support::widgets::toast_near(
                         &view,
-                        &gettextrs::gettext("Breve couldn't download this file"),
+                        &gettext("Breve couldn't download this file"),
                     );
                     return;
                 };
@@ -55,8 +69,6 @@ pub(super) fn open(view: &RoomFilesView, item: &FileObject, button: &gtk::Button
                                 );
                             }
                             Some(paintable) => {
-                                // The viewer can open the file in another app, the only way to
-                                // read a document or edit an image that Breve only displays.
                                 let view_for_open = view.downgrade();
                                 crate::chat::present_image_viewer(
                                     &view,
@@ -74,7 +86,7 @@ pub(super) fn open(view: &RoomFilesView, item: &FileObject, button: &gtk::Button
                             }
                             None => crate::support::widgets::toast_near(
                                 &view,
-                                &gettextrs::gettext("Breve couldn't open this image"),
+                                &gettext("Breve couldn't open this image"),
                             ),
                         }
                     }
@@ -85,7 +97,7 @@ pub(super) fn open(view: &RoomFilesView, item: &FileObject, button: &gtk::Button
                             }
                             None => crate::support::widgets::toast_near(
                                 &view,
-                                &gettextrs::gettext("Breve couldn't play this file"),
+                                &gettext("Breve couldn't play this file"),
                             ),
                         }
                     }
@@ -98,12 +110,21 @@ pub(super) fn open(view: &RoomFilesView, item: &FileObject, button: &gtk::Button
     ));
 }
 
-/// Reads the file from the SDK media store. The image viewer only holds a decoded paintable.
 pub(super) fn open_externally(view: &RoomFilesView, item: &FileObject) {
     let Some(room) = view.imp().room.borrow().clone() else {
         return;
     };
     let file = item.file();
+    let again = glib::clone!(
+        #[weak]
+        view,
+        #[weak]
+        item,
+        move || open_externally(&view, &item)
+    );
+    if crate::chat::refuses_file(view.upcast_ref(), &room, file, again) {
+        return;
+    }
     let (name, source) = (file.file_name.clone(), file.source.clone());
     glib::spawn_future_local(weak!(view, async move {
         match crate::chat::download_media_bytes(room, source).await {
@@ -112,21 +133,19 @@ pub(super) fn open_externally(view: &RoomFilesView, item: &FileObject) {
                 tracing::warn!(%error, "failed to download shared file to open");
                 crate::support::widgets::toast_near(
                     &view,
-                    &gettextrs::gettext("Breve couldn't download this file"),
+                    &gettext("Breve couldn't download this file"),
                 );
             }
         }
     }));
 }
 
-// Writes `bytes` to the private media cache and lets the system open them.
 async fn hand_over(view: &RoomFilesView, name: String, bytes: Vec<u8>) {
     match crate::chat::write_media_temp_async(name, bytes).await {
         Some(path) => crate::chat::open_in_system_app(view, &path),
-        None => crate::support::widgets::toast_near(
-            view,
-            &gettextrs::gettext("Breve couldn't open this file"),
-        ),
+        None => {
+            crate::support::widgets::toast_near(view, &gettext("Breve couldn't open this file"));
+        }
     }
 }
 
@@ -135,12 +154,22 @@ pub(super) fn save(view: &RoomFilesView, item: &FileObject) {
         return;
     };
     let file = item.file();
+    let again = glib::clone!(
+        #[weak]
+        view,
+        #[weak]
+        item,
+        move || save(&view, &item)
+    );
+    if crate::chat::refuses_file(view.upcast_ref(), &room, file, again) {
+        return;
+    }
     let source = file.source.clone();
 
     let window = view.root().and_downcast::<gtk::Window>();
     crate::support::files::ask_save(
         window.as_ref(),
-        &gettextrs::gettext("Save File"),
+        &gettext("Save File"),
         &save_name(&file.file_name),
         weak!(view, move |chosen| write_to(
             &view,
@@ -158,29 +187,29 @@ fn write_to(
     chosen: crate::support::files::Chosen,
 ) {
     glib::spawn_future_local(weak!(view, async move {
-        // Write through `Chosen`. A picker can return a document with no file behind it.
-        // Writing to its path would go nowhere. See `crate::support::files`.
+        // Write through `Chosen`, as a picker can return a document with no file behind it (see
+        // `crate::support::files`).
         let outcome = match crate::chat::download_media_bytes(room, source).await {
             Ok(bytes) => chosen.write(bytes).await,
             Err(error) => Err(error),
         };
         match outcome {
             Ok(()) => {
-                crate::support::widgets::toast_near(&view, &gettextrs::gettext("File saved"));
+                crate::support::widgets::toast_near(&view, &gettext("File saved"));
             }
             Err(error) => {
                 tracing::warn!(%error, "failed to save shared file");
                 crate::support::widgets::toast_near(
                     &view,
-                    &gettextrs::gettext("Breve couldn't save this file"),
+                    &gettext("Breve couldn't save this file"),
                 );
             }
         }
     }));
 }
 
-/// Cuts the sender's file name to its last path component so it stays in the picked directory,
-/// and strips control and hidden format characters (they disguise the type) and a leading dot.
+/// Keeps the last path component, to stay in the picked directory. Strips control and hidden format
+/// (type disguise) characters and a leading dot.
 pub(crate) fn save_name(file_name: &str) -> String {
     let visible = crate::support::chars::visible(file_name);
     std::path::Path::new(visible.trim())
@@ -188,7 +217,7 @@ pub(crate) fn save_name(file_name: &str) -> String {
         .and_then(|name| name.to_str())
         .map(|name| name.trim().trim_start_matches('.'))
         .filter(|name| !name.is_empty())
-        .map_or_else(|| gettextrs::gettext("file"), ToOwned::to_owned)
+        .map_or_else(|| gettext("file"), ToOwned::to_owned)
 }
 
 #[cfg(test)]

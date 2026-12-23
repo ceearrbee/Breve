@@ -1,20 +1,19 @@
-//! Destroys the `wl_surface` of each popover that closes, which keeps `WSLg` from showing a stale
-//! window. One `GtkPopover::closed` emission hook covers all popovers (no safe glib-rs binding).
+//! Destroys the `wl_surface` of each closed popover, so `WSLg` shows no stale window. One
+//! `GtkPopover::closed` emission hook covers all (no safe glib-rs binding).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use glib::translate::IntoGlib;
 use gtk::prelude::*;
 
-// The hook is process-wide and one install covers every thread.
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn install() {
     if INSTALLED.load(Ordering::Acquire) {
         return;
     }
-    // The class creates its signals on first reference and a lookup before any popover exists
-    // finds none.
+    // The class creates its signals on first reference, so a lookup before any popover exists finds
+    // none.
     let _class = glib::Class::<gtk::Popover>::from_type(gtk::Popover::static_type());
     let Some(signal) = glib::subclass::SignalId::lookup("closed", gtk::Popover::static_type())
     else {
@@ -38,7 +37,6 @@ pub(super) fn install() {
     }
 }
 
-// `params[0]` is the popover that emits `closed`.
 unsafe extern "C" fn on_closed(
     _hint: *mut glib::gobject_ffi::GSignalInvocationHint,
     n_params: u32,
@@ -56,8 +54,8 @@ unsafe extern "C" fn on_closed(
     glib::ffi::GTRUE
 }
 
-/// Unrealizes the popover after the close finishes, but only if it hasn't opened again in between.
-/// An unrealized popover gets a new surface at its next `popup()`.
+/// Unrealizes after the close finishes, only if not reopened. An unrealized popover gets a new
+/// surface at its next `popup()`.
 pub(super) fn unrealize_later(popover: &gtk::Popover) {
     if super::tracing_on() {
         tracing::info!(kind = %popover.type_().name(), "popover closed");

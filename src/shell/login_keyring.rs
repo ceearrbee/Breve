@@ -1,5 +1,3 @@
-//! The sign-in form's error line, with a Set Up a Keyring button when no keyring is available.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 
@@ -11,7 +9,6 @@ impl LoginView {
         self.imp().keyring_button.set_visible(false);
     }
 
-    /// A missing keyring also shows a button with steps for setting one up.
     pub(super) fn show_failure(&self, message: &str, kind: crate::matrix::FailureKind) {
         self.show_error(message);
         self.imp()

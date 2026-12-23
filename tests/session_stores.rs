@@ -411,6 +411,18 @@ const LISTED: &[(&str, &str, Kept)] = &[
         Process("the keyring file of this device, shared by every profile"),
     ),
     (
+        "src/support/parent_lock/mod.rs",
+        "STATE",
+        Process("the Parental Controls lock of this device, shared by every profile"),
+    ),
+    ("src/support/parent_lock/mod.rs", "CHANGED", Process(UI)),
+    ("src/support/advanced.rs", "BOUND", Process(UI)),
+    (
+        "src/application/parental_rules.rs",
+        "WRITING",
+        Process(ONE_WRITE),
+    ),
+    (
         "src/shell/space_window.rs",
         "OPEN",
         ClearedBy("crate::shell::space_window::close_all"),

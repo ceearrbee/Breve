@@ -1,6 +1,4 @@
-//! A call that rings in a direct message (MSC4075 `m.rtc.notification`) and its decline (MSC4310
-//! `m.rtc.decline`). Rings that are our own, expired, or in a non-DM room give no notification.
-
+use gettextrs::gettext;
 use std::collections::HashMap;
 
 use matrix_sdk::ruma::events::rtc::decline::RtcDeclineEventContent;
@@ -16,12 +14,9 @@ use super::sync::NotifCommand;
 
 const LONGEST_RING_MS: u64 = 120_000;
 
-// Newest ring per room (event and time), kept for Decline and cleared with the session.
 static RINGS: crate::support::session_scope::Scoped<HashMap<OwnedRoomId, (OwnedEventId, u64)>> =
     crate::support::session_scope::Scoped::new(HashMap::new);
 
-/// Within [`LONGEST_RING_MS`] the call-membership notice stays away, and the ring keeps its
-/// Decline.
 pub(crate) fn rang_lately(room: &matrix_sdk::ruma::RoomId, now_ms: u64) -> bool {
     RINGS
         .lock()
@@ -29,7 +24,6 @@ pub(crate) fn rang_lately(room: &matrix_sdk::ruma::RoomId, now_ms: u64) -> bool 
         .is_some_and(|(_, at)| now_ms.saturating_sub(*at) <= LONGEST_RING_MS)
 }
 
-/// The end is `expiration_ts` on the homeserver's clock, capped at [`LONGEST_RING_MS`].
 pub(crate) fn rings(
     ring_type: bool,
     from_other: bool,
@@ -41,7 +35,6 @@ pub(crate) fn rings(
     ring_type && from_other && direct && now_ms <= end
 }
 
-// `false` once the session of `generation` ended. A client can outlive its session briefly.
 fn note_ring(generation: u64, room: &RoomId, event: &EventId, now_ms: u64) -> bool {
     let Some(mut rings) = RINGS.lock_in(generation) else {
         return false;
@@ -85,10 +78,9 @@ async fn ring_notification(
     let mut notification = super::notifications::call_notification(room, layout).await?;
     let member = room.get_member_no_sync(&event.sender).await.ok().flatten();
     let caller = super::notifications::roster_user_name(room, &event.sender, member.as_ref()).await;
-    notification.body = glib::markup_escape_text(
-        &gettextrs::gettext("{name} is calling you").replace("{name}", &caller),
-    )
-    .into();
+    notification.body =
+        glib::markup_escape_text(&gettext("{name} is calling you").replace("{name}", &caller))
+            .into();
     notification.sender = caller;
     notification.event_id = Some(event.event_id.clone());
     notification.kind = NoticeKind::Call { ring: true };
@@ -106,7 +98,6 @@ pub(crate) async fn decline(room: &Room) -> Result<(), matrix_sdk::Error> {
     }
     room.send(RtcDeclineEventContent::new(event_id.clone()))
         .await?;
-    // A newer ring that arrived during the send stays, and so does the next session.
     let Some(mut rings) = RINGS.lock_in(generation) else {
         return Ok(());
     };

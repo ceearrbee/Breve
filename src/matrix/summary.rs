@@ -1,6 +1,3 @@
-//! Room summary (MSC3266, stable in Matrix 1.15) of a room, joined or not.
-//! The SDK has no wrapper, so this sends the ruma endpoint with `client.send`.
-
 use matrix_sdk::ruma::api::client::room::get_summary;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::room::{JoinRuleSummary, RoomSummary as SdkSummary, RoomType};
@@ -16,7 +13,6 @@ use super::support::{self, Endpoint, Verdict};
 )]
 pub(crate) struct RoomSummary {
     pub room_id: String,
-    /// Name, else canonical alias, else room ID. Never empty.
     pub name: String,
     pub topic: String,
     pub avatar_url: Option<OwnedMxcUri>,
@@ -56,17 +52,15 @@ impl RoomSummary {
     }
 }
 
-/// `Unsupported` means the homeserver has no endpoint or doesn't describe the room (not a room with
-/// no topic), and the UI falls back to the plain card.
+/// `Unsupported` means the homeserver has no endpoint or doesn't describe the room, which is
+/// different from a room with no topic.
 #[derive(Debug)]
 pub(crate) enum SummaryResult {
     Unsupported,
-    /// Failed for another reason, such as a rate limit. The next request asks again.
     Unavailable,
     Summary(Box<RoomSummary>),
 }
 
-/// `via` names servers that can peek, as in an invite to a remote room. See [`super::support`].
 pub(crate) async fn room_summary(
     client: &Client,
     room_id_or_alias: &RoomOrAliasId,
@@ -143,8 +137,7 @@ fn join_rule_of(rule: &JoinRuleSummary) -> JoinRule {
         JoinRuleSummary::Knock => JoinRule::Knock,
         JoinRuleSummary::Restricted(_) => JoinRule::Restricted,
         JoinRuleSummary::KnockRestricted(_) => JoinRule::KnockRestricted,
-        // "Private" is reserved and unimplemented in the spec, and a custom rule is one a later
-        // spec added. No label fits either.
+        // "Private" is reserved and unimplemented in the spec.
         _ => JoinRule::Unknown,
     }
 }
@@ -282,7 +275,7 @@ mod tests {
 #[cfg(test)]
 mod sdk_tests {
     use matrix_sdk::ruma::{room_id, RoomOrAliasId};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use wiremock::matchers::{method, path_regex};
     use wiremock::{Mock, ResponseTemplate};
@@ -295,8 +288,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_no_endpoint_asked_once() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"summary"))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
@@ -315,8 +307,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_not_found_skips_to_next() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"summary"))
             .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
@@ -336,8 +327,7 @@ mod sdk_tests {
     // A server error or refusal isn't a verdict on the endpoint. The next room is still asked.
     #[async_test]
     async fn test_failed_summary_unavailable_not_kept() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"summary"))
             .respond_with(ResponseTemplate::new(500).set_body_json(serde_json::json!({
@@ -361,8 +351,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_summary_with_membership_is_read() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"summary"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -393,8 +382,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_forbidden_summary_is_unavailable() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("GET"))
             .and(path_regex(r"summary"))
             .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({

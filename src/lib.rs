@@ -1,7 +1,5 @@
-// matrix-sdk-ui timeline futures nest deeply, so raise the layout-query limit.
+// matrix-sdk-ui timeline futures nest deeply, so the layout-query limit is raised.
 #![recursion_limit = "256"]
-// Library code only: a deliberate hit carries an `#[expect]` with its reason. Test builds,
-// build.rs and tests/ stay outside.
 #![cfg_attr(
     not(test),
     warn(
@@ -16,7 +14,6 @@
 #[macro_use]
 mod test_support;
 
-/// `StoredChoice` for an enum: each variant with its stored string, in the order of the rows.
 macro_rules! stored_choice {
     ($ty:ident { $($variant:ident => $key:literal),+ $(,)? }) => {
         impl $crate::settings::StoredChoice for $ty {
@@ -31,7 +28,6 @@ macro_rules! stored_choice {
     };
 }
 
-/// `impl From<Panicked>` for an error type: `from_panicked!(Error, |_| Self::Failed)`.
 macro_rules! from_panicked {
     ($ty:ty, |$p:pat_param| $value:expr) => {
         impl From<$crate::support::runtime::Panicked> for $ty {
@@ -42,7 +38,6 @@ macro_rules! from_panicked {
     };
 }
 
-/// `glib::clone!` with one weak capture: `weak!(obj, closure)` or `weak!(self as name, closure)`.
 macro_rules! weak {
     ($obj:ident as $name:ident, $($closure:tt)+) => {
         glib::clone!(#[weak(rename_to = $name)] $obj, $($closure)+)
@@ -110,9 +105,8 @@ fn panic_message(location: &str, payload: &str) -> String {
 
 const PANIC_PAYLOAD_MAX: usize = 200;
 
-// A panic payload without user text. A string index panic quotes up to 256 characters of a
-// possible message, and `unwrap`, `expect` or an assertion adds a value's `Debug` text (a name, a
-// body) after `: ` or a newline. Both parts are removed.
+// A string index panic quotes up to 256 characters of a possible message. `unwrap`, `expect` and
+// assertions add a value's `Debug` text after `: ` or a newline. Both parts are removed.
 fn redact_panic_payload(payload: &str) -> String {
     let cut = [" of `", " when slicing `", "; it is inside ", ": ", "\n"]
         .iter()
@@ -133,7 +127,6 @@ fn panic_location(panic_info: &std::panic::PanicHookInfo<'_>) -> String {
     )
 }
 
-// Strips the build machine's folders: a dependency path starts at its crate, one in `home` at `~`.
 fn shorten(file: &str, home: Option<&std::path::Path>) -> String {
     let after = |mark: &str| file.find(mark).map(|at| &file[at + mark.len()..]);
     if let Some(rest) = after("/.cargo/registry/src/") {
@@ -162,8 +155,6 @@ fn shorten(file: &str, home: Option<&std::path::Path>) -> String {
     file.to_owned()
 }
 
-// Builds the [`panic_message`] text from a live panic. A payload other than `&str` or `String`
-// shows its type.
 fn panic_wording(panic_info: &std::panic::PanicHookInfo<'_>) -> String {
     let payload = if let Some(s) = panic_info.payload().downcast_ref::<&str>() {
         redact_panic_payload(s)
@@ -175,25 +166,20 @@ fn panic_wording(panic_info: &std::panic::PanicHookInfo<'_>) -> String {
     panic_message(&panic_location(panic_info), &payload)
 }
 
-/// Runs the Breve application.
-///
 /// # Panics
 ///
 /// If `breve.gresource` fails to load, or if gettext rejects the text domain or directory.
 #[expect(clippy::expect_used, reason = "build invariant")]
 pub fn run() -> glib::ExitCode {
     support::metrics::reach(support::metrics::Mark::AppStart);
-    // The settings live on this thread, which runs GTK.
     settings::mark_home_thread();
-    // A panic goes through `tracing`, so it reaches the rotating log file that the diagnostics
-    // button copies, and it leaves a mark for the next start. The inherited hook prints the whole
-    // payload, so it runs only for the console output that `BREVE_LOG_UNSAFE` enables.
+    // The inherited hook prints the whole payload, so it runs only when `BREVE_LOG_UNSAFE` enables
+    // console output.
     let inherited_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic_info| {
         tracing::error!("{}", panic_wording(panic_info));
         logging::crash::mark(&panic_location(panic_info));
-        // A panic on the GTK thread ends the process at the C boundary, so send the queued line
-        // now.
+        // A panic on the GTK thread ends the process at the C boundary, so flush the log now.
         if std::thread::current().name() == Some("main") {
             logging::flush();
         }
@@ -215,7 +201,6 @@ pub fn run() -> glib::ExitCode {
                 .into_owned()
         })
     });
-    // Windows has no LC_MESSAGES.
     #[cfg(not(unix))]
     let messages: Option<String> = locale_set.and(None);
     support::wording::note_locale(messages);
@@ -238,7 +223,6 @@ pub fn run() -> glib::ExitCode {
 
     ensure_timezone();
 
-    // The profile comes before every directory and bus name. A bad name stops here.
     let start = match profile::start(
         &std::env::args_os().collect::<Vec<_>>(),
         std::env::var_os("BREVE_PROFILE").as_deref(),
@@ -281,8 +265,7 @@ pub fn run() -> glib::ExitCode {
         gio::Resource::load(&gresource_path).expect("failed to load the gresource bundle");
     gio::resources_register(&resources);
 
-    // `HANDLES_OPEN` sends a `matrix:` or `matrix.to` URL to `ApplicationImpl::open`. A plain
-    // launch would drop it.
+    // Without `HANDLES_OPEN` a launch drops a `matrix:` or `matrix.to` URL.
     let app = MatrixClientApplication::new(
         &profile::current().bus_id(),
         gio::ApplicationFlags::HANDLES_OPEN,
@@ -290,7 +273,6 @@ pub fn run() -> glib::ExitCode {
     if let Err(refusal) = support::instance::claim(&app) {
         support::instance::say_refused(&refusal);
         return match refusal {
-            // Not 0, so the Profiles dialog can tell a held profile from a start.
             support::instance::Refusal::Held => glib::ExitCode::from(profile::EXIT_BUSY),
             support::instance::Refusal::Failed(_) => glib::ExitCode::FAILURE,
         };
@@ -314,8 +296,6 @@ fn locate_gresource() -> std::path::PathBuf {
     installed_path(&absolute).unwrap_or(absolute)
 }
 
-/// The installed copy of `absolute`. An `AppImage` takes the copy under `$APPDIR` first, so a
-/// system install of another version doesn't supply its files.
 pub(crate) fn installed_path(absolute: &std::path::Path) -> Option<std::path::PathBuf> {
     let appdir = std::env::var_os("APPDIR");
     pick_installed(
@@ -336,7 +316,7 @@ fn pick_installed(
         .find(|path| exists(path))
 }
 
-// `absolute` under `prefix`, keeping only named parts so a root, drive or `..` can't escape it.
+// Keeps only named parts, so a root, drive or `..` can't escape `prefix`.
 fn graft_under(prefix: &std::path::Path, absolute: &std::path::Path) -> std::path::PathBuf {
     let mut out = prefix.to_path_buf();
     out.extend(absolute.components().filter_map(|part| match part {
@@ -346,8 +326,8 @@ fn graft_under(prefix: &std::path::Path, absolute: &std::path::Path) -> std::pat
     out
 }
 
-// Sets `TZ` before GLib caches the local zone, only where GLib can't name it. Without `TZ` each
-// `glib::DateTime::now_local` is in UTC, but a set `TZ` pins the zone for the whole process.
+// Sets `TZ` before GLib caches the local zone, only where GLib can't name it, as a set `TZ`
+// pins the zone for the whole process.
 fn ensure_timezone() {
     if std::env::var_os("TZ").is_some_and(|tz| !tz.is_empty()) {
         return;
@@ -357,8 +337,8 @@ fn ensure_timezone() {
     }
 }
 
-// The zone to pin, or `None` if GLib can name it: a `/etc/localtime` symlink does. A plain file
-// (toolbox) names nothing, but the host's link (`/run/host`, also Flatpak) or Debian's file does.
+// The zone to pin, or `None` if GLib can name it. A plain `/etc/localtime` (toolbox) names nothing,
+// so the host's or Debian's file is read.
 fn local_zone() -> Option<String> {
     zone_to_pin(
         std::fs::read_link("/etc/localtime").ok().as_deref(),
@@ -388,9 +368,8 @@ fn zone_to_pin(
         .map(str::to_owned)
 }
 
-// The zone name in `value`, or `None` if the text isn't a zone name. `TZ` reaches GLib, the C
-// library and each child process, so only letters, digits and the four punctuation marks of
-// `Etc/GMT+10` pass. A leading `/` would name a file.
+// `TZ` reaches GLib, the C library and child processes, so only zone name characters pass. A
+// leading `/` would name a file.
 fn zone_name(value: Option<&str>) -> Option<&str> {
     let name = value?.trim();
     let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+');

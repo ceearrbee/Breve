@@ -1,4 +1,4 @@
-//! The KLIPY API. The key is in the URL path. Log URLs only via [`crate::support::net::describe`].
+//! The key is in the URL path. Log URLs only via [`crate::support::net::describe`].
 
 use serde::Deserialize;
 
@@ -14,7 +14,7 @@ struct Page {
     data: Vec<Item>,
 }
 
-// A result. An ad, which only a key with ads enabled receives, has no file.
+// An ad, which only a key with ads enabled receives, has no `file`.
 #[derive(Deserialize)]
 struct Item {
     #[serde(default, rename = "type")]
@@ -40,8 +40,6 @@ struct Media {
     url: String,
 }
 
-// Returns the GIFs of a page in KLIPY's order. An item that isn't a GIF is dropped, but the rest
-// stays.
 fn parse(json: &str) -> Result<Vec<Gif>, String> {
     let response: Response = serde_json::from_str(json).map_err(|error| error.to_string())?;
     Ok(response
@@ -49,7 +47,6 @@ fn parse(json: &str) -> Result<Vec<Gif>, String> {
         .data
         .into_iter()
         .filter(|item| item.kind.as_deref().is_none_or(|kind| kind == "gif"))
-        // The grid plays the small GIF. The send uses the medium GIF.
         .filter_map(|item| {
             let file = item.file?;
             Some(Gif {
@@ -63,7 +60,6 @@ fn parse(json: &str) -> Result<Vec<Gif>, String> {
         .collect())
 }
 
-/// Searches KLIPY for `query` in `country`, and a blank `query` gets the trending GIFs.
 pub(super) async fn search(
     key: &str,
     query: &str,
@@ -90,7 +86,7 @@ pub(super) async fn search(
     parse(&body)
 }
 
-/// Checks `key` with one request that sends no search terms and asks for one trending GIF.
+/// Checks `key` with a request that sends no search terms.
 pub(super) async fn check_key(key: &str) -> KeyCheck {
     let url = format!(
         "{}/{}/gifs/trending",

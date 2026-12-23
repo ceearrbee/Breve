@@ -47,23 +47,10 @@ mod tests {
         assert_eq!(Role::from_facts(50, 0, false), Role::Moderator);
     }
 
-    use matrix_sdk::ruma::events::room::power_levels::{
-        RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-    };
     use matrix_sdk::ruma::int;
-    use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
 
     use super::*;
-
-    fn levels(edit: impl FnOnce(&mut RoomPowerLevelsEventContent)) -> RoomPowerLevels {
-        let mut content = RoomPowerLevelsEventContent::new(&AuthorizationRules::V11);
-        edit(&mut content);
-        RoomPowerLevels::new(
-            RoomPowerLevelsSource::Original(content),
-            &AuthorizationRules::V11,
-            Vec::new(),
-        )
-    }
+    use crate::test_support::power_levels as levels;
 
     #[test]
     fn each_level_has_its_role() {

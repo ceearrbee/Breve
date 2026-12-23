@@ -1,6 +1,3 @@
-//! The four layouts as one choice. A switch selects one and shows its real window as a large
-//! image with one line under it. `just layout-pictures` draws the images in light and dark.
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -9,10 +6,8 @@ use adw::subclass::prelude::*;
 
 use crate::onboarding::layouts::LAYOUTS;
 
-// Resource folder of the images, mirroring `src/pictures/`.
 const RESOURCE: &str = "/io/github/ceearrbee/Breve/pictures/";
 
-// Maximum width of the choice. The image is half its drawn width and stays sharp at scale 2.
 const WIDEST: i32 = 600;
 
 const PICTURE_MIN: (i32, i32) = (280, 177);
@@ -37,7 +32,6 @@ pub(crate) struct LayoutChoice {
     frame: adw::Bin,
     picture: gtk::Picture,
     line: gtk::Label,
-    /// True while code, not the user, changes the selection.
     silent: Rc<Cell<bool>>,
     callback: Rc<RefCell<Option<Callback>>>,
 }
@@ -62,8 +56,7 @@ impl LayoutChoice {
             toggle.set_tooltip(&layout.body());
             switch.add(toggle);
         }
-        // A toggle group selects its first toggle by default. Settings that match no layout select
-        // none.
+        // A toggle group selects its first toggle by default, so select none first.
         switch.set_active(gtk::INVALID_LIST_POSITION);
         let picture = gtk::Picture::builder()
             .accessible_role(gtk::AccessibleRole::Presentation)
@@ -123,7 +116,6 @@ impl LayoutChoice {
         self.callback.replace(Some(Box::new(callback)));
     }
 
-    // Shows the image and line of the selected layout, and both hide when none is selected.
     fn show_selected(&self) {
         let layout = self.selected().and_then(|index| LAYOUTS.get(index));
         self.frame.set_visible(layout.is_some());
@@ -134,7 +126,7 @@ impl LayoutChoice {
         }
     }
 
-    // The handlers don't hold a strong reference to the choice and it is freed with its window.
+    // Handlers must not hold the choice strongly, so it is freed with its window.
     fn connect_switch(&self) {
         let weak = WeakChoice::from(self);
         self.switch.connect_active_notify(move |_| {
@@ -198,8 +190,8 @@ impl WeakChoice {
 mod imp {
     use super::*;
 
-    // Gives an image the height its width requires. A scrolled page gives each child its minimum
-    // height, and the minimum of a shrinkable image is only its size request.
+    // A scrolled page gives each child its minimum height, and a shrinkable image's minimum is only
+    // its size request.
     #[derive(Debug, Default)]
     pub struct AspectLayout;
 
@@ -279,7 +271,6 @@ fn on_style_change(owner: &impl IsA<gtk::Widget>, redraw: impl Fn() + 'static) {
     });
 }
 
-/// Small image of layout `id` for a list of layouts. Follows the light or dark style.
 pub(crate) fn picture(id: &'static str) -> adw::Clamp {
     let picture = gtk::Picture::new();
     frame(&picture);
@@ -291,7 +282,6 @@ pub(crate) fn picture(id: &'static str) -> adw::Clamp {
             show_picture(&picture, id);
         }
     });
-    // Align the image with the start of the text, in a row wider than the image.
     adw::Clamp::builder()
         .maximum_size(THUMBNAIL_MAX)
         .tightening_threshold(THUMBNAIL_MAX)

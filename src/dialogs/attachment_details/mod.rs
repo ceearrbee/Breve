@@ -1,8 +1,6 @@
-//! Details pane of an attachment. Each row of [`crate::domain::attachment_details`] has a copy
-//! button. Actions are Save As, Open in Another App, Copy Link to Message and Show in Conversation.
-
 mod dialog;
 
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -14,11 +12,8 @@ use crate::matrix::RoomFile;
 
 pub(crate) use dialog::present;
 
-// Handler for Show in Conversation. It replaces the default, which opens the room, and receives
-// the event ID.
 type OnShow = Rc<dyn Fn(&str)>;
 
-/// The caller keeps this value and adds [`Self::widget`] or [`Self::scrolled`] to its layout.
 pub(crate) struct AttachmentDetails {
     root: gtk::Box,
     list: gtk::ListBox,
@@ -31,27 +26,18 @@ pub(crate) struct AttachmentDetails {
 impl AttachmentDetails {
     pub(crate) fn new() -> Rc<Self> {
         let list = crate::support::widgets::boxed_list();
-        list.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+        list.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Attachment details",
         ))]);
         let heading = gtk::Label::builder()
-            .label(gettextrs::gettext("Details"))
+            .label(gettext("Details"))
             .xalign(0.0)
             .css_classes(["heading"])
             .build();
-        let save = action_button(&gettextrs::gettext("_Save As…"), "document-save-symbolic");
-        let open = action_button(
-            &gettextrs::gettext("Open in _Another App"),
-            "document-open-symbolic",
-        );
-        let link = action_button(
-            &gettextrs::gettext("Copy _Link to Message"),
-            "edit-copy-symbolic",
-        );
-        let show = action_button(
-            &gettextrs::gettext("Show in _Conversation"),
-            "go-jump-symbolic",
-        );
+        let save = action_button(&gettext("_Save As…"), "document-save-symbolic");
+        let open = action_button(&gettext("Open in _Another App"), "document-open-symbolic");
+        let link = action_button(&gettext("Copy _Link to Message"), "edit-copy-symbolic");
+        let show = action_button(&gettext("Show in _Conversation"), "go-jump-symbolic");
         let actions = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
@@ -83,13 +69,10 @@ impl AttachmentDetails {
         pane
     }
 
-    /// The pane without a scroller or margins, for a parent that scrolls.
     pub(crate) fn widget(&self) -> &gtk::Widget {
         self.root.upcast_ref()
     }
 
-    /// The pane in a scroller with margins, for a sidebar or dialog. Call once: the pane can
-    /// have only one parent.
     pub(crate) fn scrolled(&self) -> gtk::ScrolledWindow {
         self.root.set_margin_top(12);
         self.root.set_margin_bottom(12);
@@ -102,13 +85,11 @@ impl AttachmentDetails {
             .build()
     }
 
-    /// Replaces the default Show in Conversation action. The handler must open the room itself.
-    /// The gallery uses it to close its dialog first.
+    /// The `on_show` handler must open the room itself.
     pub(crate) fn set_on_show(&self, on_show: impl Fn(&str) + 'static) {
         self.on_show.replace(Some(Rc::new(on_show)));
     }
 
-    /// `None` empties the pane.
     pub(crate) fn set_file(&self, room: &Room, file: Option<&RoomFile>) {
         self.list.remove_all();
         let Some(file) = file else {
@@ -126,9 +107,8 @@ impl AttachmentDetails {
         self.current.replace(Some((room.clone(), file.clone())));
     }
 
-    // A file that is still uploading has no message to link or show.
     fn set_sent(&self, sent: bool) {
-        let why = (!sent).then(|| gettextrs::gettext("Available once the file finishes sending."));
+        let why = (!sent).then(|| gettext("Available once the file finishes sending."));
         for button in [&self.link, &self.show] {
             button.set_sensitive(sent);
             button.set_tooltip_text(why.as_deref());
@@ -172,7 +152,7 @@ impl AttachmentDetails {
             async move { crate::chat::message_link(&room, event_id).await },
             |root, link| {
                 root.clipboard().set_text(&link);
-                crate::support::widgets::toast_near(root, &gettextrs::gettext("Link copied"));
+                crate::support::widgets::toast_near(root, &gettext("Link copied"));
             },
         );
     }
@@ -193,8 +173,7 @@ impl AttachmentDetails {
 
 pub(crate) fn show_message(room_id: &str, event_id: &str) {
     if let Some(app) = crate::application::instance() {
-        crate::support::generation::start_open();
-        app.open_room_and_jump(room_id, event_id);
+        app.open_message(room_id, event_id);
     }
 }
 
@@ -234,14 +213,14 @@ fn copy_button(title: &str, text: String) -> gtk::Button {
     copy.update_property(&[gtk::accessible::Property::Label(&label)]);
     copy.connect_clicked(move |button| {
         button.clipboard().set_text(&text);
-        crate::support::widgets::toast_near(button, &gettextrs::gettext("Copied"));
+        crate::support::widgets::toast_near(button, &gettext("Copied"));
     });
     copy
 }
 
 fn copy_label(title: &str) -> String {
     // Translators: {name} is a row title such as "Size".
-    gettextrs::gettext("Copy {name}").replace("{name}", title)
+    gettext("Copy {name}").replace("{name}", title)
 }
 
 #[cfg(test)]

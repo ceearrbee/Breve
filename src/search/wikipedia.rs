@@ -1,6 +1,3 @@
-//! `Wikipedia` `OpenSearch` provider (keyless). The API returns a 4-element
-//! array `[query, [titles], [descriptions], [urls]]`, which zips into results.
-
 use super::SearchResult;
 
 fn build_query_url(query: &str) -> String {
@@ -21,7 +18,6 @@ pub(super) fn results_page_url(query: &str) -> String {
 }
 
 fn parse(json: &str) -> Result<Vec<SearchResult>, String> {
-    // A description is often blank. A short array is valid.
     let (_query, titles, descriptions, urls): (String, Vec<String>, Vec<String>, Vec<String>) =
         serde_json::from_str(json).map_err(|error| error.to_string())?;
     Ok(titles

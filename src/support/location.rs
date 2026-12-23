@@ -1,17 +1,12 @@
-//! Device location from the location portal, as a `geo:` URI for an `m.location` message.
-//! The portal asks the user, and Breve keeps no location.
-
+use gettextrs::gettext;
 use std::time::Duration;
 
-// Longest wait for the user's answer to the portal.
 const START_TIMEOUT: Duration = Duration::from_secs(300);
 
-// Longest wait for the first location after the user allows it; GPS can be slow.
 const PLACE_LIMIT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PlaceFault {
-    /// No location portal, or no location service behind it.
     NoPortal,
     Refused,
     TimedOut,
@@ -21,29 +16,27 @@ pub(crate) enum PlaceFault {
 impl PlaceFault {
     pub(crate) fn words(self) -> String {
         match self {
-            Self::NoPortal => gettextrs::gettext(
+            Self::NoPortal => gettext(
                 "Location services aren't available. Turn on Location Services in system settings.",
             ),
-            Self::Refused => gettextrs::gettext("Permission to read location was denied."),
-            Self::TimedOut => gettextrs::gettext("Timed out waiting for location. Try again."),
-            Self::Busy => gettextrs::gettext("Already reading location."),
+            Self::Refused => gettext("Permission to read location was denied."),
+            Self::TimedOut => gettext("Timed out waiting for location. Try again."),
+            Self::Busy => gettext("Already reading location."),
         }
     }
 }
 
-/// The `geo:` URI, or `None` for coordinates out of range.
 pub(crate) fn geo_for(latitude: f64, longitude: f64) -> Option<String> {
     ((-90.0..=90.0).contains(&latitude) && (-180.0..=180.0).contains(&longitude))
         .then(|| format!("geo:{latitude:.6},{longitude:.6}"))
 }
 
-// Set while one reading runs. A second click waits for it.
+// A second click waits for the reading that runs.
 static READING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// One location reading at street accuracy. The portal session closes on every path.
 pub(crate) async fn current_place() -> Result<String, PlaceFault> {
     use std::sync::atomic::Ordering;
-    // Clears `READING` however the reading ends: answer, drop or panic.
+    // Clears `READING` however the reading ends, including drop or panic.
     struct Done;
     impl Drop for Done {
         fn drop(&mut self) {
@@ -60,7 +53,6 @@ pub(crate) async fn current_place() -> Result<String, PlaceFault> {
 #[cfg(unix)]
 fn fault_of_start(error: &ashpd::Error) -> PlaceFault {
     match error {
-        // The portal answers a denial with a response, canceled or other.
         ashpd::Error::Response(_) => PlaceFault::Refused,
         _ => PlaceFault::NoPortal,
     }
@@ -92,8 +84,7 @@ async fn first_place(
         .receive_location_updated()
         .await
         .map_err(|_| PlaceFault::NoPortal)?;
-    // The start waits on the user's answer. A portal that never answers ends here, and
-    // the caller still closes the session.
+    // A portal that never answers ends at the timeout, and the caller still closes the session.
     let started = tokio::time::timeout(
         START_TIMEOUT,
         proxy.start(
@@ -113,7 +104,6 @@ async fn first_place(
     geo_for(place.latitude(), place.longitude()).ok_or(PlaceFault::NoPortal)
 }
 
-// Windows has no location portal.
 #[cfg(windows)]
 async fn read_place() -> Result<String, PlaceFault> {
     Err(PlaceFault::NoPortal)

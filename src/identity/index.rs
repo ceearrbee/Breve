@@ -1,6 +1,3 @@
-//! Per-room table of identity key and mark per account. Lookups are synchronous and work with the
-//! member list closed.
-
 use matrix_sdk::Room;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -11,15 +8,12 @@ use crate::matrix::MemberInfo;
 #[derive(Default)]
 struct RoomIndex {
     key_of: HashMap<String, String>,
-    // Unique in the room (see [`super::room_marks`]).
     mark_of: HashMap<String, String>,
 }
 
 thread_local! {
     static ROOMS: RefCell<HashMap<String, RoomIndex>> = RefCell::new(HashMap::new());
-    // Rooms with a member load in flight, so two openers make one request.
     static LOADING: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
-    // Bumped when an answer changes, and drawing caches key on it.
     static GENERATION: crate::support::generation::Generation = const { crate::support::generation::Generation::new() };
     // Sign-out count, so a member load that began before a sign-out is dropped.
     static ACCOUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -42,8 +36,7 @@ fn bump() {
     GENERATION.with(crate::support::generation::Generation::bump);
 }
 
-/// Returns the key that surfaces color and group by, and the account's mark. An unknown account
-/// gives its bare ID and no mark. Called once per timeline row, so it builds no list.
+/// Called once per timeline row, so it builds no list.
 pub(crate) fn resolve(room_id: &str, user_id: &str) -> (String, String) {
     ROOMS.with(|rooms| {
         let rooms = rooms.borrow();
@@ -58,8 +51,6 @@ pub(crate) fn resolve(room_id: &str, user_id: &str) -> (String, String) {
     })
 }
 
-/// Fills the index from a member snapshot the caller already holds, and notifies windows. Skipped
-/// when nothing can group.
 pub(crate) fn adopt_members(room_id: &str, members: &[MemberInfo]) {
     if super::store::is_inert() {
         return;
@@ -114,7 +105,6 @@ pub(crate) fn identities_for(accounts: &[Account]) -> Vec<Identity> {
     )
 }
 
-/// Loads the room's members on the first call, unless nothing can group. Failure keeps bare IDs.
 pub(crate) fn ensure_room(room: &Room) {
     if super::store::is_inert() {
         return;
@@ -142,20 +132,18 @@ pub(crate) fn ensure_room(room: &Room) {
         LOADING.with(|loading| loading.borrow_mut().remove(&room_id));
         match members {
             Ok(members) => adopt_members(&room_id, &members),
-            // Retried on the next read. The error holds no user data.
             Err(error) => tracing::debug!(%error, "failed to load room members"),
         }
     });
 }
 
-/// Drops every room's answer. Call it when a link, a keep-apart choice or the rule changes.
 pub(crate) fn invalidate() {
     ROOMS.with(|rooms| rooms.borrow_mut().clear());
     bump();
     crate::application::emit(crate::application::Signal::Identities);
 }
 
-/// Sign-out. The next account must not see this one's identities.
+/// Call on sign-out: the next account must not see this one's identities.
 pub(crate) fn forget_all() {
     ACCOUNT.with(|account| account.set(account.get().wrapping_add(1)));
     ROOMS.with(|rooms| rooms.borrow_mut().clear());

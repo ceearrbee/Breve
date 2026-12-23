@@ -7,6 +7,10 @@ use std::time::SystemTime;
 
 use gtk::gio;
 use gtk::prelude::*;
+use matrix_sdk::ruma::events::room::power_levels::{
+    RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
+};
+use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
 
 use crate::config::PKGDATADIR;
 
@@ -143,6 +147,14 @@ pub(crate) fn registered_app() -> adw::Application {
     app
 }
 
+/// The real application class, unregistered and off the session bus.
+pub(crate) fn breve_app() -> crate::application::MatrixClientApplication {
+    crate::application::MatrixClientApplication::new(
+        "io.github.ceearrbee.Breve.Test",
+        gio::ApplicationFlags::NON_UNIQUE,
+    )
+}
+
 /// [`crate::support::runtime::spawn_tokio`] for a test: a panic in `fut` fails the test.
 pub(crate) async fn on_runtime<T: Send + 'static>(
     fut: impl std::future::Future<Output = T> + Send + 'static,
@@ -196,7 +208,7 @@ pub(crate) fn load_app_style() {
     let Some(display) = gtk::gdk::Display::default() else {
         return;
     };
-    crate::application::apply_color_scheme(crate::settings::color_scheme());
+    crate::application::apply_color_scheme(crate::settings::COLOR_SCHEME.get());
     let provider = gtk::CssProvider::new();
     provider.load_from_string(&crate::appearance::base_css());
     gtk::style_context_add_provider_for_display(
@@ -223,15 +235,75 @@ pub(crate) fn mock_room() -> (
     matrix_sdk::Room,
 ) {
     let runtime = current_runtime();
-    let (server, room) = runtime.block_on(async {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server
-            .sync_joined_room(&client, matrix_sdk::ruma::room_id!("!sh:localhost"))
-            .await;
-        (server, room)
-    });
+    let (server, room) = runtime.block_on(mock_server_room(matrix_sdk::ruma::room_id!(
+        "!sh:localhost"
+    )));
     (runtime, server, room)
+}
+
+pub(crate) async fn mock_client() -> (
+    matrix_sdk::test_utils::mocks::MatrixMockServer,
+    matrix_sdk::Client,
+) {
+    let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    (server, client)
+}
+
+pub(crate) async fn mock_client_room(
+    id: &matrix_sdk::ruma::RoomId,
+) -> (
+    matrix_sdk::test_utils::mocks::MatrixMockServer,
+    matrix_sdk::Client,
+    matrix_sdk::Room,
+) {
+    let (server, client) = mock_client().await;
+    let room = server.sync_joined_room(&client, id).await;
+    (server, client, room)
+}
+
+pub(crate) async fn mock_server_room(
+    id: &matrix_sdk::ruma::RoomId,
+) -> (
+    matrix_sdk::test_utils::mocks::MatrixMockServer,
+    matrix_sdk::Room,
+) {
+    let (server, _, room) = mock_client_room(id).await;
+    (server, room)
+}
+
+pub(crate) fn power_levels(edit: impl FnOnce(&mut RoomPowerLevelsEventContent)) -> RoomPowerLevels {
+    let mut content = RoomPowerLevelsEventContent::new(&AuthorizationRules::V11);
+    edit(&mut content);
+    levels_of(content)
+}
+
+pub(crate) fn levels_of(content: RoomPowerLevelsEventContent) -> RoomPowerLevels {
+    RoomPowerLevels::new(
+        RoomPowerLevelsSource::Original(content),
+        &AuthorizationRules::V11,
+        Vec::new(),
+    )
+}
+
+pub(crate) fn room_file(kind: crate::matrix::FileKind) -> crate::matrix::RoomFile {
+    crate::matrix::RoomFile {
+        event_id: Some("$1:example.org".to_owned()),
+        sender: "Alice".to_owned(),
+        sender_id: "@alice:example.org".to_owned(),
+        timestamp_ms: 1_700_000_000_000,
+        kind,
+        file_name: String::new(),
+        mime: None,
+        size: None,
+        caption: None,
+        source: matrix_sdk::ruma::events::room::MediaSource::Plain("mxc://hs/a".into()),
+        thumbnail_source: None,
+        dimensions: None,
+        duration: None,
+        voice: false,
+        sticker: false,
+    }
 }
 
 pub(crate) async fn mock_joined_room(

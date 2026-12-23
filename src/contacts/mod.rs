@@ -1,4 +1,3 @@
-//! Nicknames and notes about other users, in global account data under our own event type.
 //! The spec has no such event. Other users can't read it, but the homeserver stores it unencrypted.
 
 use std::cell::RefCell;
@@ -18,12 +17,10 @@ pub(crate) struct ContactCard {
     pub(crate) nickname: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) note: Option<String>,
-    /// Sound-theme cue for this user's messages. See [`crate::shell::sound::CONTACT_SOUNDS`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) sound: Option<String>,
 }
 
-/// Cards by user ID. A card stays after you stop sharing a room with that user.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, EventContent)]
 #[ruma_event(type = "io.github.ceearrbee.contacts", kind = GlobalAccountData)]
 pub(crate) struct ContactsEventContent {
@@ -32,7 +29,6 @@ pub(crate) struct ContactsEventContent {
 }
 
 thread_local! {
-    // Synchronous copy for the widgets, backed by account data.
     static STORE: RefCell<Synced<ContactsEventContent>> = RefCell::default();
 }
 
@@ -66,7 +62,6 @@ pub(crate) fn note(user_id: &str) -> Option<String> {
     })
 }
 
-/// `None` means the general cue, also for a stored name this build doesn't offer.
 pub(crate) fn sound(user_id: &str) -> Option<String> {
     cards(|cards| {
         cards
@@ -81,8 +76,7 @@ pub(crate) fn card(user_id: &str) -> ContactCard {
     cards(|cards| cards.get(user_id).cloned().unwrap_or_default())
 }
 
-/// Sets and persists the card, then notifies windows. Empty fields, and an empty card, are
-/// removed. Returns `false` while the cards haven't loaded.
+/// Empty fields and an empty card are removed. Returns `false` while the cards haven't loaded.
 #[must_use]
 pub(crate) fn set_card(user_id: &str, nickname: &str, note: &str, sound: Option<&str>) -> bool {
     let saved = account_data::edit(&STORE, "contact cards", |content| {
@@ -103,7 +97,6 @@ fn resolved_name(cards: &BTreeMap<String, ContactCard>, user_id: &str, fallback:
         .map_or_else(|| fallback.to_owned(), ToOwned::to_owned)
 }
 
-// Trims the fields into `cards`. An empty field becomes `None`, and an empty card is removed.
 fn apply_edit(
     cards: &mut BTreeMap<String, ContactCard>,
     user_id: &str,

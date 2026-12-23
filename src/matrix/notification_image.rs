@@ -15,12 +15,10 @@ fn wanted_from(show_content: bool, show_images: bool) -> bool {
     show_content && show_images
 }
 
-// Byte cap for images sent to the notification server. Thumbnails are 256 px, but an encrypted
-// source ignores the requested format and the SDK returns the whole file, whose size any room
-// member chose.
+// Byte cap for images sent to the notification server. An encrypted source ignores the requested
+// thumbnail format and the SDK returns the whole file, whose size any room member chose.
 const NOTICE_IMAGE_MAX_BYTES: usize = 2 * 1024 * 1024;
 
-/// `bytes` if they are within the budget and declare a size under the decode cap.
 pub(super) async fn usable(bytes: Option<Vec<u8>>) -> Option<Vec<u8>> {
     let bytes = bytes.filter(|bytes| bytes.len() <= NOTICE_IMAGE_MAX_BYTES)?;
     crate::support::image_size::decodable_size_async(&bytes)

@@ -1,6 +1,4 @@
-//! Lists of the catch-up page, fed by the buddy list's unread model and the session mention log,
-//! collapsed per room by [`digest`]. Rows are derived in one pass per sync burst.
-
+use gettextrs::gettext;
 use std::collections::{HashMap, HashSet};
 
 use adw::subclass::prelude::*;
@@ -10,12 +8,12 @@ use gtk::prelude::*;
 use super::digest::{self, FeedRoom};
 use crate::domain::call_notice::{mark_description, mark_label, CallMark};
 use crate::models::{MentionObject, RoomObject, Roster};
+use crate::roster::row::badge_text;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Mention {
     pub sender: String,
     pub body: String,
-    /// An `m.emote` message, shown as "* name action".
     pub emote: bool,
 }
 
@@ -80,13 +78,6 @@ mod imp {
                 .bind("avatar", &*self.avatar, "custom-image")
                 .sync_create()
                 .build();
-            self.bindings
-                .bind("unread-count", &*self.badge_label, "label")
-                .transform_to(|_, count: u32| {
-                    Some(crate::roster::row::badge_text(count).to_value())
-                })
-                .sync_create()
-                .build();
         }
 
         fn dispose(&self) {
@@ -146,7 +137,6 @@ impl FeedRow {
             room.unread_count(),
             &stamp(room.last_ts()),
         );
-        // The list row takes focus and carries the accessible text. Skip unchanged text.
         let holder = self.parent().and_downcast::<gtk::ListBoxRow>();
         let said = (
             holder.as_ref().map(|holder| holder.as_ptr() as usize),
@@ -226,6 +216,11 @@ impl FeedRow {
         let imp = self.imp();
         let mark = CallMark::of(room.call_count(), !room.partner_call().is_empty());
         let (icon, line) = match mark {
+            _ if !crate::settings::ROSTER_CALL_MARK.get() => {
+                imp.call_mark.set_visible(false);
+                imp.call_label.set_visible(false);
+                return;
+            }
             CallMark::None => {
                 imp.call_mark.set_visible(false);
                 imp.call_label.set_visible(false);
@@ -266,14 +261,18 @@ impl FeedRow {
         let imp = self.imp();
         let loud = room.has_mention() && !room.is_muted();
         imp.mention_bar.set_visible(loud);
-        let classes: &[&str] = if room.unread_count() == 0 {
-            &["unread-badge", "dot"]
+        let count = room.unread_count();
+        let (classes, label): (&[&str], String) = if !crate::settings::ROSTER_UNREAD_COUNT.get() {
+            crate::roster::row::countless_badge(loud)
+        } else if count == 0 {
+            (&["unread-badge", "dot"], badge_text(0))
         } else if loud {
-            &["unread-badge", "numeric", "mention"]
+            (&["unread-badge", "numeric", "mention"], badge_text(count))
         } else {
-            &["unread-badge", "numeric"]
+            (&["unread-badge", "numeric"], badge_text(count))
         };
         imp.badge_label.set_css_classes(classes);
+        imp.badge_label.set_label(&label);
     }
 }
 
@@ -286,7 +285,7 @@ pub(crate) fn stamp(last_ts: u64) -> String {
 }
 
 fn row_name(room: &RoomObject) -> String {
-    if room.is_direct() {
+    if room.is_direct() || !crate::settings::ROSTER_SPACE_NAME.get() {
         room.display_name()
     } else {
         feed_name(&room.display_name(), &room.parent_space_name())
@@ -300,7 +299,6 @@ fn feed_name(name: &str, space: &str) -> String {
     format!("{space} / {name}")
 }
 
-/// An action renders as italic "* name action", with no name before it.
 pub(crate) fn mention_markup(mention: &Mention) -> String {
     let words = glib::markup_escape_text(&crate::models::one_line(&mention.body));
     if mention.emote {
@@ -315,7 +313,7 @@ pub(crate) fn mention_markup(mention: &Mention) -> String {
 fn row_description(has_mention: bool, unread: u32, time: &str) -> String {
     let mut parts = Vec::new();
     if has_mention {
-        parts.push(gettextrs::gettext("A message here mentions you."));
+        parts.push(gettext("A message here mentions you."));
     }
     if unread > 0 {
         parts.push(crate::support::i18n::ngettext(
@@ -325,7 +323,7 @@ fn row_description(has_mention: bool, unread: u32, time: &str) -> String {
         ));
     }
     if !time.is_empty() {
-        parts.push(gettextrs::gettext("Last message {time}.").replace("{time}", time));
+        parts.push(gettext("Last message {time}.").replace("{time}", time));
     }
     parts.join(" ")
 }
@@ -335,7 +333,6 @@ pub(crate) fn feed_room(room: &RoomObject) -> FeedRoom {
         id: room.room_id(),
         // Fold once per room here, outside the comparator.
         name: crate::support::casefold::key(&room.display_name()),
-        // The room holds only unread mentions, while the mention log also keeps read ones.
         has_mention: room.has_mention() || room.mention_count() > 0,
         unread: room.unread_count().max(u32::from(room.has_unread())),
         mentions: room.mention_count(),
@@ -345,7 +342,6 @@ pub(crate) fn feed_room(room: &RoomObject) -> FeedRoom {
     }
 }
 
-/// Unread conversations plus rooms the mention log names. [`digest::rank_feed`] merges duplicates.
 pub(crate) fn candidates(
     unread: &gtk::FilterListModel,
     mentions: &gio::ListStore,
@@ -359,8 +355,8 @@ pub(crate) fn candidates(
             .filter_map(Result::ok)
             .map(|mention| FeedRoom {
                 id: mention.room_id(),
-                // No count, name or read state here. The collapse reads them from the
-                // unread model. A room with no count is dropped.
+                // No count, name or read state here: the collapse reads them from the unread model,
+                // and a room with no count is dropped.
                 unread: 0,
                 last_ts: mention.timestamp_ms(),
                 ..FeedRoom::default()
@@ -382,13 +378,11 @@ pub(crate) fn newest_mentions(mentions: &gio::ListStore) -> HashMap<String, Ment
     newest
 }
 
-/// Rooms in rank order, each the buddy list's own object. Totals count before the cap.
 #[derive(Debug, Default)]
 pub(crate) struct Lists {
     pub direct_rooms: Vec<RoomObject>,
     pub rooms: Vec<RoomObject>,
     pub muted: Vec<RoomObject>,
-    /// Before the cap.
     pub muted_total: usize,
     pub waits: bool,
     pub overflow: bool,
@@ -601,7 +595,7 @@ mod tests {
         room.set_partner_status("not for a room");
         let row = FeedRow::for_room(&room, None);
         let imp = row.imp();
-        assert_eq!(imp.name_label.label(), "Study group / Reading");
+        assert_eq!(imp.name_label.label(), "Reading");
         assert!(!imp.status_label.get_visible());
         assert_eq!(
             imp.call_mark.icon_name().as_deref(),
@@ -639,6 +633,44 @@ mod tests {
             row.imp().preview_label.label(),
             "<b>Alice</b>: are you there?"
         );
+    }
+
+    #[test]
+    fn count_change_updates_badge() {
+        skip_without_gtk!();
+        let room = glib::Object::new::<RoomObject>();
+        room.set_unread_count(2u32);
+        let row = FeedRow::for_room(&room, None);
+        assert_eq!(row.imp().badge_label.label(), "2");
+        room.set_unread_count(5u32);
+        assert_eq!(row.imp().badge_label.label(), "5");
+    }
+
+    #[test]
+    fn marks_off_hide_call_space_count() {
+        if !crate::test_support::use_build_schema() {
+            return;
+        }
+        skip_without_gtk!();
+        crate::settings::ROSTER_CALL_MARK.set(false);
+        crate::settings::ROSTER_SPACE_NAME.set(false);
+        crate::settings::ROSTER_UNREAD_COUNT.set(false);
+        let room = glib::Object::new::<RoomObject>();
+        room.set_display_name("Reading");
+        room.set_parent_space_name("Study group");
+        room.set_call_count(3u32);
+        room.set_unread_count(2u32);
+        let row = FeedRow::for_room(&room, None);
+        let imp = row.imp();
+        assert_eq!(imp.name_label.label(), "Reading");
+        assert!(!imp.call_mark.get_visible());
+        assert!(!imp.call_label.get_visible());
+        assert!(imp.badge_label.has_css_class("dot"));
+        assert_eq!(imp.badge_label.label(), crate::roster::row::badge_text(0));
+
+        room.set_has_mention(true);
+        assert_eq!(imp.badge_label.label(), "@");
+        assert!(imp.badge_label.has_css_class("mention"));
     }
 
     #[test]

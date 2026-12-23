@@ -17,7 +17,6 @@ impl Preset {
         }
     }
 
-    /// Unknown values give `Plain`.
     pub(crate) fn from_key(value: &str) -> Preset {
         match value {
             "grouped" => Preset::Grouped,
@@ -27,7 +26,6 @@ impl Preset {
         }
     }
 
-    /// `None` for `Custom`.
     pub(crate) fn toggles(self) -> Option<Toggles> {
         match self {
             Preset::Plain => Some(Toggles::PLAIN),
@@ -60,8 +58,7 @@ impl Toggles {
         auto_scale: false,
     };
 
-    /// `group_by_space` stays off in every preset. The user chooses the spaces tree
-    /// separately.
+    /// `group_by_space` stays off in every preset, as the user chooses it separately.
     pub(crate) const GROUPED: Toggles = Toggles {
         home_surface: true,
         land_on_home: false,
@@ -88,16 +85,13 @@ impl Toggles {
     }
 }
 
-/// Effect of the `group-rooms-by-space` toggle on the buddy list layout. On selects the
-/// spaces tree, off restores the earlier layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LayoutChange {
     pub layout: crate::settings::RosterLayout,
-    /// Layout to save as the earlier one; `None` keeps the saved one.
+    /// `None` keeps the saved one.
     pub remember: Option<crate::settings::RosterLayout>,
 }
 
-/// `None` when nothing changes. The caller then skips the settings write.
 pub(crate) fn layout_for_group_toggle(
     enabled: bool,
     current: crate::settings::RosterLayout,
@@ -118,23 +112,20 @@ pub(crate) fn layout_for_group_toggle(
     }
 }
 
-/// Buddy list stages, in the order a divider drag steps through them.
+/// In the order a divider drag steps through them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Collapse {
     #[default]
     List,
     Names,
-    /// Avatars only, beside the icon strip.
     IconStrip,
-    /// Buddy list hidden. The docked conversation fills the window.
     Away,
 }
 
-/// Measured widths that a divider drag is compared against. Zero or out-of-order values
-/// mean "not measured", and nothing snaps.
+/// Zero or out-of-order values mean "not measured", and nothing snaps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CollapseWidths {
-    /// Width of the icon strip alone. [`Collapse::Away`] hides it too, so it is not a stage.
+    /// [`Collapse::Away`] hides it too, so it is not a stage.
     pub icon_strip: i32,
     pub icons_min_width: i32,
     pub names_min_width: i32,
@@ -149,7 +140,6 @@ impl CollapseWidths {
             && self.list_min_width > self.names_min_width
     }
 
-    // `None` for a stage with no column of its own.
     const fn min_width_of(self, collapse: Collapse) -> Option<i32> {
         match collapse {
             Collapse::List => Some(self.list_min_width),
@@ -208,14 +198,10 @@ impl Collapse {
         }
     }
 
-    /// True for `List`, `Names` and `IconStrip`. The last two use the same column at a
-    /// smaller width.
     pub(crate) fn is_showing_list(self) -> bool {
         matches!(self, Collapse::List | Collapse::Names | Collapse::IconStrip)
     }
 
-    /// True if this stage shows less of the buddy list than `other`.
-    /// The direction sets the order in which the GTK widgets and the divider move.
     pub(crate) fn is_narrower_than(self, other: Collapse) -> bool {
         self.rank() < other.rank()
     }
@@ -238,22 +224,16 @@ impl Collapse {
     }
 }
 
-// Pixels above a minimum width where a stage gives way. A `Gtk.Paned` never allocates its
-// child below the minimum, which puts the trigger above it.
+// A `Gtk.Paned` never allocates its child below the minimum, so the trigger sits above it.
 const ICON_STRIP_GRAB: i32 = 24;
 
-// Pixels beyond `ICON_STRIP_GRAB` needed to bring a stage back. The gap adds hysteresis.
-// No position both collapses and expands.
+// The gap adds hysteresis, so no position both collapses and expands.
 const ICON_STRIP_RELEASE: i32 = 16;
 
 // Pixels inside the icon strip a drag must go to hide the buddy list.
 const AWAY_GRAB: i32 = 16;
 
-/// Collapse requested by a divider at `position`, given the measured `widths`.
-///
-/// Walks every stage the position crosses. One drag can pass several stages at once.
-/// A stage narrows inside the grab range above its minimum and widens only past the
-/// release range.
+/// One drag can cross several stages at once.
 pub(crate) fn snap_collapse(position: i32, widths: CollapseWidths, current: Collapse) -> Collapse {
     if !widths.measured() {
         return current;
@@ -275,8 +255,7 @@ pub(crate) fn snap_collapse(position: i32, widths: CollapseWidths, current: Coll
     collapse
 }
 
-// Divider width below which `collapse` gives way. The avatars stage gives way only past
-// the icon strip, which keeps a short drag from hiding the buddy list. Never below 1.
+// The avatars stage gives way only past the icon strip, so a short drag can't hide the buddy list.
 fn grab_edge(collapse: Collapse, widths: CollapseWidths) -> i32 {
     match collapse {
         Collapse::IconStrip => (widths.icon_strip - AWAY_GRAB).max(1),
@@ -286,8 +265,6 @@ fn grab_edge(collapse: Collapse, widths: CollapseWidths) -> i32 {
     }
 }
 
-// Divider width at which `collapse` comes back. The icon strip returns once the pointer
-// is as wide as the strip.
 fn release_edge(collapse: Collapse, widths: CollapseWidths) -> i32 {
     match collapse {
         Collapse::IconStrip => widths.icon_strip,
@@ -297,9 +274,6 @@ fn release_edge(collapse: Collapse, widths: CollapseWidths) -> i32 {
     }
 }
 
-/// Divider position for `collapse` with the pointer at `position`. List and names follow
-/// the pointer. Avatars follow it outward and hold their width against an inward drag.
-/// Away has no width.
 pub(crate) fn drag_divider(collapse: Collapse, widths: CollapseWidths, position: i32) -> i32 {
     match collapse {
         Collapse::List | Collapse::Names => position,
@@ -308,8 +282,7 @@ pub(crate) fn drag_divider(collapse: Collapse, widths: CollapseWidths, position:
     }
 }
 
-/// With `auto_scale` on, a narrow window shows no more than the names and a wider window
-/// restores `choice`. Window width never sets or clears [`Collapse::Away`].
+/// Window width never sets or clears [`Collapse::Away`].
 pub(crate) fn collapse_for_width(choice: Collapse, narrow: bool, auto_scale: bool) -> Collapse {
     if choice == Collapse::Away || !(narrow && auto_scale) {
         return choice;
@@ -317,8 +290,7 @@ pub(crate) fn collapse_for_width(choice: Collapse, narrow: bool, auto_scale: boo
     choice.at_most(Collapse::Names)
 }
 
-/// Migration for installs without the `roster-collapse` key. `hidden` wins, and the names
-/// stage has no equivalent.
+/// Migration for installs without the `roster-collapse` key.
 pub(crate) fn collapse_of_settings(collapsed: bool, hidden: bool) -> Collapse {
     match (hidden, collapsed) {
         (true, _) => Collapse::Away,
@@ -327,8 +299,7 @@ pub(crate) fn collapse_of_settings(collapsed: bool, hidden: bool) -> Collapse {
     }
 }
 
-/// Returns `(collapsed, hidden)`, the older switches kept in sync with `roster-collapse`
-/// for older installs.
+/// `(collapsed, hidden)`, the older switches, kept in sync for older installs.
 pub(crate) fn settings_of_collapse(collapse: Collapse) -> (bool, bool) {
     match collapse {
         Collapse::List => (false, false),
@@ -337,8 +308,7 @@ pub(crate) fn settings_of_collapse(collapse: Collapse) -> (bool, bool) {
     }
 }
 
-/// `saved` is the last buddy list width, and only the list stage reads it. Each stage sits
-/// clear of its grab range, and the avatars stage sits at its minimum width.
+/// `saved` is the last buddy list width. Each stage sits clear of its grab range.
 pub(crate) fn divider_for(collapse: Collapse, widths: CollapseWidths, saved: i32) -> i32 {
     match collapse {
         Collapse::List => expanded_position(saved, widths.list_min_width),
@@ -348,7 +318,6 @@ pub(crate) fn divider_for(collapse: Collapse, widths: CollapseWidths, saved: i32
     }
 }
 
-// Saved width, clamped out of the range that collapses the list.
 fn expanded_position(saved: i32, min_width: i32) -> i32 {
     saved.max(min_width + ICON_STRIP_GRAB + ICON_STRIP_RELEASE)
 }

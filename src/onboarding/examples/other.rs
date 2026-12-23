@@ -1,6 +1,5 @@
-//! Tour examples for users, encryption, notifications, customizing Breve, Matrix terms and help.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::{open_menu, padded, sized, text};
 use crate::shell::samples;
@@ -8,14 +7,14 @@ use crate::shell::samples;
 pub(crate) fn people() -> gtk::Widget {
     let column = padded(gtk::Orientation::Vertical, 8);
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let name = gettextrs::gettext("Priya Shah");
+    let name = gettext("Priya Shah");
     top.append(&adw::Avatar::new(56, Some(&name), true));
     let words = gtk::Box::new(gtk::Orientation::Vertical, 2);
     words.set_valign(gtk::Align::Center);
     words.append(&text(&name, &["title-4"]));
     words.append(&text("@priya:example.org", &["caption", "dimmed"]));
     words.append(&text(
-        &format!("🌱 {}", gettextrs::gettext("Back on Monday")),
+        &format!("🌱 {}", gettext("Back on Monday")),
         &["caption"],
     ));
     top.append(&words);
@@ -24,18 +23,9 @@ pub(crate) fn people() -> gtk::Widget {
     list.add_css_class("boxed-list");
     list.set_selection_mode(gtk::SelectionMode::None);
     for (title, value) in [
-        (
-            gettextrs::gettext("Nickname"),
-            gettextrs::gettext("Priya from design"),
-        ),
-        (
-            gettextrs::gettext("Note"),
-            gettextrs::gettext("We met at the spring meetup."),
-        ),
-        (
-            gettextrs::gettext("Rooms in common"),
-            gettextrs::gettext("Book Club, Work"),
-        ),
+        (gettext("Nickname"), gettext("Priya from design")),
+        (gettext("Note"), gettext("We met at the spring meetup.")),
+        (gettext("Rooms in common"), gettext("Book Club, Work")),
     ] {
         list.append(
             &adw::ActionRow::builder()
@@ -51,18 +41,15 @@ pub(crate) fn people() -> gtk::Widget {
 pub(crate) fn encryption() -> gtk::Widget {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    bar.set_margin_top(10);
-    bar.set_margin_bottom(4);
+    bar.set_margin_top(4);
+    bar.set_margin_bottom(10);
     bar.set_margin_start(12);
     let lock = gtk::Image::from_icon_name("channel-secure-symbolic");
     lock.add_css_class("breve-ink");
     bar.append(&lock);
-    bar.append(&text(
-        &gettextrs::gettext("Only participants in this conversation can read messages."),
-        &["caption"],
-    ));
-    column.append(&bar);
+    bar.append(&text(&gettext("Write an encrypted message…"), &["dimmed"]));
     column.append(&samples::conversation(&samples::CONVERSATION[..2]));
+    column.append(&bar);
     sized(&column)
 }
 
@@ -71,24 +58,16 @@ pub(crate) fn notifications() -> gtk::Widget {
     list.add_css_class("boxed-list");
     list.set_selection_mode(gtk::SelectionMode::None);
     for (title, subtitle, on) in [
+        (gettext("Direct messages"), gettext("Every message"), true),
+        (gettext("Rooms"), gettext("Only mentions"), true),
         (
-            gettextrs::gettext("Direct messages"),
-            gettextrs::gettext("Every message"),
+            gettext("Mention sound"),
+            gettext("Play a sound when mentioned"),
             true,
         ),
         (
-            gettextrs::gettext("Rooms"),
-            gettextrs::gettext("Only mentions"),
-            true,
-        ),
-        (
-            gettextrs::gettext("Mention sound"),
-            gettextrs::gettext("Play a sound when mentioned"),
-            true,
-        ),
-        (
-            gettextrs::gettext("Notification keywords"),
-            gettextrs::gettext("slides, Thursday"),
+            gettext("Notification keywords"),
+            gettext("slides, Thursday"),
             false,
         ),
     ] {
@@ -111,7 +90,6 @@ pub(crate) fn notifications() -> gtk::Widget {
 
 const PICTURE_SLOT: i32 = 200;
 
-/// The four layouts with an image each, and the skins, each with a short description.
 pub(crate) fn make_it_yours() -> gtk::Widget {
     let column = padded(gtk::Orientation::Vertical, 10);
     let list = gtk::ListBox::new();
@@ -123,7 +101,6 @@ pub(crate) fn make_it_yours() -> gtk::Widget {
             .subtitle(layout.body())
             .activatable(false)
             .build();
-        // One width for every image keeps the text of each row lined up.
         let slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
         slot.set_width_request(PICTURE_SLOT);
         slot.set_valign(gtk::Align::Center);
@@ -140,9 +117,9 @@ pub(crate) fn make_it_yours() -> gtk::Widget {
         .row_spacing(2)
         .build();
     for (index, (skin, look)) in [
-        ("Breve", gettextrs::gettext("Rounded with motion")),
-        ("GNOME", gettextrs::gettext("Native GNOME style")),
-        ("Aero", gettextrs::gettext("Windows 7 glass")),
+        ("Breve", gettext("Rounded with motion")),
+        ("GNOME", gettext("Native GNOME style")),
+        ("Aero", gettext("Windows 7 glass")),
     ]
     .into_iter()
     .enumerate()
@@ -160,36 +137,31 @@ pub(crate) fn make_it_yours() -> gtk::Widget {
     sized(&samples::framed(&column))
 }
 
-/// Matrix terms with their meanings. This one is text to read and a screen reader reads it,
-/// unlike the other examples.
 pub(crate) fn words() -> gtk::Widget {
     let list = gtk::ListBox::new();
     list.add_css_class("boxed-list");
     list.set_selection_mode(gtk::SelectionMode::None);
     for (term, meaning) in [
+        (gettext("Room"), gettext("A group conversation.")),
         (
-            gettextrs::gettext("Room"),
-            gettextrs::gettext("A group conversation."),
+            gettext("Space"),
+            gettext("A collection of rooms, such as for a team or club."),
         ),
         (
-            gettextrs::gettext("Space"),
-            gettextrs::gettext("A collection of rooms, such as for a team or club."),
+            gettext("Direct message"),
+            gettext("A private one-on-one conversation."),
         ),
         (
-            gettextrs::gettext("Direct message"),
-            gettextrs::gettext("A private one-on-one conversation."),
+            gettext("Homeserver"),
+            gettext("The server hosting your account, such as matrix.org."),
         ),
         (
-            gettextrs::gettext("Homeserver"),
-            gettextrs::gettext("The server hosting your account, such as matrix.org."),
+            gettext("Recovery key"),
+            gettext("A secret key that unlocks your encrypted history on new devices."),
         ),
         (
-            gettextrs::gettext("Recovery key"),
-            gettextrs::gettext("A secret key that unlocks your encrypted history on new devices."),
-        ),
-        (
-            gettextrs::gettext("Verify"),
-            gettextrs::gettext("Confirm that a device belongs to you or someone you trust."),
+            gettext("Verify"),
+            gettext("Confirm that a device belongs to you or someone you trust."),
         ),
     ] {
         let row = adw::ActionRow::builder()
@@ -206,11 +178,11 @@ pub(crate) fn words() -> gtk::Widget {
 pub(crate) fn help() -> gtk::Widget {
     open_menu(
         "open-menu-symbolic",
-        &gettextrs::gettext("Main menu"),
+        &gettext("Main menu"),
         &[
-            ("system-users-symbolic", gettextrs::gettext("Profiles…")),
-            ("emblem-system-symbolic", gettextrs::gettext("Settings")),
-            ("help-about-symbolic", gettextrs::gettext("Help")),
+            ("system-users-symbolic", gettext("Profiles…")),
+            ("emblem-system-symbolic", gettext("Settings")),
+            ("help-about-symbolic", gettext("Help")),
         ],
     )
 }

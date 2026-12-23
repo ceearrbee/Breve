@@ -1,8 +1,7 @@
 use super::*;
 
 impl super::TimelineItemObject {
-    /// Markdown of the formatted body so an edit keeps its formatting, or the plain body if there
-    /// is none. Rendering takes `html_source`, which is why this reads the HTML from the SDK item.
+    /// Reads the HTML from the SDK item, as rendering takes `html_source`.
     pub(crate) fn edit_text(&self) -> String {
         let html = self.imp().item.borrow().as_ref().and_then(|item| {
             item.as_event()
@@ -13,7 +12,6 @@ impl super::TimelineItemObject {
             .unwrap_or_else(|| self.body())
     }
 
-    /// Only text messages and emotes, with the text an edit starts from.
     pub(crate) fn typed_message(&self) -> Option<super::mapping::TypedMessage> {
         let msgtype = self.imp().item.borrow().as_ref().and_then(|item| {
             item.as_event()
@@ -22,13 +20,11 @@ impl super::TimelineItemObject {
         super::mapping::typed_message(&msgtype, self.edit_text())
     }
 
-    /// Pango markup of the body, computed on first read. Empty for plain text.
     pub(crate) fn rendered_markup(&self) -> String {
         self.ensure_markup_computed();
         self.body_markup()
     }
 
-    /// Markup with each spoiler shown. Empty if there is no spoiler.
     pub(crate) fn rendered_markup_revealed(&self) -> String {
         self.ensure_markup_computed();
         self.body_markup_revealed()
@@ -43,7 +39,6 @@ impl super::TimelineItemObject {
         }
     }
 
-    /// Quote as Pango markup. [`Self::rendered_markup`] holds the rest of the message.
     pub(crate) fn rendered_quote(&self) -> String {
         self.ensure_markup_computed();
         self.quote_markup()
@@ -54,7 +49,6 @@ impl super::TimelineItemObject {
         self.quote_markup_revealed()
     }
 
-    /// May be cut for a long message; [`Self::body`] stays complete, for copying.
     pub(crate) fn shown_body(&self) -> String {
         self.ensure_markup_computed();
         self.imp()
@@ -69,8 +63,7 @@ impl super::TimelineItemObject {
         self.imp().body_clamped.get()
     }
 
-    /// Renders the HTML of the SDK item again, for a new light, dark or contrast look. A redraw
-    /// drops the selection, so a row with the same colors draws nothing.
+    /// A redraw drops the selection.
     pub(crate) fn recolor(&self) {
         let imp = self.imp();
         let (bound, rendered) = (imp.row_binds.get() > 0, imp.markup_computed.get());
@@ -97,7 +90,6 @@ impl super::TimelineItemObject {
         imp.html_source.replace(html);
         self.clear_rendered_markup();
         imp.markup_computed.set(false);
-        // An item that no row shows renders at its next bind.
         if bound && before.is_none_or(|before| before != shown()) {
             self.set_revision(self.revision().wrapping_add(1));
         }
@@ -113,13 +105,11 @@ impl super::TimelineItemObject {
         imp.markup_computed.set(false);
     }
 
-    // Renders HTML to Pango markup, or links the plain body. Runs once, on first read.
     fn ensure_markup_computed(&self) {
         if self.imp().markup_computed.replace(true) {
             return;
         }
-        // Take the HTML. Nothing reads it after the render, and an edit sets it again.
-        // Change detection uses `edited_ms`, not this.
+        // Take the HTML. Nothing reads it after the render, and change detection uses `edited_ms`.
         let html = self.imp().html_source.take();
         let lead = self.imp().attachment_lead.borrow().clone();
         let capped = !self.imp().show_full.get();
@@ -140,13 +130,11 @@ impl super::TimelineItemObject {
             self.compute_plain_markup(&shown);
         }
         self.imp().body_clamped.set(clamped);
-        // Keep the HTML so the full message can render again if the user asks for it.
         if clamped {
             self.imp().html_source.replace(html);
         }
     }
 
-    // Splits the quote into a separate block. Returns whether a cap cut the message.
     fn compute_html_markup(&self, html: &str, capped: bool) -> bool {
         let render = |revealed| {
             if capped {
@@ -172,9 +160,6 @@ impl super::TimelineItemObject {
         clamped
     }
 
-    // The markup of a message with no HTML. A plain-text quote (`> the words`) becomes a separate
-    // block, as in the HTML path. Splitting here gives both paths one rule and keeps the quote
-    // marker out of links.
     fn compute_plain_markup(&self, plain: &str) {
         let (rest, quote, leads) = markup::strip_plain_quotes(plain);
         if quote.is_empty() {
@@ -188,9 +173,6 @@ impl super::TimelineItemObject {
         }
     }
 
-    // The escaped lead, then the caption with its links. `None` if there is no caption. The row
-    // then shows the plain line. `body` is the line as the row shows it. Returns whether a cap
-    // cut the caption.
     fn compute_attachment_markup(
         &self,
         body: &str,

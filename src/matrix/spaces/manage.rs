@@ -1,6 +1,3 @@
-//! Reads each room's members, bans, join rule, encryption and version for a space's Manage tab.
-//! Four rooms load at a time, and a large room fetches all its members.
-
 use std::collections::{BTreeMap, HashSet};
 
 use futures_util::StreamExt;
@@ -11,9 +8,7 @@ use crate::domain::space_manage::{BanFact, Mark, RoomFacts};
 
 const AT_ONCE: usize = 4;
 
-/// Joined rooms that are neither spaces nor direct messages, plus the count of other rooms the
-/// user isn't in. Any space admin can list a direct message, and Ban in All Rooms must not reach
-/// it.
+/// Any space admin can list a direct message, and Ban in All Rooms must not reach it.
 pub(crate) fn joined_rooms(
     client: &matrix_sdk::Client,
     ids: &HashSet<String>,
@@ -34,8 +29,6 @@ pub(crate) fn joined_rooms(
     (joined, not_in)
 }
 
-/// `full` fetches each member list from the homeserver, and otherwise the lists on this device are
-/// used.
 pub(crate) async fn manage_facts(rooms: Vec<Room>, full: bool) -> Vec<RoomFacts> {
     let mut facts: Vec<RoomFacts> = futures_util::stream::iter(rooms)
         .map(|room| async move { room_facts(&room, full).await })
@@ -46,7 +39,6 @@ pub(crate) async fn manage_facts(rooms: Vec<Room>, full: bool) -> Vec<RoomFacts>
     facts
 }
 
-/// Reads power levels from this device, no request.
 pub(crate) async fn can_ban_in_any(rooms: &[Room]) -> bool {
     for room in rooms {
         if room
@@ -90,7 +82,6 @@ async fn room_facts(room: &Room, full: bool) -> RoomFacts {
                 ToOwned::to_owned,
             );
         let level = super::super::power::flatten(member.power_level());
-        // The user's own account is here too, but nobody can ban themselves.
         if level >= own_level {
             outranks.insert(user.clone());
         }
@@ -137,7 +128,6 @@ pub(crate) struct BanOutcome {
     pub undeleted: usize,
 }
 
-/// Bans one room at a time through `matrix::moderation`, the one path of all moderation actions.
 pub(crate) async fn ban_in_rooms(
     client: &matrix_sdk::Client,
     user: &str,
@@ -186,8 +176,7 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_failed_member_list_not_read() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id!("!r:localhost")).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id!("!r:localhost")).await;
         server.mock_get_members().error500().mount().await;
         let facts = super::room_facts(&room, true).await;
         assert!(!facts.members_read);
@@ -196,8 +185,7 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_ban_refuses_bad_ids() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         let rooms = vec!["not a room id".to_owned(), "!unknown:localhost".to_owned()];
         let outcome = super::ban_in_rooms(&client, "@bob:localhost", &rooms, None, false).await;
         assert_eq!(outcome.refused, rooms);
@@ -240,11 +228,8 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_own_account_cannot_be_banned() {
         use matrix_sdk::ruma::events::room::member::{MembershipState, RoomMemberEventContent};
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
-        let room = server
-            .sync_joined_room(&client, room_id!("!r:localhost"))
-            .await;
+        let (server, client, room) =
+            crate::test_support::mock_client_room(room_id!("!r:localhost")).await;
         let own = client.user_id().expect("signed in").to_owned();
         let joined = matrix_sdk_test::event_factory::EventFactory::new()
             .room(room_id!("!r:localhost"))
@@ -259,8 +244,7 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_page_load_fetches_no_members() {
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id!("!r:localhost")).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id!("!r:localhost")).await;
         server
             .mock_get_members()
             .ok(Vec::new())

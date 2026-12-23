@@ -1,13 +1,8 @@
-//! Makes a `data-mx-color` from another client readable on the user's message surface.
-//! [`readable`] keeps the hue and mixes toward white or black until the contrast reaches 3.
-
 use gtk::pango;
 
 // WCAG contrast ratio for large text. The AA ratio of 4.5 would change pure red on white.
 const TARGET: f64 = 3.0;
-// Lightest message surface in the dark scheme (a bubble), the hardest case.
 const DARK_SURFACE: Rgb = Rgb(0.19, 0.19, 0.20);
-// Darkest message surface in the light scheme.
 const LIGHT_SURFACE: Rgb = Rgb(0.92, 0.92, 0.93);
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -1,6 +1,4 @@
-//! Add Existing Rooms and Add Existing Space. Pick joined rooms or spaces that aren't in the
-//! space yet. Each one is added with `m.space.child` and `m.space.parent`.
-
+use gettextrs::gettext;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -9,7 +7,6 @@ use adw::prelude::*;
 use crate::matrix::SpaceCandidate as Candidate;
 use crate::support::check_list::CheckList;
 
-/// Returns candidates sorted by name, excluding the space itself, its current children and DMs.
 pub(crate) fn candidates(
     rooms: Vec<Candidate>,
     space_id: &str,
@@ -27,11 +24,11 @@ pub(crate) fn candidates(
 
 pub(crate) fn action_label(count: usize, spaces: bool) -> String {
     let label = match (spaces, count) {
-        (_, 0) => gettextrs::gettext("Add"),
-        (false, 1) => gettextrs::gettext("Add 1 Room"),
-        (false, _) => gettextrs::gettext("Add {count} Rooms"),
-        (true, 1) => gettextrs::gettext("Add 1 Space"),
-        (true, _) => gettextrs::gettext("Add {count} Spaces"),
+        (_, 0) => gettext("Add"),
+        (false, 1) => gettext("Add 1 Room"),
+        (false, _) => gettext("Add {count} Rooms"),
+        (true, 1) => gettext("Add 1 Space"),
+        (true, _) => gettext("Add {count} Spaces"),
     };
     label.replace("{count}", &count.to_string())
 }
@@ -45,9 +42,9 @@ pub(crate) fn existing_child_ids(
 ) {
     let name = crate::matrix::room_label(space);
     let title = if spaces {
-        gettextrs::gettext("Add Spaces to {space}")
+        gettext("Add Spaces to {space}")
     } else {
-        gettextrs::gettext("Add Rooms to {space}")
+        gettext("Add Rooms to {space}")
     }
     .replace("{space}", &name);
     let form = crate::support::dialog::Form::new(&title, "", &action_label(0, spaces));
@@ -55,7 +52,7 @@ pub(crate) fn existing_child_ids(
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::new();
     let search = gtk::SearchEntry::builder()
-        .placeholder_text(gettextrs::gettext("Search"))
+        .placeholder_text(gettext("Search"))
         .margin_bottom(6)
         .build();
     page.add(&group);
@@ -94,14 +91,14 @@ pub(crate) fn existing_child_ids(
             group,
             move |_, all| {
                 let Ok(all) = all else {
-                    group.add(&crate::support::widgets::note_row(&gettextrs::gettext(
+                    group.add(&crate::support::widgets::note_row(&gettext(
                         "Breve couldn't load the rooms and spaces.",
                     )));
                     return;
                 };
                 let list = candidates(all, &space_id, &existing_child_ids, spaces);
                 if list.is_empty() {
-                    group.add(&crate::support::widgets::note_row(&gettextrs::gettext(
+                    group.add(&crate::support::widgets::note_row(&gettext(
                         "No other rooms or spaces to add",
                     )));
                 }
@@ -133,8 +130,6 @@ fn went_in(sent: &[String], refused: &[String]) -> Vec<String> {
         .collect()
 }
 
-// Adds each checked room, then lists the rooms the space refused. Added rooms get unchecked and a
-// second click retries only the refused ones.
 fn connect_add(
     form: &crate::support::dialog::Form,
     toasts: &adw::ToastOverlay,
@@ -182,7 +177,7 @@ fn connect_add(
                     .map(|c| c.name.clone())
                     .collect();
                 toasts.add_toast(crate::support::widgets::plain_toast(
-                    &gettextrs::gettext("Couldn't add to the space: {rooms}")
+                    &gettext("Couldn't add to the space: {rooms}")
                         .replace("{rooms}", &names.join(", ")),
                 ));
             },

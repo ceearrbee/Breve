@@ -1,6 +1,6 @@
-//! One slot of a tab for a live widget: a name bar with pop-out and close buttons above the view.
-//! The view ends when the slot unmaps (tab switch or closed panel). Pop-out moves it to a window.
+//! The view ends when the slot unmaps (tab switch or closed panel).
 
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -14,7 +14,6 @@ pub(super) struct Dock {
     title: gtk::Label,
     slot: adw::Bin,
     host: RefCell<Option<Rc<WidgetHost>>>,
-    // Runs when the view leaves, whether by close, pop-out or end.
     on_empty: RefCell<Option<Box<dyn Fn()>>>,
 }
 
@@ -26,11 +25,8 @@ impl Dock {
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
         title.add_css_class("caption-heading");
-        let pop_out = icon_button(
-            "window-new-symbolic",
-            &gettextrs::gettext("Show in a Separate Window"),
-        );
-        let close = icon_button("window-close-symbolic", &gettextrs::gettext("Close Widget"));
+        let pop_out = icon_button("window-new-symbolic", &gettext("Show in a Separate Window"));
+        let close = icon_button("window-close-symbolic", &gettext("Close Widget"));
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         bar.set_margin_start(8);
         bar.set_margin_end(4);
@@ -93,7 +89,6 @@ impl Dock {
 
     pub(super) fn show(&self, host: &Rc<WidgetHost>) {
         self.title.set_label(host.title());
-        // There is no URL bar, so the name bar shows the host of the page.
         self.title.set_tooltip_text(Some(host.page_host()));
         host.show_in(&self.slot);
         self.host.replace(Some(Rc::clone(host)));

@@ -1,29 +1,24 @@
-//! Parses HTML sent by other users. The `ruma-html` tree frees itself recursively, so 16 000
-//! nested levels (one 64 KB event) need the deep stack of the runtime workers (`support::runtime`).
+//! The `ruma-html` tree frees itself recursively, so 16 000 nested levels (one 64 KB event) need
+//! the deep stack of the runtime workers (`support::runtime`).
 
-/// Depth at which [`within_depth`] cuts. The tag bound of `models::markup` and the worker stack
-/// are the real limits. This scan only trims typical attacks: foreign content, empty or bogus
-/// comments and ignored end tags can nest deeper than it sees.
+/// This scan only trims typical attacks and does not bound the tree depth. The tag bound of
+/// `models::markup` and the worker stack are the real limits.
 pub(crate) const MAX_DEPTH: usize = 512;
 
-// Elements with no end tag add no depth.
 const VOID: [&str; 14] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
     "track", "wbr",
 ];
 
-// Elements that HTML closes on the end tag of an element under them.
 const IMPLIED: [&str; 16] = [
     "dd", "dt", "li", "optgroup", "option", "p", "rb", "rp", "rt", "rtc", "td", "th", "tr",
     "tbody", "thead", "tfoot",
 ];
 
-// HTML closes an unclosed paragraph, item or cell when the next one starts.
 fn closes_on_start(top: &str, name: &str) -> bool {
     match name {
         "p" | "li" | "rb" | "rp" | "rt" | "rtc" | "option" => top == name,
         "dd" | "dt" => matches!(top, "dd" | "dt"),
-        // Nested groups nest in the tree. Only an option closes.
         "optgroup" => top == "option",
         "td" | "th" => matches!(top, "td" | "th"),
         "tr" => matches!(top, "td" | "th" | "tr"),
@@ -31,11 +26,8 @@ fn closes_on_start(top: &str, name: &str) -> bool {
     }
 }
 
-/// `html` up to the first start tag that a scan puts deeper than [`MAX_DEPTH`]. The scan reads
-/// tags like the HTML tokenizer: a name ends at a space, `/` or `>`, a quoted value can hold
-/// `>`, and a comment is no tag. An end tag lowers the depth only when it closes the open
-/// element at the top, or one under elements whose end tags HTML implies. This does not
-/// bound the tree depth (see [`MAX_DEPTH`]).
+/// The scan reads tags like the HTML tokenizer. It does not bound the tree depth (see
+/// [`MAX_DEPTH`]).
 pub(crate) fn within_depth(html: &str) -> &str {
     let bytes = html.as_bytes();
     let mut open: Vec<String> = Vec::new();
@@ -58,7 +50,6 @@ pub(crate) fn within_depth(html: &str) -> &str {
             _ => (false, start + 1),
         };
         if !bytes.get(name_at).is_some_and(u8::is_ascii_alphabetic) {
-            // Text, or a bogus comment after `</`.
             at = if closing {
                 tag_end(html, name_at)
             } else {
@@ -92,8 +83,6 @@ fn tag_name(rest: &str) -> String {
         .collect()
 }
 
-// The index after the `>` that ends the tag from `from`. A quoted value after `=`
-// can hold `>`.
 fn tag_end(html: &str, from: usize) -> usize {
     let mut quote: Option<char> = None;
     let mut after_equals = false;
@@ -111,7 +100,6 @@ fn tag_end(html: &str, from: usize) -> usize {
     html.len()
 }
 
-// Closes `name` where it is open at the top, or only under implied elements.
 fn close(open: &mut Vec<String>, name: &str) {
     let Some(position) = open.iter().rposition(|element| element == name) else {
         return;
@@ -124,7 +112,6 @@ fn close(open: &mut Vec<String>, name: &str) {
     }
 }
 
-/// Parses `html`, cut at [`MAX_DEPTH`].
 pub(crate) fn parse(html: &str) -> ruma_html::Html {
     ruma_html::Html::parse(within_depth(html))
 }

@@ -1,6 +1,4 @@
-//! Quick switcher (Ctrl+K) that jumps to a room, invitation or space.
-//! A typed room alias or user ID gets its own row that opens it.
-
+use gettextrs::gettext;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -13,11 +11,8 @@ use gtk::gio;
 pub(crate) struct SwitcherEntry {
     pub room_id: String,
     pub name: String,
-    /// Parent space name, or "Space" or "Invitation" for those entries.
     pub subtitle: String,
-    /// `None` shows the initials.
     pub avatar: Option<gtk::gdk::Paintable>,
-    /// A direct message gets a round avatar, a room a rounded square.
     pub direct: bool,
 }
 
@@ -71,7 +66,6 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
-// Rank per room ID for the current query. A room with no rank is hidden.
 type Ranks = Rc<RefCell<HashMap<String, usize>>>;
 
 fn entry_of(item: &glib::Object) -> Option<std::cell::Ref<'_, SwitcherEntry>> {
@@ -79,12 +73,10 @@ fn entry_of(item: &glib::Object) -> Option<std::cell::Ref<'_, SwitcherEntry>> {
         .and_then(|boxed| boxed.try_borrow::<SwitcherEntry>().ok())
 }
 
-// `None` for an item the query filters out.
 fn rank_of(ranks: &HashMap<String, usize>, item: &glib::Object) -> Option<usize> {
     entry_of(item).and_then(|entry| ranks.get(&entry.room_id).copied())
 }
 
-/// `entries` are ordered most recently opened first. `on_open` receives the selected room ID.
 pub(crate) fn present(
     parent: &impl IsA<gtk::Widget>,
     entries: Vec<SwitcherEntry>,
@@ -105,7 +97,7 @@ pub(crate) fn present(
     store.extend_from_slice(&objects);
     let (filter, sorter, shown) = ranked_model(&store, &ranks);
     bind_rows(&list, &shown);
-    // Set after the bind: binding empties the list and can remove the placeholder.
+    // Set after the bind, as binding empties the list and can remove the placeholder.
     list.set_placeholder(Some(&placeholder(entries.is_empty())));
     select_first(&list);
 
@@ -129,7 +121,6 @@ pub(crate) fn present(
         }
     ));
 
-    // A fuzzy filter that keeps a row selected, so Enter always has a target.
     let search_all = dialog.imp().search_all.get();
     let search_all_row = dialog.imp().search_all_row.get();
     let open_id_row = dialog.imp().open_id_row.get();
@@ -147,7 +138,6 @@ pub(crate) fn present(
     connect_open_id_row(&dialog, &search);
 
     search.connect_activate(weak!(list, move |entry| {
-        // A fully typed alias or user ID is the one to open.
         if typed_id(&entry.text()).is_some() {
             if let Some(dialog) = list.ancestor(QuickSwitcher::static_type()) {
                 if let Some(dialog) = dialog.downcast_ref::<QuickSwitcher>() {
@@ -160,7 +150,6 @@ pub(crate) fn present(
         if let Some(row) = row {
             row.activate();
         } else if let Some(dialog) = list.ancestor(QuickSwitcher::static_type()) {
-            // With no matching room, Enter searches messages.
             if let Some(dialog) = dialog.downcast_ref::<QuickSwitcher>() {
                 adw::prelude::ActionRowExt::activate(&*dialog.imp().search_all_row);
             }
@@ -216,8 +205,6 @@ pub(crate) enum TypedId {
     User(String),
 }
 
-/// Parses `text` as `#alias:server` or `@user:server`. Room IDs are skipped, as nobody types
-/// one.
 pub(crate) fn typed_id(text: &str) -> Option<TypedId> {
     use matrix_sdk::ruma::{RoomAliasId, UserId};
     let text = text.trim();
@@ -231,8 +218,6 @@ pub(crate) fn typed_id(text: &str) -> Option<TypedId> {
 }
 
 impl TypedId {
-    // `matrix.to` link for the app's link router, which opens a joined room, asks before joining,
-    // and opens or starts a DM with a user.
     fn link(&self) -> String {
         let (Self::Room(address) | Self::User(address)) = self;
         format!("https://matrix.to/#/{address}")
@@ -240,13 +225,13 @@ impl TypedId {
 
     fn title(&self) -> String {
         let (Self::Room(address) | Self::User(address)) = self;
-        gettextrs::gettext("Open {address}").replace("{address}", address)
+        gettext("Open {address}").replace("{address}", address)
     }
 
     fn subtitle(&self) -> String {
         match self {
-            Self::Room(_) => gettextrs::gettext("Open this room, or join it"),
-            Self::User(_) => gettextrs::gettext("Open the direct message, or start one"),
+            Self::Room(_) => gettext("Open this room, or join it"),
+            Self::User(_) => gettext("Open the direct message, or start one"),
         }
     }
 }
@@ -275,7 +260,6 @@ fn connect_open_id_row(dialog: &QuickSwitcher, search: &gtk::SearchEntry) {
     ));
 }
 
-// The filter and sorter re-read `ranks` after every change.
 fn ranked_model(
     store: &gio::ListStore,
     ranks: &Ranks,
@@ -292,7 +276,7 @@ fn ranked_model(
     (filter, sorter, ordered)
 }
 
-// One row per room for the switcher's lifetime. A new query moves rows instead of rebuilding.
+// A new query moves rows and must not rebuild them.
 fn bind_rows(list: &gtk::ListBox, model: &gtk::SortListModel) {
     let made: Rc<RefCell<HashMap<String, adw::ActionRow>>> = Rc::default();
     list.bind_model(Some(model), move |item| {
@@ -334,9 +318,9 @@ fn select_first(list: &gtk::ListBox) {
 
 fn empty_text(no_conversations: bool) -> String {
     if no_conversations {
-        gettextrs::gettext("You have no conversations yet.")
+        gettext("You have no conversations yet.")
     } else {
-        gettextrs::gettext("No conversations match your search.")
+        gettext("No conversations match your search.")
     }
 }
 
@@ -355,7 +339,6 @@ fn placeholder(no_conversations: bool) -> gtk::Label {
 
 const MAX_ROWS: usize = 50;
 
-// An empty query keeps the given order.
 fn ranked<'a>(entries: &'a [SwitcherEntry], query: &str) -> Vec<&'a SwitcherEntry> {
     let by_id: HashMap<&str, &SwitcherEntry> = entries
         .iter()
@@ -371,7 +354,6 @@ fn ranked<'a>(entries: &'a [SwitcherEntry], query: &str) -> Vec<&'a SwitcherEntr
         .collect()
 }
 
-// Rank 0 is the best match.
 fn positions(entries: &[SwitcherEntry], query: &str) -> HashMap<String, usize> {
     ranked(entries, query)
         .into_iter()

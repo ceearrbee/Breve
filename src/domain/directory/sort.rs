@@ -1,3 +1,5 @@
+use gettextrs::gettext;
+
 use super::{Context, PublicRoom};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13,9 +15,9 @@ impl Sort {
 
     pub(crate) fn label(self) -> String {
         match self {
-            Self::MostMembers => gettextrs::gettext("Most Members"),
-            Self::Name => gettextrs::gettext("Name"),
-            Self::JoinedFirst => gettextrs::gettext("Joined First"),
+            Self::MostMembers => gettext("Most Members"),
+            Self::Name => gettext("Name"),
+            Self::JoinedFirst => gettext("Joined First"),
         }
     }
 
@@ -27,7 +29,6 @@ impl Sort {
         }
     }
 
-    /// An unknown name gives the default sort.
     pub(crate) fn from_id(id: &str) -> Self {
         Self::ALL
             .into_iter()
@@ -36,7 +37,7 @@ impl Sort {
     }
 }
 
-/// Orders `kept` (positions in `rooms`) by `sort`.
+/// `kept` holds positions in `rooms`.
 pub(crate) fn order(sort: Sort, rooms: &[(PublicRoom, Context)], kept: &mut [usize]) {
     match sort {
         Sort::MostMembers => {}

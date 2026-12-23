@@ -1,12 +1,9 @@
-//! The first open at a host asks for consent, naming the host and what the URL wants.
-//! A widget is a third-party page, so a plain case gets plain text, which stops click-through.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use url::Url;
 
 use crate::matrix::{placeholders_in, Tier};
 
-/// Asks unless the host was allowed before. `template` is the URL before placeholders were filled.
 pub(crate) fn open_widget(
     parent: &impl IsA<gtk::Widget>,
     name: &str,
@@ -14,7 +11,7 @@ pub(crate) fn open_widget(
     encrypted: bool,
 ) {
     let host = url.host_str().unwrap_or_default().to_owned();
-    let heading = gettextrs::gettext("Open {}?").replace("{}", name);
+    let heading = gettext("Open {}?").replace("{}", name);
     let body = open_body(template, url, encrypted);
     let url = url.clone();
     ask_host(parent, &heading, &body, host, move |parent| {
@@ -22,7 +19,6 @@ pub(crate) fn open_widget(
     });
 }
 
-/// The window has no URL bar, so the question names the host.
 #[cfg(feature = "web-embed")]
 pub(crate) fn open_here(
     parent: &impl IsA<gtk::Widget>,
@@ -32,18 +28,17 @@ pub(crate) fn open_here(
     open: impl Fn(&gtk::Widget) + 'static,
 ) {
     let host = url.host_str().unwrap_or_default().to_owned();
-    let heading = gettextrs::gettext("Open {} Here?").replace("{}", name);
-    let mut body = gettextrs::gettext("This widget loads content from {}.").replace("{}", &host);
+    let heading = gettext("Open {} Here?").replace("{}", name);
+    let mut body = gettext("This widget loads content from {}.").replace("{}", &host);
     if encrypted {
         body.push(' ');
-        body.push_str(&gettextrs::gettext(
+        body.push_str(&gettext(
             "This room is encrypted, but widgets are external and aren't encrypted.",
         ));
     }
     ask_host(parent, &heading, &body, host, open);
 }
 
-// Runs `open` at once if `host` was allowed before, else after asking with `heading` and `body`.
 fn ask_host(
     parent: &impl IsA<gtk::Widget>,
     heading: &str,
@@ -51,23 +46,38 @@ fn ask_host(
     host: String,
     open: impl Fn(&gtk::Widget) + 'static,
 ) {
+    let (held, heading, body) = (parent.as_ref().clone(), heading.to_owned(), body.to_owned());
+    crate::support::parent_prompt::when_allowed(
+        parent.as_ref(),
+        crate::domain::parental::Limit::Widgets,
+        move || ask_allowed_host(&held, &heading, &body, host, open),
+    );
+}
+
+fn ask_allowed_host(
+    parent: &gtk::Widget,
+    heading: &str,
+    body: &str,
+    host: String,
+    open: impl Fn(&gtk::Widget) + 'static,
+) {
     if crate::settings::widget_host_is_allowed(&host) {
-        open(parent.as_ref());
+        open(parent);
         return;
     }
     let dialog = crate::support::widgets::alert(
         Some(heading),
         Some(body),
         &[
-            ("cancel", &gettextrs::gettext("Cancel")),
-            ("open", &gettextrs::gettext("Open")),
-            ("always", &gettextrs::gettext("Always Open This Site")),
+            ("cancel", &gettext("Cancel")),
+            ("open", &gettext("Open")),
+            ("always", &gettext("Always Open This Site")),
         ],
     );
     dialog.set_response_appearance("open", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("open"));
     // Weak: after its window closes, the dialog must not keep the panel in memory.
-    let parent_weak = parent.as_ref().downgrade();
+    let parent_weak = parent.downgrade();
     dialog.connect_response(None, move |_, response| {
         if response == "cancel" {
             return;
@@ -80,7 +90,7 @@ fn ask_host(
         };
         open(&parent);
     });
-    dialog.present(Some(parent.as_ref()));
+    dialog.present(Some(parent));
 }
 
 fn launch(parent: &impl IsA<gtk::Widget>, url: &Url) {
@@ -92,9 +102,8 @@ fn open_body(template: &str, url: &Url, encrypted: bool) -> String {
     consent_body(url.host_str().unwrap_or_default(), template, encrypted)
 }
 
-// Personal placeholders stay empty on an external open, and the text says Breve doesn't send them.
 fn consent_body(host: &str, url: &str, encrypted: bool) -> String {
-    let mut body = gettextrs::gettext("This opens {} in your browser.").replace("{}", host);
+    let mut body = gettext("This opens {} in your browser.").replace("{}", host);
     let personal: Vec<&str> = placeholders_in(url)
         .into_iter()
         .filter(|p| p.tier == Tier::Personal)
@@ -103,13 +112,13 @@ fn consent_body(host: &str, url: &str, encrypted: bool) -> String {
     if !personal.is_empty() {
         body.push(' ');
         body.push_str(
-            &gettextrs::gettext("This widget asks for {}, which Breve won't share.")
+            &gettext("This widget asks for {}, which Breve won't share.")
                 .replace("{}", &join_labels(&personal)),
         );
     }
     if encrypted {
         body.push(' ');
-        body.push_str(&gettextrs::gettext(
+        body.push_str(&gettext(
             "This room is encrypted, but widgets are external and aren't encrypted.",
         ));
     }
@@ -120,7 +129,7 @@ fn join_labels(labels: &[&str]) -> String {
     match labels {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [head @ .., last] => format!("{} {} {last}", head.join(", "), gettextrs::gettext("and")),
+        [head @ .., last] => format!("{} {} {last}", head.join(", "), gettext("and")),
     }
 }
 

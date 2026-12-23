@@ -1,5 +1,4 @@
-//! Manager page URL with Element's (Scalar) query. It carries `scalar_token`, `room_id`,
-//! `room_name` and `theme`. The URL holds the token and never reaches the log.
+//! The URL holds the `scalar_token` and must never reach the log.
 
 use matrix_sdk::ruma::RoomId;
 
@@ -15,7 +14,7 @@ pub(crate) fn manager_page(
     theme: &str,
 ) -> Result<String, Error> {
     let base = secure_url(&manager.ui_url).ok_or(Error::Insecure)?;
-    // The consent names only the API host. The UI host must match it.
+    // The consent names only the API host, so the UI host must match it.
     if !same_host(&manager.api_url, &base) {
         return Err(Error::Insecure);
     }

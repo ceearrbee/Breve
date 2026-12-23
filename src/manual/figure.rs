@@ -1,15 +1,10 @@
-//! Images of the manual. The build draws each from real widgets in a light and a dark variant
-//! (`src/manual/figures.rs`), and the page shows the variant of the current style.
-
 use adw::prelude::*;
 
-// Resource folder of the images, mirroring `help/C/`.
 const RESOURCE: &str = "/io/github/ceearrbee/Breve/help/";
 
-/// Pixels per page pixel, so an image is sharp on a scale-2 screen.
+/// Image pixels per page pixel, so an image is sharp on a scale-2 screen.
 pub(super) const SCALE: i32 = 2;
 
-/// Resource of image `src`, a path under `help/C/`. The dark variant is in `figures/dark/`.
 pub(super) fn resource(src: &str, dark: bool) -> String {
     match (dark, src.strip_prefix("figures/")) {
         (true, Some(name)) => format!("{RESOURCE}figures/dark/{name}"),
@@ -17,7 +12,6 @@ pub(super) fn resource(src: &str, dark: bool) -> String {
     }
 }
 
-/// The image `src`, at most its own width over [`SCALE`] and the page width. `alt` labels it.
 pub(super) fn picture(src: &str, alt: &str) -> gtk::Widget {
     let manager = adw::StyleManager::default();
     let picture = gtk::Picture::for_resource(&resource(src, manager.is_dark()));
@@ -26,8 +20,7 @@ pub(super) fn picture(src: &str, alt: &str) -> gtk::Widget {
     picture.set_alternative_text(Some(alt));
     picture.update_property(&[gtk::accessible::Property::Label(alt)]);
     picture.add_css_class("manual-figure");
-    // The clamp measures the image at the width it gives it. The height follows the width and
-    // the image never grows past its own pixels.
+    // The clamp measures the image at the width it gives it, so it never grows past its own pixels.
     let width = picture
         .paintable()
         .map_or(0, |paintable| paintable.intrinsic_width() / SCALE);

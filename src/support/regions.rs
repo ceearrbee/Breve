@@ -1,6 +1,3 @@
-//! F6 and Shift+F6 cycle focus between widgets with the [`REGION`] style class (buddy list,
-//! conversation header, timeline, composer), in widget-tree order. Hidden ones are skipped.
-
 use gtk::prelude::*;
 
 pub(crate) const REGION: &str = "focus-region";
@@ -21,7 +18,6 @@ pub(crate) fn cycle(window: &gtk::Window, back: bool) {
     let mut regions = Vec::new();
     collect(window.upcast_ref(), &mut regions);
     let focus = gtk::prelude::GtkWindowExt::focus(window);
-    // The last match is the innermost part that holds focus.
     let current = focus.and_then(|focus| {
         regions
             .iter()

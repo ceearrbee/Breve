@@ -1,28 +1,27 @@
-//! Confirmation dialog for a new account avatar. If any rooms have their own avatar, it asks
-//! whether to keep them. [`finish`] writes the kept avatars back.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::Client;
 
 use crate::domain::profile_scope;
 use crate::matrix::KeptProfile;
+use crate::support::generation::Generation;
 
-/// Calls `on_confirm` with the rooms to keep. If no room has its own avatar, `plain` decides: true
-/// shows the usual confirmation, false calls `on_confirm` at once.
+/// If no room has its own avatar, `plain` true shows the usual confirmation and false calls
+/// `on_confirm` at once.
 pub(crate) fn confirm(
     parent: &impl IsA<gtk::Widget>,
     client: Client,
     plain: bool,
     on_confirm: impl Fn(Vec<KeptProfile>) + 'static,
 ) {
-    let number = start_lookup();
+    let number = LOOKUP.with(Generation::bump);
     let parent = parent.as_ref().downgrade();
     glib::spawn_future_local(async move {
         let kept = crate::support::runtime::spawn_tokio(async move {
             crate::matrix::own_room_avatars(&client).await
         })
         .await;
-        if !is_latest(number) {
+        if !LOOKUP.with(|lookup| lookup.is_current(number)) {
             return;
         }
         let Some(parent) = parent.upgrade() else {
@@ -33,11 +32,11 @@ pub(crate) fn confirm(
             Step::Failed(error) => {
                 tracing::warn!(%error, "failed to read current or room pictures");
                 let dialog = crate::support::widgets::alert(
-                    Some(&gettextrs::gettext("Can't Change Picture")),
-                    Some(&gettextrs::gettext(
+                    Some(&gettext("Can't Change Picture")),
+                    Some(&gettext(
                         "Breve couldn't read your current picture or your profile in a room. Try again.",
                     )),
-                    &[("close", &gettextrs::gettext("Close"))],
+                    &[("close", &gettext("Close"))],
                 );
                 dialog.present(Some(&parent));
             }
@@ -53,20 +52,8 @@ pub(crate) fn confirm(
 }
 
 thread_local! {
-    static LOOKUP: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-// The newest request wins: an older lookup's answer would act on a picture the user replaced.
-fn start_lookup() -> u64 {
-    LOOKUP.with(|lookup| {
-        let number = lookup.get().wrapping_add(1);
-        lookup.set(number);
-        number
-    })
-}
-
-fn is_latest(number: u64) -> bool {
-    LOOKUP.with(|lookup| lookup.get() == number)
+    // The newest request wins: an older lookup's answer would act on a picture the user replaced.
+    static LOOKUP: Generation = const { Generation::new() };
 }
 
 #[derive(Debug, PartialEq)]
@@ -78,7 +65,7 @@ enum Step {
     Change,
 }
 
-// A failed lookup stops the change: overwriting room avatars unasked can't be undone.
+// A failed lookup stops the change, as overwriting room avatars unasked can't be undone.
 fn next_step(
     kept: Result<Result<Vec<KeptProfile>, String>, crate::support::runtime::Panicked>,
     plain: bool,
@@ -92,7 +79,6 @@ fn next_step(
     }
 }
 
-// Keep is the default: a room's own avatar was set on purpose.
 fn ask(
     parent: &gtk::Widget,
     kept: Vec<KeptProfile>,
@@ -104,7 +90,7 @@ fn ask(
         Some(&words.heading),
         Some(&words.body),
         &[
-            ("cancel", &gettextrs::gettext("Cancel")),
+            ("cancel", &gettext("Cancel")),
             ("all", &words.change_all),
             ("keep", &words.keep),
         ],
@@ -119,8 +105,6 @@ fn ask(
     dialog.present(Some(parent));
 }
 
-/// Call after the account avatar changes. Writes the kept avatars back and returns the receipt,
-/// plus a message for the rooms that could not be restored.
 pub(crate) async fn finish(client: &Client, kept: &[KeptProfile]) -> (String, Option<String>) {
     if kept.is_empty() {
         return (
@@ -155,17 +139,8 @@ mod ctrl_w_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_latest, next_step, start_lookup, Step};
+    use super::{next_step, Step};
     use crate::support::runtime::Panicked;
-
-    #[test]
-    fn newer_lookup_replaces_older() {
-        let first = start_lookup();
-        assert!(is_latest(first));
-        let second = start_lookup();
-        assert!(!is_latest(first), "older answer dropped");
-        assert!(is_latest(second));
-    }
 
     #[test]
     fn panicked_lookup_stops() {

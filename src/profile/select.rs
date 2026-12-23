@@ -1,20 +1,16 @@
-//! Profile choice at startup: `--profile` or `--new-profile`, then `BREVE_PROFILE`, then the chosen
-//! default. A bad value is an error and never falls back. Only `--new-profile` creates a profile.
+//! A bad value is an error and never falls back. Only `--new-profile` creates a profile.
 
 use std::ffi::{OsStr, OsString};
 
 use super::name::{NameError, Parsed, ProfileName};
 
 pub(crate) const PROFILE_FLAG: &str = "profile";
-/// The option that names the profile and creates it if it's new.
 pub(crate) const NEW_FLAG: &str = "new-profile";
 pub(crate) const ISOLATED_FLAG: &str = "isolated";
 pub(crate) const PICKER_FLAG: &str = "profile-picker";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Request {
-    /// `None` when neither the flag nor the variable names a profile, and the chosen default
-    /// applies.
     pub(crate) profile: Option<Parsed>,
     pub(crate) create: bool,
     pub(crate) isolated: bool,
@@ -29,15 +25,10 @@ pub(crate) enum SelectError {
     NotText,
     DefaultIsolated,
     AlreadyShares,
-    /// A symlink stands in for one of the profile's directories.
     Link(std::path::PathBuf),
     Io(std::io::Error),
-    /// The profile was read before startup picked it.
     TooLate,
-    Unknown {
-        name: String,
-        known: Vec<String>,
-    },
+    Unknown { name: String, known: Vec<String> },
     NewDefault,
     IsolatedNotNew,
 }
@@ -79,8 +70,6 @@ impl std::fmt::Display for SelectError {
     }
 }
 
-/// The request from `args` (program name first) and `env`, the value
-/// of `BREVE_PROFILE`. The flag wins over the variable.
 pub(crate) fn choose(args: &[OsString], env: Option<&OsStr>) -> Result<Request, SelectError> {
     let flags = scan(args)?;
     let profile = match (flags.profile, env) {

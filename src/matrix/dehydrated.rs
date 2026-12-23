@@ -1,5 +1,4 @@
-//! Dehydrated device (MSC3814) over `Encryption::dehydrated_devices`. A start rehydrates the
-//! old device and uploads a new one. Breve keeps no recovery key, so renewal ends with the run.
+//! Dehydrated device (MSC3814). Breve keeps no recovery key, so renewal ends with the run.
 
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
@@ -20,8 +19,7 @@ fn session_of(client: &Client) -> Option<String> {
     Some(format!("{}|{}", client.user_id()?, client.device_id()?))
 }
 
-/// Called at session end. The renewal task belonged to the old client. Signing in again on the
-/// same device doesn't renew until the device is started again.
+/// Called at session end, as the renewal task belonged to the old client.
 pub(crate) fn forget_renewal() {
     *renewing_lock() = None;
 }
@@ -30,8 +28,7 @@ pub(crate) fn renewing(client: &Client) -> bool {
     session_of(client).is_some_and(|session| renewing_lock().as_ref() == Some(&session))
 }
 
-/// `None` is a failure that says nothing about the route, such as the network. See
-/// [`super::support`].
+/// `None` is a failure that says nothing about the route, such as the network.
 pub(crate) async fn supported(client: &Client) -> Option<bool> {
     let homeserver = client.homeserver().to_string();
     match support::verdict(&homeserver, Endpoint::DehydratedDevice) {
@@ -61,8 +58,6 @@ pub(crate) async fn supported(client: &Client) -> Option<bool> {
     }
 }
 
-/// Opens secret storage with `recovery_key`, rehydrates the earlier device, uploads a new one and
-/// renews it weekly. Returns how many room keys the rehydration restored.
 pub(crate) async fn start(client: &Client, recovery_key: String) -> Result<usize, EncryptionError> {
     let store = client
         .encryption()
@@ -91,8 +86,7 @@ pub(crate) async fn start(client: &Client, recovery_key: String) -> Result<usize
     Ok(imported)
 }
 
-/// Deletes the dehydrated device on the homeserver and stops renewal. Keys it holds
-/// that Breve hasn't read are lost.
+/// Keys the dehydrated device holds that Breve hasn't read are lost.
 pub(crate) async fn stop(client: &Client) -> Result<(), EncryptionError> {
     client
         .encryption()
@@ -118,7 +112,6 @@ mod tests {
         assert!(super::renewing_lock().is_none());
     }
 
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use matrix_sdk_test::async_test;
     use wiremock::ResponseTemplate;
 
@@ -126,15 +119,13 @@ mod tests {
 
     #[async_test]
     async fn test_new_session_is_not_renewing() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         assert!(!renewing(&client));
     }
 
     #[async_test]
     async fn test_not_found_means_served() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_get_dehydrated_device()
             .not_found()
@@ -153,8 +144,7 @@ mod tests {
 
     #[async_test]
     async fn test_unrecognized_means_not_served() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_get_dehydrated_device()
             .error_unrecognized()
@@ -170,8 +160,7 @@ mod tests {
 
     #[async_test]
     async fn test_refusal_leaves_support_unknown() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_get_dehydrated_device()
             .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({

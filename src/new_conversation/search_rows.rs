@@ -1,5 +1,4 @@
-//! Message search results: one group per day, a row per hit with sender, room and time.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -14,8 +13,7 @@ pub(crate) enum HitAction {
 
 pub(crate) type OnHit = Rc<dyn Fn(HitAction, &SearchHit, &str)>;
 
-/// Groups `hits`, already in `order`, one group per day with the day as heading. Best Match gets
-/// one group with no heading. Its hits aren't in day order.
+/// Best Match gets one group with no heading, as its hits aren't in day order.
 pub(super) fn groups(
     hits: &[SearchHit],
     order: SearchOrder,
@@ -45,8 +43,6 @@ pub(super) fn groups(
         .collect()
 }
 
-/// Whether the row built for `built` can still show `now`, a hit for the same message and sender.
-/// Compares only what the row shows or opens. Result position and edit time aren't shown.
 pub(super) fn same_row(built: &SearchHit, now: &SearchHit) -> bool {
     built.room_id == now.room_id
         && built.body == now.body
@@ -63,7 +59,6 @@ pub(super) fn row_title(sender: &str, room: Option<&str>) -> String {
     }
 }
 
-/// Each sender once, in the order of their first hit.
 pub(super) fn distinct_senders(hits: &[SearchHit]) -> Vec<String> {
     let mut senders: Vec<String> = Vec::new();
     for hit in hits {
@@ -81,7 +76,6 @@ pub(super) fn of_sender(hits: &[SearchHit], sender: Option<&str>) -> Vec<SearchH
         .collect()
 }
 
-/// Sender name from the homeserver, else the name this device knows, else the ID's local part.
 pub(super) fn sender_name(hit: &SearchHit) -> String {
     hit.sender_name
         .clone()
@@ -149,8 +143,8 @@ fn hit_menu(
     sender: &str,
     on_hit: &OnHit,
 ) -> gtk::MenuButton {
-    let quote = gtk::Button::with_label(&gettextrs::gettext("Quote"));
-    let copy = gtk::Button::with_label(&gettextrs::gettext("Copy Text"));
+    let quote = gtk::Button::with_label(&gettext("Quote"));
+    let copy = gtk::Button::with_label(&gettext("Copy Text"));
     let items = gtk::Box::new(gtk::Orientation::Vertical, 0);
     for button in [&quote, &copy] {
         button.add_css_class("flat");
@@ -165,13 +159,11 @@ fn hit_menu(
     let menu = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
         .valign(gtk::Align::Center)
-        .tooltip_text(gettextrs::gettext("Message menu"))
+        .tooltip_text(gettext("Message menu"))
         .popover(&popover)
         .build();
     menu.add_css_class("flat");
-    menu.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-        "Message menu",
-    ))]);
+    menu.update_property(&[gtk::accessible::Property::Label(&gettext("Message menu"))]);
     let (hit_q, sender_q) = (hit.clone(), sender.to_owned());
     quote.connect_clicked(glib::clone!(
         #[weak]
@@ -189,7 +181,7 @@ fn hit_menu(
     copy.connect_clicked(weak!(popover, move |button| {
         popover.popdown();
         button.clipboard().set_text(&body);
-        crate::support::widgets::toast_near(button, &gettextrs::gettext("Text copied"));
+        crate::support::widgets::toast_near(button, &gettext("Text copied"));
     }));
     menu
 }

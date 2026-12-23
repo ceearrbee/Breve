@@ -1,13 +1,10 @@
-//! What the "seen by" avatars of a row show now.
-
 use std::cell::{Cell, RefCell};
 
 #[derive(Default)]
 pub(crate) struct ReceiptState {
     pub(crate) slots: Cell<usize>,
-    // Receipt IDs shown, so an unchanged list keeps the loaded avatars, also across a bind.
     keys: RefCell<Option<Vec<String>>>,
-    // Identity generation of the avatars. Linking two accounts changes them, not the receipt IDs.
+    // Linking two accounts changes the avatars, not the receipt IDs, hence this generation.
     generation: Cell<u64>,
 }
 

@@ -1,6 +1,3 @@
-//! Email password reset (`m.login.email.identity` stage of `POST /account/password`). It holds no
-//! store and no session.
-
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::account::request_password_change_token_via_email;
 use matrix_sdk::ruma::api::client::uiaa::{AuthData, AuthFlow, AuthType};
@@ -64,7 +61,7 @@ fn failed(error: &matrix_sdk::Error) -> ResetError {
 }
 
 async fn bare_client(homeserver: &str) -> Result<Client, SessionError> {
-    // This makes one attempt, as the SDK default retries a rate limit for minutes.
+    // One attempt: the SDK default retries a rate limit for minutes.
     let mut builder = Client::builder()
         .server_name_or_homeserver_url(homeserver)
         .request_config(RequestConfig::new().retry_limit(1));
@@ -74,8 +71,8 @@ async fn bare_client(homeserver: &str) -> Result<Client, SessionError> {
     Ok(builder.build().await?)
 }
 
-/// The first password change request starts the UIAA session and shows whether the server
-/// resets by email. [`finish_password_reset`] sets the password.
+/// The first password change request starts the UIAA session and shows whether the server resets by
+/// email.
 pub(crate) async fn begin_password_reset(
     homeserver: &str,
     email: &str,
@@ -85,7 +82,7 @@ pub(crate) async fn begin_password_reset(
         .await
         .map_err(|error| ResetError::Failed(error.to_string()))?;
     let session = match client.account().change_password(new_password, None).await {
-        // Accepting the change with no proof would let anyone reset any password.
+        // With no proof asked, anyone could reset any password.
         Ok(_) => return Err(ResetError::NoEmailReset),
         Err(error) => {
             let Some(info) = error.as_uiaa_response() else {
@@ -144,8 +141,8 @@ pub(crate) async fn finish_password_reset(
     }
 }
 
-// The same or a missing session ID means the link isn't opened yet. A different one means
-// the server dropped ours, and opening the link can't help.
+// The same or no session ID means the link isn't opened yet. A different one means the server
+// dropped ours.
 fn unanswered(held: Option<&str>, answered: Option<&str>) -> ResetError {
     match (held, answered) {
         (Some(held), Some(answered)) if answered != held => ResetError::SessionExpired,

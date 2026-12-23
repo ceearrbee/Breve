@@ -350,7 +350,7 @@ fn recency_tint_follows_sort_order() {
     let roster = window.roster_view();
     let imp = roster.imp();
     assert_eq!(
-        crate::settings::roster_layout(),
+        crate::settings::ROSTER_LAYOUT.get(),
         crate::settings::RosterLayout::Sections
     );
     // The list must be the direct child of its scroller. In a box it binds about 200 rows and the
@@ -405,4 +405,82 @@ fn restore_without_keyring_offers_steps() {
     assert_eq!(button.action_name().as_deref(), Some("app.keyring-setup"));
     window.show_restore_failed("x", false);
     assert!(!button.get_visible());
+}
+
+#[test]
+fn resting_covers_only_session() {
+    skip_without_gtk!();
+    let app = crate::test_support::test_app();
+    let window = MatrixClientWindow::new(&app);
+    let shown = || {
+        window
+            .imp()
+            .stack
+            .visible_child_name()
+            .map(|name| name.to_string())
+    };
+    window.show_login();
+    window.set_resting(Some(7));
+    assert_eq!(shown().as_deref(), Some("login"), "sign-in stays reachable");
+    window.show_session(0);
+    window.set_resting(Some(7));
+    assert_eq!(shown().as_deref(), Some("resting"));
+    let open = |name: &str| {
+        let dialog = adw::AlertDialog::new(None, None);
+        dialog.set_widget_name(name);
+        adw::prelude::AdwDialogExt::present(&dialog, Some(&window));
+        window.set_resting(Some(7));
+        let stays = adw::prelude::AdwApplicationWindowExt::visible_dialog(&window).is_some();
+        adw::prelude::AdwDialogExt::force_close(&dialog);
+        stays
+    };
+    assert!(!open("other"), "a dialog closes");
+    assert!(
+        open(crate::support::parent_prompt::PROMPT_NAME),
+        "the password prompt stays"
+    );
+    let [under, prompt] = ["under", crate::support::parent_prompt::PROMPT_NAME].map(|name| {
+        let dialog = adw::AlertDialog::new(None, None);
+        dialog.set_widget_name(name);
+        adw::prelude::AdwDialogExt::present(&dialog, Some(&window));
+        dialog
+    });
+    window.set_resting(Some(7));
+    adw::prelude::AdwDialogExt::force_close(&prompt);
+    let left = adw::prelude::AdwApplicationWindowExt::visible_dialog(&window);
+    assert!(left.is_none(), "{} stays", under.widget_name());
+    window.set_resting(Some(8));
+    let page = window.imp().stack.child_by_name("resting").expect("a page");
+    assert_eq!(page.widget_name(), "8", "a changed hour shows");
+    window.set_resting(None);
+    assert_eq!(shown().as_deref(), Some("session"));
+}
+
+#[test]
+fn resting_closes_late_dialog() {
+    skip_without_gtk!();
+    let app = crate::test_support::test_app();
+    let window = MatrixClientWindow::new(&app);
+    let open = |name: &str| {
+        let dialog = adw::AlertDialog::new(None, None);
+        dialog.set_widget_name(name);
+        adw::prelude::AdwDialogExt::present(&dialog, Some(&window));
+        dialog
+    };
+    let shows = || adw::prelude::AdwApplicationWindowExt::visible_dialog(&window).is_some();
+    window.show_session(0);
+    let kept = open("search");
+    crate::test_support::pump();
+    assert!(shows(), "allowed hours keep it");
+    adw::prelude::AdwDialogExt::force_close(&kept);
+
+    window.set_resting(Some(7));
+    open("search");
+    assert!(
+        crate::test_support::pump_until(|| !shows()),
+        "a late dialog closes"
+    );
+    open(crate::support::parent_prompt::PROMPT_NAME);
+    crate::test_support::pump();
+    assert!(shows(), "the password prompt stays");
 }

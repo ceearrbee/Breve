@@ -1,7 +1,5 @@
-//! E2EE status and key-backup recovery over `client.encryption()`. A recovery key opens secret
-//! storage and cross-signing and downloads room keys.
-
 use futures_util::StreamExt;
+use gettextrs::gettext;
 use matrix_sdk::encryption::dehydrated_devices::DehydratedDeviceError;
 use matrix_sdk::encryption::recovery::{RecoveryError, RecoveryState};
 use matrix_sdk::encryption::secret_storage::SecretStorageError;
@@ -19,7 +17,7 @@ pub(crate) enum EncryptionFailure {
     Other,
 }
 
-/// `Display` carries the SDK detail for the log only. Users read [`EncryptionError::message`].
+/// `Display` carries SDK detail for the log only. Show users [`EncryptionError::message`].
 #[derive(Debug, thiserror::Error)]
 #[error("encryption operation failed: {detail}")]
 pub(crate) struct EncryptionError {
@@ -96,23 +94,20 @@ fn import_failure(error: &RoomKeyImportError) -> EncryptionFailure {
 
 fn failure_message(kind: EncryptionFailure) -> String {
     match kind {
-        EncryptionFailure::WrongKey => gettextrs::gettext(
+        EncryptionFailure::WrongKey => gettext(
             "This recovery key isn't correct. Make sure you typed all of it, then try again.",
         ),
-        EncryptionFailure::NoRecovery => gettextrs::gettext(
-            "This account has no recovery key. Verify with another device instead.",
-        ),
-        EncryptionFailure::WrongPassphrase => {
-            gettextrs::gettext("This passphrase doesn't open the key file.")
+        EncryptionFailure::NoRecovery => {
+            gettext("This account has no recovery key. Verify with another device instead.")
         }
-        EncryptionFailure::NotAKeyFile => gettextrs::gettext("This file isn't a key file."),
+        EncryptionFailure::WrongPassphrase => gettext("This passphrase doesn't open the key file."),
+        EncryptionFailure::NotAKeyFile => gettext("This file isn't a key file."),
         EncryptionFailure::Other => {
-            gettextrs::gettext("The action didn't finish. Make sure you're online, then try again.")
+            gettext("The action didn't finish. Make sure you're online, then try again.")
         }
     }
 }
 
-/// Mirrors the SDK's [`RecoveryState`] so it doesn't leak into the UI layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RecoveryStatus {
     Enabled,
@@ -135,12 +130,10 @@ impl From<RecoveryState> for RecoveryStatus {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum RecoveryAffordance {
     None,
-    /// A backup exists but this session lacks the secrets. Unlock it with the key.
     Unlock,
     Create,
-    /// A backup exists on the server but recovery is disabled locally. Reset it.
+    /// A backup exists on the server but recovery is disabled locally.
     Reset,
-    /// State not yet determined (right after login, before sync settles).
     #[default]
     Checking,
 }
@@ -149,13 +142,10 @@ pub(crate) enum RecoveryAffordance {
 pub(crate) enum BackupBlock {
     Blocks,
     Clear,
-    /// The check failed or hasn't run. It blocks a new key, and offers neither Replace nor
-    /// Reset, until a check answers.
+    /// Blocks a new key and offers neither Replace nor Reset until a check answers.
     Unknown,
 }
 
-// Only `Disabled` reads the backup. A new account is `Create`, a half-set-up one `Reset`, and
-// an unanswered check is `Checking`.
 fn recovery_affordance(status: RecoveryStatus, backup: BackupBlock) -> RecoveryAffordance {
     match status {
         RecoveryStatus::Enabled => RecoveryAffordance::None,
@@ -169,30 +159,23 @@ fn recovery_affordance(status: RecoveryStatus, backup: BackupBlock) -> RecoveryA
     }
 }
 
-/// `(title, button)` for the recovery banner, or `None` to keep it hidden.
+/// Returns `(title, button)`, or `None` to keep the banner hidden.
 pub(crate) fn recovery_banner_copy(affordance: RecoveryAffordance) -> Option<(String, String)> {
     match affordance {
         RecoveryAffordance::None | RecoveryAffordance::Checking => None,
-        RecoveryAffordance::Unlock => Some((
-            gettextrs::gettext("Unlock encrypted history"),
-            gettextrs::gettext("Unlock"),
-        )),
+        RecoveryAffordance::Unlock => {
+            Some((gettext("Unlock encrypted history"), gettext("Unlock")))
+        }
         RecoveryAffordance::Create => Some((
-            gettextrs::gettext("Keep access to your encrypted messages"),
-            gettextrs::gettext("Turn On Recovery…"),
+            gettext("Keep access to your encrypted messages"),
+            gettext("Turn On Recovery…"),
         )),
-        RecoveryAffordance::Reset => Some((
-            gettextrs::gettext("Finish encryption setup"),
-            gettextrs::gettext("Review"),
-        )),
+        RecoveryAffordance::Reset => Some((gettext("Finish encryption setup"), gettext("Review"))),
     }
 }
 
-// Cap on `sign_out_facts`'s wait for the backup. A full backup answers at once.
 const UPLOAD_CHECK: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Inputs for [`crate::domain::sign_out::risk`]. Only an enabled backup waits, for at most
-/// [`UPLOAD_CHECK`], for the keys to upload.
 pub(crate) async fn sign_out_facts(client: &Client) -> crate::domain::sign_out::Facts {
     use crate::domain::sign_out::{Facts, Recovery};
     let recovery = match recovery_status(client) {
@@ -212,8 +195,7 @@ pub(crate) async fn sign_out_facts(client: &Client) -> crate::domain::sign_out::
     }
 }
 
-/// Waits up to `limit` for the backup to hold every key from this device. `false` on a
-/// timeout, a disabled backup or a network failure.
+/// `false` on a timeout, a disabled backup or a network failure.
 pub(crate) async fn keys_in_backup(client: &Client, limit: std::time::Duration) -> bool {
     let backups = client.encryption().backups();
     match tokio::time::timeout(limit, backups.wait_for_steady_state()).await {
@@ -230,11 +212,10 @@ pub(crate) fn recovery_status(client: &Client) -> RecoveryStatus {
     client.encryption().recovery().state().into()
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EncryptionStatus {
     pub session_verified: bool,
     pub recovery: RecoveryStatus,
-    /// Whether a server backup blocks a new key (drives create vs reset).
     pub backup: BackupBlock,
 }
 
@@ -243,8 +224,8 @@ impl EncryptionStatus {
         recovery_affordance(self.recovery, self.backup)
     }
 
-    /// Status for the line under Recovery. While the page still checks the server it reports
-    /// `Unknown`. A "turn on recovery" line would have no button yet.
+    /// While the page still checks the server this reports `Unknown`, as a "turn on recovery" line
+    /// would have no button yet.
     pub(crate) fn subtitle_status(self) -> RecoveryStatus {
         if self.affordance() == RecoveryAffordance::Checking {
             RecoveryStatus::Unknown
@@ -261,8 +242,6 @@ pub(crate) fn device_verified(client: &Client) -> bool {
 pub(crate) async fn status(client: &Client) -> EncryptionStatus {
     let encryption = client.encryption();
     let recovery = encryption.recovery().state().into();
-    // The server backup matters only for a `Disabled` recovery (create vs reset), so skip the
-    // round trip otherwise.
     let backup = if matches!(recovery, RecoveryStatus::Disabled) {
         backup_block(client).await
     } else {
@@ -277,9 +256,8 @@ pub(crate) async fn status(client: &Client) -> EncryptionStatus {
 
 const RECHECK_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 
-// Whether the server holds a key backup this device can't open. Only that blocks a new recovery
-// key. With backup on here, `Recovery::enable` keeps the backup. A failed check is asked once
-// more after `RECHECK_AFTER`.
+// Only a server key backup this device can't open blocks a new recovery key. With backup on here,
+// `Recovery::enable` keeps the backup.
 async fn backup_block(client: &Client) -> BackupBlock {
     asked_twice(RECHECK_AFTER, || check_backup_block(client)).await
 }
@@ -297,7 +275,6 @@ async fn check_backup_block(client: &Client) -> BackupBlock {
     backup_block_of(enabled_here, on_server)
 }
 
-// Runs `check`, and once more after `wait` if the answer is `Unknown`.
 async fn asked_twice<F, Fut>(wait: std::time::Duration, mut check: F) -> BackupBlock
 where
     F: FnMut() -> Fut,
@@ -320,14 +297,13 @@ fn backup_block_of(enabled_here: bool, on_server: Result<bool, ()>) -> BackupBlo
     }
 }
 
-// A failed check blocks too. Breve never offers to overwrite a backup it couldn't see.
+// A failed check blocks too: never overwrite an unseen backup.
 #[cfg(test)]
 fn blocks_new_key(enabled_here: bool, on_server: Result<bool, ()>) -> bool {
     backup_block_of(enabled_here, on_server) != BackupBlock::Clear
 }
 
-/// Creates cross-signing, backup and secret storage and returns the recovery key (never
-/// logged).
+/// Returns the recovery key, which must never be logged.
 pub(crate) async fn enable_recovery(client: &Client) -> Result<String, EncryptionError> {
     client
         .encryption()
@@ -339,14 +315,12 @@ pub(crate) async fn enable_recovery(client: &Client) -> Result<String, Encryptio
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReplaceStep {
-    /// Backup is on here, and turning recovery off removes it and its secrets.
     DisableRecovery,
     DeleteServerBackup,
     Nothing,
 }
 
-// Picks the step to take before creating a new backup. `enable` refuses while a server
-// backup exists.
+// `enable` refuses while a server backup exists.
 fn replace_step(backups_enabled: bool, exists_on_server: bool) -> ReplaceStep {
     if backups_enabled {
         ReplaceStep::DisableRecovery
@@ -357,8 +331,7 @@ fn replace_step(backups_enabled: bool, exists_on_server: bool) -> ReplaceStep {
     }
 }
 
-/// Replaces the account's backup and returns the new recovery key. Keys only in the old
-/// backup are lost, so the caller asks first.
+/// Keys only in the old backup are lost, so the caller asks first.
 pub(crate) async fn replace_recovery(client: &Client) -> Result<String, EncryptionError> {
     let encryption = client.encryption();
     let backups = encryption.backups();
@@ -379,7 +352,6 @@ pub(crate) async fn replace_recovery(client: &Client) -> Result<String, Encrypti
     enable_recovery(client).await
 }
 
-/// The old key stops working, and the backup stays.
 pub(crate) async fn change_recovery_key(client: &Client) -> Result<String, EncryptionError> {
     client
         .encryption()
@@ -398,15 +370,12 @@ pub(crate) async fn disable_recovery(client: &Client) -> Result<(), EncryptionEr
         .map_err(EncryptionError::recovery)
 }
 
-/// Sends the recovery action now and on each change. After login the state is `Unknown` until
-/// sync settles, and the banner follows this stream. With `Disabled` it asks the server for a
-/// backup, to tell `Create` from `Reset`.
+/// After login the state is `Unknown` until sync settles, so the banner follows this stream.
 pub(crate) fn watch_recovery(client: &Client) -> mpsc::UnboundedReceiver<RecoveryAffordance> {
     let (tx, rx) = mpsc::unbounded_channel();
     let client = client.clone();
     crate::support::runtime::spawn_detached(async move {
         let mut stream = client.encryption().recovery().state_stream();
-        // The stream lives as long as the client. The loop ends with the receiver.
         while let Some(Some(state)) =
             crate::support::runtime::unless_closed(&tx, stream.next()).await
         {
@@ -424,9 +393,8 @@ pub(crate) fn watch_recovery(client: &Client) -> mpsc::UnboundedReceiver<Recover
     rx
 }
 
-/// The encryption status now, and after each recovery or verification state change. Both
-/// settle after the first sync, so a single snapshot would show `Checking`. A watch channel gives
-/// a slow consumer only the newest status.
+/// Recovery and verification state settle only after the first sync, so a single snapshot would
+/// show `Checking`.
 pub(crate) fn watch_status(
     client: &Client,
 ) -> tokio::sync::watch::Receiver<Option<EncryptionStatus>> {
@@ -455,7 +423,6 @@ pub(crate) enum SetupDone {
     Verified,
 }
 
-/// Sends each [`SetupDone`] when it becomes true, and at once for one already true. No request.
 pub(crate) fn watch_setup_done(client: &Client) -> mpsc::UnboundedReceiver<SetupDone> {
     let (tx, rx) = mpsc::unbounded_channel();
     let recovery = client.encryption().recovery();
@@ -487,9 +454,7 @@ pub(crate) fn watch_setup_done(client: &Client) -> mpsc::UnboundedReceiver<Setup
     rx
 }
 
-/// Restores key backup and cross-signing from the recovery key. After login the first attempt
-/// can fail with a correct key, which is why it retries with a short backoff. A wrong key fails
-/// every attempt.
+/// After login the first attempt can fail with a correct key, so it retries with a short backoff.
 pub(crate) async fn recover(client: &Client, recovery_key: String) -> Result<(), EncryptionError> {
     let mut attempt = 0;
     loop {
@@ -508,8 +473,8 @@ pub(crate) async fn recover(client: &Client, recovery_key: String) -> Result<(),
     }
 }
 
-// Wait before the next attempt, or `None` to stop. A wrong key or an account with no recovery
-// won't settle, so the user sees the error at once.
+// `None` means stop. A wrong key or an account with no recovery won't settle, so the user sees the
+// error at once.
 fn retry_after(kind: EncryptionFailure, attempt: u32) -> Option<std::time::Duration> {
     const ATTEMPTS: u32 = 4;
     match kind {
@@ -546,14 +511,14 @@ pub(crate) async fn import_keys(
 
 pub(crate) fn recovery_subtitle(status: RecoveryStatus) -> String {
     match status {
-        RecoveryStatus::Enabled => gettextrs::gettext("This device can read encrypted history"),
+        RecoveryStatus::Enabled => gettext("This device can read encrypted history"),
         RecoveryStatus::Incomplete => {
-            gettextrs::gettext("Enter your recovery key to restore encrypted history")
+            gettext("Enter your recovery key to restore encrypted history")
         }
         RecoveryStatus::Disabled => {
-            gettextrs::gettext("Turn on recovery to keep access to your encrypted messages")
+            gettext("Turn on recovery to keep access to your encrypted messages")
         }
-        RecoveryStatus::Unknown => gettextrs::gettext("Checking encryption status…"),
+        RecoveryStatus::Unknown => gettext("Checking encryption status…"),
     }
 }
 
@@ -634,8 +599,7 @@ mod tests {
     #[matrix_sdk_test::async_test]
     async fn test_no_backup_unsafe_sign_out() {
         use crate::domain::sign_out::{risk, Risk};
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (_server, client) = crate::test_support::mock_client().await;
         let facts = super::sign_out_facts(&client).await;
         assert!(!facts.backup_on);
         assert!(!facts.keys_uploaded, "no backup, no key");

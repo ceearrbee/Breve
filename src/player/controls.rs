@@ -1,7 +1,5 @@
-//! Control bar of the video player.
-//! Clicking the bar doesn't take focus. Only keyboard focus keeps it visible.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 
 mod imp {
@@ -90,16 +88,15 @@ impl Controls {
 
     pub(super) fn show_playing(&self, playing: bool) {
         let (icon, label) = if playing {
-            ("media-playback-pause-symbolic", gettextrs::gettext("Pause"))
+            ("media-playback-pause-symbolic", gettext("Pause"))
         } else {
-            ("media-playback-start-symbolic", gettextrs::gettext("Play"))
+            ("media-playback-start-symbolic", gettext("Play"))
         };
         set_icon_label(&self.play, icon, &label);
     }
 
     pub(super) fn show_time(&self, position: i64, duration: i64) {
         let label = super::state::time_label(position, duration);
-        // A screen reader reads the time, not the scale's microseconds.
         if self.time.label() != label {
             self.time.set_label(&label);
             self.seek
@@ -120,9 +117,9 @@ impl Controls {
             .set_icon_name(super::state::sound_icon(volume, muted));
         self.sound_off.set_active(muted);
         let label = if muted {
-            gettextrs::gettext("Sound On")
+            gettext("Sound On")
         } else {
-            gettextrs::gettext("Sound Off")
+            gettext("Sound Off")
         };
         self.sound_off.set_tooltip_text(Some(&label));
         self.sound_off
@@ -132,11 +129,9 @@ impl Controls {
 }
 
 impl Controls {
-    /// Disables the sound button for a file with no playable audio (no audio track, or none
-    /// this system can decode). The clock tick calls this. Write only changes.
+    /// The clock tick calls this, so write only changes.
     pub(super) fn show_silent(&self, silent: bool) {
         if silent {
-            // `show_sound` sets the icon of the level at each tick.
             self.sound.set_icon_name("audio-volume-muted-symbolic");
         }
         if self.sound.is_sensitive() != silent {
@@ -144,10 +139,10 @@ impl Controls {
         }
         self.sound.set_sensitive(!silent);
         let (tooltip, description) = if silent {
-            let words = gettextrs::gettext("This video has no sound");
+            let words = gettext("This video has no sound");
             (words.clone(), words)
         } else {
-            (gettextrs::gettext("Sound"), String::new())
+            (gettext("Sound"), String::new())
         };
         self.sound.set_tooltip_text(Some(&tooltip));
         self.sound

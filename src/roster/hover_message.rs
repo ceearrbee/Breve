@@ -1,13 +1,11 @@
-//! Hover card for a row's preview line. It shows the full latest message, with the image if it is
-//! one. Hovering the name or avatar shows [`super::hover`] instead.
 use gtk::prelude::*;
 
 use crate::models::{split_preview_at, RoomObject};
 
 const IMAGE_MAX: (i32, i32) = (280, 200);
 
-// An action names its sender in the line ("* name action"). No sender stands over it. `lead` is
-// the name the line was built with.
+// An action line ("* name action") names its sender, so no sender stands over it. `lead` is the
+// name the line was built with.
 fn card_parts<'a>(preview: &'a str, action: bool, lead: &str) -> (&'a str, &'a str) {
     if action {
         ("", preview)
@@ -66,8 +64,7 @@ pub(crate) fn message_hover_card(room: &RoomObject) -> Option<gtk::Widget> {
     Some(card.upcast())
 }
 
-// Thumbnail at the card's size. `fetch_image` gets the original where a homeserver
-// refuses a thumbnail.
+// `fetch_image` gets the original where a homeserver refuses a thumbnail.
 fn hover_thumbnail() -> matrix_sdk::media::MediaFormat {
     use matrix_sdk::ruma::{api::client::media::get_content_thumbnail::v3::Method, UInt};
     matrix_sdk::media::MediaFormat::Thumbnail(
@@ -79,7 +76,6 @@ fn hover_thumbnail() -> matrix_sdk::media::MediaFormat {
     )
 }
 
-// Fills in when the image arrives. The fetch uses the shared media limiter and cache.
 fn image_slot(
     room: &RoomObject,
     source: matrix_sdk::ruma::events::room::MediaSource,
@@ -107,7 +103,6 @@ fn image_slot(
         })
         .await;
         let paintable = crate::models::decode_paintable(bytes.ok()??).await?;
-        // The tooltip may already be gone.
         weak.upgrade()?.set_paintable(Some(&paintable));
         Some(())
     });

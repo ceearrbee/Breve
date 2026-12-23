@@ -1,6 +1,3 @@
-//! The member list's model chain and its factories.
-//! The list is a tree. An identity with one account has no child model and no arrow.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::gio;
@@ -11,18 +8,16 @@ use crate::domain::member_sections::member_bucket;
 use crate::models::{IdentityObject, MemberObject};
 use crate::support::widgets::list_item;
 
-/// Wraps `roots` in the search filter, tree and section sorter and also returns the filter model.
 pub(super) fn build_model(
     roots: &gio::ListStore,
     filter: &gtk::CustomFilter,
 ) -> (gtk::FilterListModel, gtk::NoSelection) {
     let filter_model = gtk::FilterListModel::new(Some(roots.clone()), Some(filter.clone()));
-    // Accounts hang off their identity. The search filters identities and never orphans a child.
     let tree = gtk::TreeListModel::new(filter_model.clone(), false, false, |item| {
         item.downcast_ref::<IdentityObject>()
             .and_then(IdentityObject::child_model)
     });
-    // `build_member_list` orders the store by power and the filter keeps that order. The sort
+    // `build_member_list` orders the store by power and the filter keeps that order, so the sort
     // model needs only a section sorter.
     let sections = gtk::SortListModel::new(Some(tree), None::<gtk::Sorter>);
     sections.set_section_sorter(Some(&bucket_sorter()));
@@ -35,7 +30,6 @@ fn identity_of_row(row: &gtk::TreeListRow) -> Option<IdentityObject> {
         .or_else(|| row.parent()?.item().and_downcast::<IdentityObject>())
 }
 
-// An account row takes its identity's section. An expanded account never splits one.
 fn bucket_sorter() -> gtk::CustomSorter {
     gtk::CustomSorter::new(|a, b| {
         let rank = |item: &glib::Object| {
@@ -47,7 +41,6 @@ fn bucket_sorter() -> gtk::CustomSorter {
     })
 }
 
-/// From the live `member-list-sections` setting. With no header factory the list is flat.
 pub(super) fn bind_member_sections(list: &gtk::ListView) {
     let apply = |list: &gtk::ListView| {
         if crate::settings::MEMBER_LIST_SECTIONS.get() {
@@ -66,7 +59,6 @@ pub(super) fn bind_member_sections(list: &gtk::ListView) {
     );
 }
 
-// A heading per section, with its count, styled like a buddy list heading. A skin can restyle it.
 fn section_factory() -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
@@ -109,11 +101,9 @@ fn section_factory() -> gtk::SignalListItemFactory {
     factory
 }
 
-// The expander of a member row. `member-expander` widens its arrow to a hit target.
 fn member_expander() -> gtk::TreeExpander {
     let expander = gtk::TreeExpander::new();
     expander.add_css_class("member-expander");
-    // A click on the 32 px indent beside a row with no arrow opens the profile.
     let click = gtk::GestureClick::new();
     click.connect_released(|gesture, _, x, y| {
         let state = gesture.current_event_state();
@@ -137,7 +127,6 @@ fn member_expander() -> gtk::TreeExpander {
     expander
 }
 
-// Only an indent node: the row and the arrow take their own clicks.
 fn opens_profile(hit: Option<&gtk::Widget>) -> bool {
     hit.is_some_and(|widget| widget.css_name() == "indent")
 }

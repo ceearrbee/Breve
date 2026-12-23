@@ -1,18 +1,12 @@
-//! Case-insensitive matching of user input against app data, in pure functions. [`contains`]
-//! folds the candidate as it walks it and builds no string per row. [`key`] folds a query.
-
-/// Trims and folds per character, the fold [`starts_with`] applies to candidates.
 pub(crate) fn key(text: &str) -> String {
     text.trim().chars().flat_map(fold_char).collect()
 }
 
-/// One-character fold used by [`key`] and [`starts_with`] (lower case, single sigma), for
-/// callers that walk a candidate themselves.
 pub(crate) fn fold_char(c: char) -> impl Iterator<Item = char> {
     c.to_lowercase().map(one_sigma)
 }
 
-// Final sigma 'ς' folds to 'σ', so a word folds the same at its end and mid-word.
+// Final sigma folds to `σ`, so a word folds the same at its end and mid-word.
 fn one_sigma(c: char) -> char {
     if c == 'ς' {
         'σ'
@@ -21,7 +15,7 @@ fn one_sigma(c: char) -> char {
     }
 }
 
-/// `needle` must be folded by [`key`]. An empty needle matches everything.
+/// `needle` must be folded by [`key`].
 pub(crate) fn contains(haystack: &str, needle: &str) -> bool {
     if needle.is_empty() {
         return true;
@@ -31,7 +25,7 @@ pub(crate) fn contains(haystack: &str, needle: &str) -> bool {
         .any(|(at, _)| starts_with(&haystack[at..], needle))
 }
 
-/// Like [`contains`] over several haystacks; `needle` must already be folded.
+/// `needle` must already be folded.
 pub(crate) fn any_contains<'a>(haystacks: impl IntoIterator<Item = &'a str>, needle: &str) -> bool {
     if needle.is_empty() {
         return true;

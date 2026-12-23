@@ -1,51 +1,50 @@
-//! Text for the walks: the card that offers each one, and its coach marks. A sidebar walk finds
-//! each page by its icon, which is language-independent, and shows the title of its sidebar row.
+//! A sidebar walk finds each page by its icon, which is language-independent.
+
+use gettextrs::gettext;
 
 use crate::onboarding::walks::WalkId;
 
 pub(crate) fn walk_title(id: WalkId) -> String {
     match id {
-        WalkId::Home => gettextrs::gettext("Home"),
-        WalkId::Conversation => gettextrs::gettext("The conversation window"),
-        WalkId::RoomSettings => gettextrs::gettext("Room settings"),
-        WalkId::Settings => gettextrs::gettext("Settings"),
-        WalkId::Requests => gettextrs::gettext("Requests"),
+        WalkId::Home => gettext("Home"),
+        WalkId::Conversation => gettext("The conversation window"),
+        WalkId::RoomSettings => gettext("Room settings"),
+        WalkId::Settings => gettext("Settings"),
+        WalkId::Requests => gettext("Requests"),
     }
 }
 
 pub(crate) fn walk_offer(id: WalkId) -> String {
-    let again = gettextrs::gettext("Replay this anytime from Learn Breve in Help.");
+    let again = gettext("Replay this anytime from Learn Breve in Help.");
     format!("{} {again}", walk_summary(id))
 }
 
 pub(crate) fn walk_summary(id: WalkId) -> String {
     match id {
-        WalkId::Home => gettextrs::gettext(
+        WalkId::Home => gettext(
             "A central reference page, find your unread messages, missed invites, highlights, and \
              more.",
         ),
-        WalkId::Conversation => gettextrs::gettext(
+        WalkId::Conversation => gettext(
             "Discover the various parts of the conversation window, including the side panel, the \
              room menu and the composer features.",
         ),
-        WalkId::RoomSettings => gettextrs::gettext(
+        WalkId::RoomSettings => gettext(
             "See all the Room Settings, who can join, the notifications, the room look and feel, \
              and role powers.",
         ),
-        WalkId::Settings => gettextrs::gettext(
+        WalkId::Settings => gettext(
             "The settings menu, where you can modify Breve's look, feel, notifications, layout, \
              and privacy settings.",
         ),
-        WalkId::Requests => gettextrs::gettext(
+        WalkId::Requests => gettext(
             "Explore the four lists in Requests: sent and received invites and requests to join.",
         ),
     }
 }
 
-// One page of a sidebar walk: icon, title and description.
 type Page = (&'static str, String, String);
 
-/// The pages of a sidebar walk, in order. A walk with no sidebar has none.
 pub(crate) fn sidebar_pages(id: WalkId) -> Vec<Page> {
     match id {
         WalkId::RoomSettings => room_settings_pages(),
@@ -59,35 +58,35 @@ fn room_settings_pages() -> Vec<Page> {
     vec![
         (
             "dialog-information-symbolic",
-            gettextrs::gettext("General"),
-            gettextrs::gettext(
+            gettext("General"),
+            gettext(
                 "Edit the room's name, topic, and picture, your room profile, and your power level.",
             ),
         ),
         (
             "system-lock-screen-symbolic",
-            gettextrs::gettext("Access and Moderation"),
-            gettextrs::gettext(
+            gettext("Access and Moderation"),
+            gettext(
                 "Manage join rules, history visibility, encryption, and the moderation bot.",
             ),
         ),
         (
             "preferences-system-notifications-symbolic",
-            gettextrs::gettext("Notifications"),
-            gettextrs::gettext("Select when this room sends notifications."),
+            gettext("Notifications"),
+            gettext("Select when this room sends notifications."),
         ),
         (
             "applications-graphics-symbolic",
-            gettextrs::gettext("Look and Reading"),
-            gettextrs::gettext(
+            gettext("Look and Reading"),
+            gettext(
                 "Customize text size, colors, skin, background, room events, and link previews for \
                  this room.",
             ),
         ),
         (
             "system-users-symbolic",
-            gettextrs::gettext("People and Permissions"),
-            gettextrs::gettext(
+            gettext("People and Permissions"),
+            gettext(
                 "View members by role, manage muted and banned users, and set permissions for \
                  each setting.",
             ),
@@ -99,76 +98,78 @@ fn settings_pages() -> Vec<Page> {
     vec![
         (
             "preferences-system-symbolic",
-            gettextrs::gettext("General"),
-            gettextrs::gettext(
+            gettext("General"),
+            gettext(
                 "Set startup and quit behavior, keyboard shortcuts, and updates.",
             ),
         ),
         (
             "preferences-desktop-appearance-symbolic",
-            gettextrs::gettext("Appearance"),
-            gettextrs::gettext(
+            gettext("Appearance"),
+            gettext(
                 "Customize skin, colors, text size, and message style with a live preview.",
             ),
         ),
         (
             "view-grid-symbolic",
-            gettextrs::gettext("Layout"),
-            gettextrs::gettext(
-                "Set window layout, buddy list behavior, tabs, and the member list.",
+            gettext("Layout"),
+            gettext(
+                "Set window layout, tabs, and the member list.",
             ),
         ),
         (
+            "view-list-symbolic",
+            gettext("Buddy List"),
+            gettext("Group the buddy list and choose the marks on its rows."),
+        ),
+        (
             "preferences-system-notifications-symbolic",
-            gettextrs::gettext("Notifications"),
-            gettextrs::gettext(
+            gettext("Notifications"),
+            gettext(
                 "Set notification triggers, highlight keywords, sounds, and homeserver notification rules.",
             ),
         ),
         (
             "breve-conversation-symbolic",
-            gettextrs::gettext("Conversations"),
-            gettextrs::gettext(
+            gettext("Conversations"),
+            gettext(
                 "Set unread scroll position, media autoplay, room events, and the composer.",
             ),
         ),
         (
             "preferences-system-privacy-symbolic",
-            gettextrs::gettext("Privacy and Network"),
-            gettextrs::gettext(
+            gettext("Privacy and Network"),
+            gettext(
                 "Control read receipts, typing indicators, search providers, and proxy settings.",
             ),
         ),
         (
             "help-about-symbolic",
-            gettextrs::gettext("Advanced"),
-            gettextrs::gettext("View logs, diagnostics for bug reports, and raw message source."),
+            gettext("Advanced"),
+            gettext("View logs, diagnostics for bug reports, and raw message source."),
         ),
     ]
 }
 
-// The account pages come first in Settings after sign-in. A walk before sign-in skips them.
 fn account_pages() -> Vec<Page> {
     vec![
         (
             "avatar-default-symbolic",
-            gettextrs::gettext("Account"),
-            gettextrs::gettext(
+            gettext("Account"),
+            gettext(
                 "Manage your display name, avatar, email addresses, phone numbers, password, and \
                  account deactivation.",
             ),
         ),
         (
             "computer-symbolic",
-            gettextrs::gettext("Devices"),
-            gettextrs::gettext(
-                "View devices signed into your account, verify them, or sign them out.",
-            ),
+            gettext("Devices"),
+            gettext("View devices signed into your account, verify them, or sign them out."),
         ),
         (
             "channel-secure-symbolic",
-            gettextrs::gettext("Encryption"),
-            gettextrs::gettext(
+            gettext("Encryption"),
+            gettext(
                 "Manage device verification, recovery keys, encryption keys, and blocked users.",
             ),
         ),
@@ -179,23 +180,23 @@ fn requests_pages() -> Vec<Page> {
     vec![
         (
             "mail-unread-symbolic",
-            gettextrs::gettext("Invites"),
-            gettextrs::gettext("Pending invites to join or decline."),
+            gettext("Invites"),
+            gettext("Pending invites to join or decline."),
         ),
         (
             "system-users-symbolic",
-            gettextrs::gettext("People Waiting"),
-            gettextrs::gettext("Users requesting to join rooms you moderate."),
+            gettext("People Waiting"),
+            gettext("Users requesting to join rooms you moderate."),
         ),
         (
             "mail-send-symbolic",
-            gettextrs::gettext("Asked to Join"),
-            gettextrs::gettext("Rooms you asked to join."),
+            gettext("Asked to Join"),
+            gettext("Rooms you asked to join."),
         ),
         (
             "contact-new-symbolic",
-            gettextrs::gettext("You Invited"),
-            gettextrs::gettext("Pending invites you sent."),
+            gettext("You Invited"),
+            gettext("Pending invites you sent."),
         ),
     ]
 }

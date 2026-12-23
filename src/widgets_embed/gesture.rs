@@ -1,14 +1,8 @@
-//! Which user gesture a widget window's navigation has, and how often that window can open the
-//! browser. No GTK here.
-
 use std::time::{Duration, Instant};
 
-/// Shortest time between two pages that one widget window opens in the browser. A script that
-/// clicks a link in a loop opens only one page.
+/// A script that clicks a link in a loop opens only one page per gap.
 pub(super) const OPEN_GAP: Duration = Duration::from_secs(1);
 
-/// The gesture of a navigation. A redirect has the `kept` answer of the load it redirects;
-/// another navigation has its `own`.
 pub(super) fn gesture_of(is_redirect: bool, own: bool, kept: bool) -> bool {
     if is_redirect {
         kept
@@ -32,8 +26,8 @@ impl Opens {
         self.kept.get()
     }
 
-    /// True when the window can open the browser at `now`. A true result uses up the kept gesture.
-    /// One click then opens one page, even through a redirect that two paths see.
+    /// A true result uses up the kept gesture, so one click opens one page even through a redirect
+    /// that two paths see.
     pub(super) fn take(&self, now: Instant) -> bool {
         let rested = self
             .last

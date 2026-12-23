@@ -1,5 +1,3 @@
-//! Inline image fetch for a timeline item, with bounded retries and waits on a deferring host.
-
 use super::*;
 
 mod candidates;
@@ -35,7 +33,6 @@ fn refunded(attempts: u8, spent: bool) -> u8 {
 }
 
 impl super::TimelineItemObject {
-    /// Fetch the image and set `media-image`. Each bind retries, up to `MAX_MEDIA_ATTEMPTS`.
     pub(crate) fn fetch_media(&self, room: Room) {
         if media_settled(
             self.media_failed(),
@@ -48,7 +45,6 @@ impl super::TimelineItemObject {
         self.start_media_fetch(room);
     }
 
-    // `fetch_media` without the settled check, for the deferral's own timer.
     fn start_media_fetch(&self, room: Room) {
         if !avatar::should_fetch_media(
             self.media_image().is_some(),
@@ -57,8 +53,8 @@ impl super::TimelineItemObject {
         ) {
             return;
         }
-        // A local echo tries the send-queue cache but spends no budget and logs nothing. The
-        // remote event that replaces it runs this again with a real ID.
+        // A local echo tries the send-queue cache but spends no budget. The remote event that
+        // replaces it runs this again.
         let event_id = self.event_id();
         let sending = event_id.is_empty();
         let requests = self.image_requests();
@@ -69,11 +65,9 @@ impl super::TimelineItemObject {
             }
             return;
         }
-        // Bind, revision and receipt changes all call this. Only one fetch may be in flight.
         if self.imp().media_in_flight.replace(true) {
             return;
         }
-        // A fetch during a media rate-limit cooldown fails and spends no budget.
         let spent = !avatar::media_in_cooldown() && !sending;
         if spent {
             self.imp()
@@ -99,7 +93,6 @@ impl super::TimelineItemObject {
         });
     }
 
-    // `None` when a picture loaded or the source changed.
     async fn fetch_candidates(
         &self,
         client: matrix_sdk::Client,
@@ -107,8 +100,6 @@ impl super::TimelineItemObject {
         source_key: Option<String>,
         event_id: &str,
     ) -> Option<FetchMiss> {
-        // `fetch_image` caches, merges identical fetches and remembers broken URIs.
-        // Each candidate is a different mxc. A broken main source falls through.
         let mut queue: std::collections::VecDeque<_> = requests.into();
         let mut deferred: Option<avatar::Deferral> = None;
         let mut undecodable = false;
@@ -119,7 +110,6 @@ impl super::TimelineItemObject {
             })
             .await
             .unwrap_or(avatar::ImageFetch::Failed);
-            // The source changed mid-fetch, so the row fetches the new one.
             if self.current_media_key() != source_key {
                 return None;
             }
@@ -135,7 +125,6 @@ impl super::TimelineItemObject {
                     if self.current_media_key() != source_key {
                         return None;
                     }
-                    // The server thumbnail isn't a valid image, but the full file may still be.
                     undecodable = true;
                     if let Some(file) = avatar::full_file_fallback(&request) {
                         queue.push_back(file);
@@ -165,16 +154,14 @@ impl super::TimelineItemObject {
         self.imp().media_in_flight.set(false);
         let end = super::fetch_end::fetch_end(miss.undecodable, miss.deferred.is_some());
         match (end, miss.deferred) {
-            // A deferral isn't an image fault. Refund the attempt and retry once it ends.
-            // A settled timeline doesn't rebind.
+            // Refund the attempt and retry once the deferral ends, as a settled timeline
+            // doesn't rebind.
             (super::fetch_end::FetchEnd::Retry, Some(deferral)) => {
                 let attempts = self.imp().media_attempts.get();
                 self.imp().media_attempts.set(refunded(attempts, spent));
                 self.retry_deferred_media(room, deferral);
             }
             (super::fetch_end::FetchEnd::Undecodable, _) => {
-                // Bytes arrived but no candidate decoded (no loader, or a truncated file).
-                // Every retry path reads `media_failed`.
                 self.set_media_deferred(false);
                 self.set_media_failed(true);
             }
@@ -190,7 +177,6 @@ impl super::TimelineItemObject {
         );
         self.set_media_deferred(false);
         if avatar::should_fetch_media(false, self.imp().media_attempts.get(), MAX_MEDIA_ATTEMPTS) {
-            // A settled timeline doesn't rebind. Retry here to avoid a blank row.
             self.retry_failed_media(room);
         } else {
             self.set_media_failed(true);
@@ -212,8 +198,6 @@ impl super::TimelineItemObject {
         });
     }
 
-    /// Animated GIFs become an `AnimatedPaintable` on the GTK thread, and single frames decode on a
-    /// blocking thread. Autoplay applies to the timeline only.
     pub(super) async fn apply_fetched_media(
         &self,
         bytes: Vec<u8>,
@@ -263,8 +247,6 @@ impl super::TimelineItemObject {
                 "inline image: set"
             );
         } else {
-            // The decode failed, so the caller tries the next candidate and then
-            // sets `media_failed`.
             tracing::warn!(
                 event = crate::logging::scoped(event_id),
                 bytes = len,
@@ -277,11 +259,9 @@ impl super::TimelineItemObject {
         true
     }
 
-    // Retry time comes from the deferral memo and the image's queue slot. Only a refused
-    // request counts toward `MAX_REFUSALS` and raises the backoff.
+    // Only a refused request counts toward `MAX_REFUSALS` and raises the backoff.
     fn retry_deferred_media(&self, room: Room, deferral: avatar::Deferral) {
         const MAX_REFUSALS: u8 = 4;
-        // All rounds, including those spent waiting in the host's backlog.
         const MAX_ROUNDS: u8 = 16;
 
         let imp = self.imp();
@@ -318,8 +298,6 @@ impl super::TimelineItemObject {
         );
     }
 
-    /// Whether the media preview settings allow this image. A hidden image sets `media-hidden`.
-    /// While the settings are unknown the fetch waits and reruns when they arrive.
     pub(crate) fn media_shown(&self, room: &Room) -> bool {
         let Some(shown) = self.media_verdict(room) else {
             return false;
@@ -330,8 +308,6 @@ impl super::TimelineItemObject {
         shown
     }
 
-    /// Like [`Self::media_shown`], for a video poster. A hidden poster has no Show button and
-    /// leaves the video's dark frame.
     pub(crate) fn poster_shown(&self, room: &Room) -> bool {
         self.media_verdict(room).unwrap_or(false)
     }
@@ -341,19 +317,17 @@ impl super::TimelineItemObject {
     }
 
     pub(crate) fn link_video(&self) -> Option<String> {
-        crate::settings::URL_PREVIEW_ENABLED
-            .get()
-            .then(|| self.message_video_url())
-            .flatten()
-            .filter(|url| crate::support::net::secure(url).is_ok())
+        (crate::settings::URL_PREVIEW_ENABLED.get()
+            && !crate::support::parent_lock::blocks(crate::domain::parental::Limit::LinkPreviews))
+        .then(|| self.message_video_url())
+        .flatten()
+        .filter(|url| crate::support::net::secure(url).is_ok())
     }
 
-    /// True for a video message or a direct video link with a player.
     pub(crate) fn is_gated_video(&self) -> bool {
         self.video_card().is_some() || self.link_video().is_some()
     }
 
-    /// Set `media-hidden` for a hidden video. Images do this in their fetch, but videos have none.
     pub(crate) fn gate_video(&self, room: &Room) {
         // A setting (link previews) can remove the video without new content.
         self.follow_gated_media();
@@ -362,9 +336,7 @@ impl super::TimelineItemObject {
         }
     }
 
-    /// Whether the settings let this message's video play in `room`. A video-site link follows the
-    /// same rule but has no button. It opens in the browser until the settings show the media. A
-    /// message with no video can always play.
+    /// A video-site link has no button and opens in the browser until the settings show the media.
     pub(crate) fn video_may_play(&self, room: Option<&Room>) -> bool {
         let gate = room.map_or(crate::domain::media_preview::Gate::Waiting, |room| {
             self.media_gate(room)
@@ -373,7 +345,6 @@ impl super::TimelineItemObject {
         crate::domain::media_preview::video_may_play(hideable, gate)
     }
 
-    /// True while the settings are unknown, when the video's controls stay insensitive.
     pub(crate) fn video_waits(&self, room: Option<&Room>) -> bool {
         let gate = room.map_or(crate::domain::media_preview::Gate::Waiting, |room| {
             self.media_gate(room)
@@ -382,7 +353,7 @@ impl super::TimelineItemObject {
     }
 
     fn media_verdict(&self, room: &Room) -> Option<bool> {
-        if self.imp().media_revealed.get()
+        if (self.imp().media_revealed.get() && !crate::matrix::media_preview::parent_hides(room))
             || self
                 .gated_media_key()
                 .is_some_and(|key| crate::matrix::media_preview::revealed(room.room_id(), &key))
@@ -392,7 +363,16 @@ impl super::TimelineItemObject {
         crate::matrix::media_preview::media_allowed(room, self.is_own())
     }
 
-    /// Show the image despite the settings after a user click. The room viewer shows it too.
+    pub(crate) fn parent_hides_media(&self, room: &Room) -> bool {
+        crate::matrix::media_preview::parent_hides(room)
+            && match self.gated_media_key() {
+                Some(_) => self.media_verdict(room) != Some(true),
+                None => self.room_file().is_some_and(|file| {
+                    crate::matrix::media_preview::parent_hides_file(room, &file)
+                }),
+            }
+    }
+
     pub(crate) fn reveal_media(&self, room: Room) {
         self.imp().media_revealed.set(true);
         if let Some(key) = self.gated_media_key() {
@@ -402,7 +382,6 @@ impl super::TimelineItemObject {
         self.retry_media(room);
     }
 
-    // Key of the image, video file or direct video link that the settings can hide.
     fn gated_media_key(&self) -> Option<String> {
         use matrix_sdk::media::UniqueKey;
         self.current_media_key()
@@ -419,7 +398,6 @@ impl super::TimelineItemObject {
         }
     }
 
-    /// Forget the Show click and button when the row gets different media or none.
     pub(super) fn follow_gated_media(&self) {
         let key = self.gated_media_key();
         if *self.imp().media_gate_key.borrow() == key {
@@ -436,15 +414,14 @@ impl super::TimelineItemObject {
         }
     }
 
-    /// Clear the attempt budgets and each URI's failure memo. A user click beats a TTL.
     pub(crate) fn retry_media(&self, room: Room) {
         self.arm_for_retry();
         avatar::forget_media_failures(&self.image_requests());
         self.fetch_media(room);
     }
 
-    // Resets every budget, every verdict and the in-flight guard. A fetch that never ends, or a
-    // dropped future, would otherwise block `fetch_media` for the life of the item.
+    // Resets the in-flight guard too: a fetch that never ends, or a dropped future, would block
+    // `fetch_media` for the life of the item.
     fn arm_for_retry(&self) {
         let imp = self.imp();
         imp.media_attempts.set(0);
@@ -455,7 +432,6 @@ impl super::TimelineItemObject {
         self.set_media_deferred(false);
     }
 
-    /// Decoded poster, only if it belongs to the video of `key`. A `Set` can swap the video.
     pub(crate) fn cached_poster(&self, key: &str) -> Option<gdk::Paintable> {
         self.imp()
             .media_poster_image
@@ -480,8 +456,6 @@ impl super::TimelineItemObject {
         });
     }
 
-    /// Drop the decoded image and poster of an item no row shows, and the next bind refetches.
-    /// The avatar and link thumbnail stay. Returns whether anything was released.
     pub(crate) fn release_far_media(&self) -> bool {
         if self.imp().row_binds.get() > 0 {
             return false;
@@ -496,16 +470,14 @@ impl super::TimelineItemObject {
         true
     }
 
-    /// Identity of the main image source, for `clear_stale_content`. `None` for a non-image.
     pub(super) fn current_media_key(&self) -> Option<String> {
         use matrix_sdk::media::UniqueKey;
         self.image_sources()
             .map(|(source, _, _)| source.unique_key())
     }
 
-    // Media requests to try, in order. Empty for a non-image. The sender's thumbnail comes first
-    // as a plain file. A server thumbnail of a remote mxc makes our homeserver scale the original,
-    // and some fail. See `media_candidates`.
+    // The sender's thumbnail comes first as a plain file. A server thumbnail of a remote mxc makes
+    // our homeserver scale the original, and some fail.
     fn image_requests(&self) -> Vec<MediaRequestParameters> {
         let Some((source, thumbnail, is_gif)) = self.image_sources() else {
             return Vec::new();
@@ -513,8 +485,6 @@ impl super::TimelineItemObject {
         media_candidates(source, thumbnail, is_gif, image_box(), display_scale())
     }
 
-    // The main source, the declared thumbnail and whether the image is a GIF. `None` if the
-    // message isn't an image. A sticker counts as one.
     fn image_sources(&self) -> Option<(MediaSource, Option<Thumbnail>, bool)> {
         let item = self.imp().item.borrow();
         let event = item.as_ref()?.as_event()?;
@@ -599,14 +569,11 @@ impl super::TimelineItemObject {
     }
 }
 
-// Whether a picture is a GIF, by MIME type or file name. A sticker pack entry may have no
-// `info`. The file name is the fallback.
 fn is_animated(mimetype: Option<&str>, name: &str) -> bool {
     crate::domain::mime_type::is_gif(mimetype) || name.to_ascii_lowercase().ends_with(".gif")
 }
 
-/// A `Set` diff reuses the same object, and only the source tells a change. A picture with no
-/// recorded source stays. A receipt revision must not remove a sticker.
+/// A picture with no recorded source stays, so a receipt revision doesn't remove a sticker.
 pub(super) fn media_is_stale(loaded: Option<&str>, current: Option<&str>) -> bool {
     loaded.is_some_and(|loaded| current != Some(loaded))
 }

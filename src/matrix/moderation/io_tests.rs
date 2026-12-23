@@ -420,7 +420,7 @@ async fn test_unloaded_ban_list_reports_reason() {
         ResponseTemplate::new(status).set_body_json(json!({ "errcode": code, "error": "x" }))
     };
     for (answer, reason) in [
-        (coded(429, "M_LIMIT_EXCEEDED"), Reason::RateLimited),
+        (coded(429, "M_LIMIT_EXCEEDED"), Reason::RateLimited(None)),
         (coded(403, "M_FORBIDDEN"), Reason::Forbidden),
     ] {
         let server = MatrixMockServer::new().await;

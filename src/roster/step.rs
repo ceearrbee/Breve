@@ -1,6 +1,3 @@
-//! Alt+Up and Alt+Down open the conversation above or below the current one
-//! in the buddy list. With Shift, they skip to the next unread conversation.
-
 use adw::subclass::prelude::*;
 use gtk::prelude::*;
 
@@ -12,8 +9,6 @@ pub(super) struct Stop {
     pub(super) unread: bool,
 }
 
-/// Index of the row to open: the next one after the current row in direction `forward`.
-/// `unread_only` skips read rows. With no current row, the first match from that end. No wrap.
 pub(super) fn step(rows: &[Stop], forward: bool, unread_only: bool) -> Option<usize> {
     let current = rows.iter().position(|row| row.current);
     let fits = |index: &usize| !unread_only || rows[*index].unread;
@@ -26,8 +21,6 @@ pub(super) fn step(rows: &[Stop], forward: bool, unread_only: bool) -> Option<us
     }
 }
 
-/// Like [`step`] over every row, but wraps at the ends. The only row, if current, isn't
-/// reopened.
 pub(super) fn cycle(rows: &[Stop], forward: bool) -> Option<usize> {
     let current = rows.iter().position(|row| row.current);
     step(rows, forward, false).or_else(|| {
@@ -45,7 +38,6 @@ impl super::RosterView {
         self.open_row(|rows| step(rows, forward, unread_only));
     }
 
-    /// Ctrl+Tab with no tab strip: next row, wrapping at the ends.
     pub(crate) fn cycle_conversation(&self, forward: bool) {
         self.open_row(|rows| cycle(rows, forward));
     }

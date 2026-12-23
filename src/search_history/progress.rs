@@ -7,7 +7,6 @@ use super::session::Session;
 const TICK: Duration = Duration::from_millis(250);
 
 impl Session {
-    /// The timer stops when the read ends.
     pub(super) fn watch_progress(self: &Rc<Self>) {
         if let Some(timer) = self.progress_timer.take() {
             timer.remove();
@@ -23,7 +22,6 @@ impl Session {
                 return glib::ControlFlow::Break;
             }
             session.show_progress();
-            // A load after the first runs below the list, and its status line follows.
             session.redraw_status();
             glib::ControlFlow::Continue
         });
@@ -38,7 +36,6 @@ impl Session {
             .set_label(&super::reach::loading_words(reach.as_ref(), now.as_ref()));
     }
 
-    /// The history of the homeserver, or what this device holds.
     pub(super) fn reach_line(&self) -> Option<String> {
         let now = glib::DateTime::now_local().ok();
         match self.plan_now() {
@@ -54,7 +51,6 @@ impl Session {
         }
     }
 
-    /// Says how far a search of one user's member events looked, when it found nothing.
     pub(super) fn no_membership(&self) -> Option<String> {
         let members_only = super::session::involving(&self.ui.filters.filters()) == Some(true);
         // A stopped read claims nothing about what it didn't read.

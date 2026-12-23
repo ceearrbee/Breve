@@ -1,10 +1,5 @@
-//! Splits a skin into a chrome half and a conversation half, and scopes the latter by class.
-//! One skin stays one file and the split is computed. All functions are pure.
-
 use super::sheets::{SKINS, YIELDS_TO_HIGH_CONTRAST};
 
-// Class tokens that make a selector part of the conversation. Any other selector (buddy list,
-// icon strip, Home, tab bar) is chrome, shared with the window.
 const CHAT_TOKENS: &[&str] = &[
     "message-list",
     "message-row",
@@ -30,8 +25,8 @@ const CHAT_TOKENS: &[&str] = &[
     "composer-preview",
 ];
 
-// Stock controls. A chrome rule containing one also goes under the room class, as a
-// conversation contains controls too. The bars stay chrome.
+// A chrome rule with one of these also goes under the room class, as a conversation contains
+// controls too.
 const CONTROL_TOKENS: &[&str] = &[
     "button",
     "modelbutton",
@@ -51,7 +46,6 @@ const CONTROL_TOKENS: &[&str] = &[
     "activatable",
 ];
 
-// Window controls never appear in a conversation.
 fn is_control_selector(selector: &str) -> bool {
     let words: Vec<&str> = selector
         .split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
@@ -59,8 +53,6 @@ fn is_control_selector(selector: &str) -> bool {
     !words.contains(&"windowcontrols") && words.iter().any(|word| CONTROL_TOKENS.contains(word))
 }
 
-/// Rules in `css` reduced to the selectors that [`is_control_selector`] keeps. At-rules are
-/// skipped, and the chrome half has none besides its palette.
 pub(super) fn control_rules(css: &str) -> String {
     let mut out = String::new();
     let mut rest = css;
@@ -80,16 +72,13 @@ pub(super) fn control_rules(css: &str) -> String {
     out
 }
 
-// Matches whole identifiers, which keeps `composer` from matching `composer-shelf`.
+// Matches whole identifiers, so `composer` doesn't match `composer-shelf`.
 fn is_chat_selector(selector: &str) -> bool {
     selector
         .split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
         .any(|word| CHAT_TOKENS.contains(&word))
 }
 
-/// Splits `css` into chrome and conversation halves, sorting per selector. A mixed comma group goes
-/// to both halves, and so does a statement at-rule such as `@define-color`. A block at-rule keeps
-/// its prelude in each half that its body reached.
 pub(super) fn partition_skin(css: &str) -> (String, String) {
     let mut chrome = String::new();
     let mut chat = String::new();
@@ -118,14 +107,9 @@ pub(super) fn partition_skin(css: &str) -> (String, String) {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum CssItem<'a> {
     Statement(&'a str),
-    /// A rule or a block at-rule. The body is the text between its braces.
-    Block {
-        prelude: &'a str,
-        body: &'a str,
-    },
+    Block { prelude: &'a str, body: &'a str },
 }
 
-/// Comments between items are skipped, and trailing text with no `{` or `;` is dropped.
 pub(super) fn css_items(css: &str) -> impl Iterator<Item = CssItem<'_>> {
     let mut rest = css;
     std::iter::from_fn(move || loop {
@@ -172,8 +156,6 @@ fn pick_selectors(prelude: &str, chat: bool) -> String {
         .join(",\n")
 }
 
-/// Conversation half of each skin under a class such as `.room-skin-breve`, which lets each tab pick
-/// its own. High contrast skips `YIELDS_TO_HIGH_CONTRAST`.
 pub(super) fn scoped_skins_css(high_contrast: bool) -> String {
     let mut out = String::new();
     for (name, css) in SKINS {
@@ -181,8 +163,8 @@ pub(super) fn scoped_skins_css(high_contrast: bool) -> String {
             continue;
         }
         let (chrome, chat) = partition_skin(css);
-        // GTK takes a named color from the highest-priority provider that declares it, and this
-        // layer is above the dark sheet. The defines are dropped here and come from `palettes_css`.
+        // GTK takes a named color from the highest-priority provider, and this layer is above the
+        // dark sheet. So the defines are dropped here and come from `palettes_css`.
         let (_, chat) = split_defines(&chat);
         // Control rules go first so that a conversation rule wins a tie.
         let rules = format!("{}{chat}", control_rules(&chrome));
@@ -191,8 +173,6 @@ pub(super) fn scoped_skins_css(high_contrast: bool) -> String {
     out
 }
 
-/// `@define-color` lines of every bundled skin, one per line. They load for every application
-/// skin, as a room can have its own skin.
 pub(super) fn palettes_css() -> String {
     SKINS
         .iter()
@@ -200,8 +180,6 @@ pub(super) fn palettes_css() -> String {
         .collect()
 }
 
-/// Top-level `@define-color` statements in `css`, each on its own line even if it spans several
-/// lines, plus the rest of `css`. Comments and blocks go to the rest.
 pub(super) fn split_defines(css: &str) -> (String, String) {
     const DEFINE: &str = "@define-color";
     let (mut defines, mut rest) = (String::new(), String::new());
@@ -232,13 +210,10 @@ pub(super) fn split_defines(css: &str) -> (String, String) {
     (defines, rest)
 }
 
-/// Rewrites `css` so each rule applies only under `prefix`. A statement at-rule passes through. A
-/// block at-rule keeps its prelude, and its body is rewritten.
 pub(super) fn scope_css(css: &str, prefix: &str) -> String {
     let mut out = String::with_capacity(css.len() + css.len() / 4);
     let mut rest = css;
     while !rest.is_empty() {
-        // Whitespace and comments belong to no rule and pass through unchanged.
         let Some(start) = rest.find(|c: char| !c.is_whitespace()) else {
             out.push_str(rest);
             break;
@@ -251,7 +226,6 @@ pub(super) fn scope_css(css: &str, prefix: &str) -> String {
             rest = &after[end..];
             continue;
         }
-        // The prelude runs to the first `{` or `;`, as a statement at-rule has no block.
         let brace = rest.find('{');
         let semicolon = rest.find(';');
         match (brace, semicolon) {
@@ -288,8 +262,6 @@ pub(super) fn scope_css(css: &str, prefix: &str) -> String {
     out
 }
 
-// Splits `after` (the text just inside a `{`) into the body of that block and whatever follows its
-// matching `}`. An unbalanced block takes the rest.
 fn split_block(after: &str) -> (&str, &str) {
     let mut depth = 1usize;
     for (index, character) in after.char_indices() {

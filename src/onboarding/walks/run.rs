@@ -1,11 +1,10 @@
-//! The cards of a walk: the offer, then one coach mark for each step whose widget is on screen.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
 
-use super::{next_on_screen, should_offer, WalkId};
+use super::{should_offer, WalkId};
 use crate::onboarding::card::{self, CardSpec};
 use crate::onboarding::{catalog, eligibility, state};
 
@@ -15,7 +14,6 @@ pub(crate) struct Step {
     pub(crate) title: String,
     pub(crate) body: String,
     pub(crate) position: gtk::PositionType,
-    /// Runs when the step shows, such as opening the page of its row.
     pub(crate) enter: Option<Rc<dyn Fn()>>,
 }
 
@@ -34,10 +32,7 @@ fn offer_position(id: WalkId) -> gtk::PositionType {
 }
 
 thread_local! {
-    // The walk that the menu requested before its part was on screen, and when it asked.
     static PENDING: Cell<Option<(WalkId, std::time::Instant)>> = const { Cell::new(None) };
-    // Latest on-screen part of each walk. The menu uses it to start the walk of a part that is
-    // open.
     static OPEN: RefCell<Vec<Open>> = const { RefCell::new(Vec::new()) };
     static CURRENT: RefCell<Option<gtk::Popover>> = const { RefCell::new(None) };
 }
@@ -124,7 +119,6 @@ pub(crate) fn cancel_request() {
     PENDING.with(|pending| pending.set(None));
 }
 
-/// Offers walk `id` each time the sidebar `list` maps, over `stack` in `split`. `help` replays it.
 pub(crate) fn watch_sidebar(
     id: WalkId,
     list: &gtk::ListBox,
@@ -158,12 +152,10 @@ pub(crate) fn watch_sidebar(
 // How long a collapsed window takes to show its sidebar again, before the rows have a position.
 const COLLAPSE_SETTLE: std::time::Duration = std::time::Duration::from_millis(120);
 
-// Whether the sidebar must return before its walk can run. A collapsed window shows it or a page.
 fn sidebar_hidden(collapsed: bool, shows_content: bool) -> bool {
     collapsed && shows_content
 }
 
-// Runs walk `id` again from the "?" button. The user asked and the offer is marked answered.
 fn replay_sidebar(
     id: WalkId,
     list: &gtk::ListBox,
@@ -197,24 +189,25 @@ fn replay_sidebar(
 }
 
 fn mark_walk_seen(id: WalkId) {
-    let seen = state::decode_seen(&crate::settings::walks_seen());
+    let seen = state::decode_seen(&crate::settings::ONBOARDING_WALKS_SEEN.get());
     if let Some(next) = crate::onboarding::state::mark(&seen, id.as_key()) {
-        crate::settings::set_walks_seen(&state::encode_seen(&next));
+        crate::settings::ONBOARDING_WALKS_SEEN.set(&state::encode_seen(&next));
     }
 }
 
 fn offer(id: WalkId, anchor: &gtk::Widget, steps: Steps) {
-    let seen = state::decode_seen(&crate::settings::walks_seen());
-    if !should_offer(id, &seen, crate::onboarding::running()) {
+    let seen = state::decode_seen(&crate::settings::ONBOARDING_WALKS_SEEN.get());
+    let message_sent = crate::onboarding::checklist_card::message_sent();
+    if !should_offer(id, &seen, message_sent, crate::onboarding::running()) {
         return;
     }
     let card = card::build(&CardSpec {
         title: catalog::walk_title(id),
         body: catalog::walk_offer(id),
         progress: None,
-        dismiss: Some(gettextrs::gettext("Not Now")),
+        dismiss: Some(gettext("Not Now")),
         back: false,
-        forward: gettextrs::gettext("Show Me"),
+        forward: gettext("Show Me"),
         action: None,
     });
     if let Some(dismiss) = card.dismiss.as_ref() {
@@ -231,7 +224,6 @@ fn offer(id: WalkId, anchor: &gtk::Widget, steps: Steps) {
     show(&card, anchor, offer_position(id));
 }
 
-// The card goes away with its widget, and the walk ends with it.
 fn show(card: &card::Card, target: &gtk::Widget, position: gtk::PositionType) {
     card::attach(card, target, position);
     card.popover.popup();
@@ -293,7 +285,7 @@ impl Walk {
     fn show_from(self: &Rc<Self>, from: usize) {
         close_card();
         let flags = self.on_screen();
-        let Some(index) = next_on_screen(&flags, from) else {
+        let Some(index) = eligibility::advance(&flags, from) else {
             finish();
             return;
         };
@@ -307,18 +299,14 @@ impl Walk {
         };
         let (position, total) = eligibility::progress(&flags, index);
         let back = eligibility::retreat(&flags, index);
-        let last = next_on_screen(&flags, index + 1).is_none();
+        let last = eligibility::advance(&flags, index + 1).is_none();
         let card = card::build(&CardSpec {
             title: step.title.clone(),
             body: step.body.clone(),
             progress: (total > 1).then(|| card::progress_label(position, total)),
-            dismiss: Some(gettextrs::gettext("Skip")),
+            dismiss: Some(gettext("Skip")),
             back: back.is_some(),
-            forward: if last {
-                gettextrs::gettext("Done")
-            } else {
-                gettextrs::gettext("Next")
-            },
+            forward: card::next_label(last),
             action: None,
         });
         if let Some(dismiss) = card.dismiss.as_ref() {

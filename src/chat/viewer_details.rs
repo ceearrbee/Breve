@@ -1,6 +1,4 @@
-//! The details pane beside the viewer, toggled by a header button or the I key and remembered
-//! in the `viewer-details` setting. At a narrow width it overlays the image.
-
+use gettextrs::gettext;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -8,7 +6,6 @@ use adw::prelude::*;
 use crate::dialogs::attachment_details::AttachmentDetails;
 use crate::settings::VIEWER_DETAILS;
 
-// Below this width (sp) the pane overlays the image.
 const OVERLAY_BELOW: f64 = 640.0;
 
 pub(super) struct ViewerDetails {
@@ -17,8 +14,6 @@ pub(super) struct ViewerDetails {
 }
 
 impl ViewerDetails {
-    /// A pane beside `content`, with its button at the end of `header`. Shown if `shown` is
-    /// set, otherwise per the setting. Returns the pane and the widget that contains `content`.
     pub(super) fn new(
         header: &gtk::HeaderBar,
         content: &impl IsA<gtk::Widget>,
@@ -29,7 +24,6 @@ impl ViewerDetails {
             .content(content)
             .sidebar(&pane.scrolled())
             .sidebar_position(gtk::PackType::End)
-            // The user decides what shows, so a collapse doesn't change it.
             .pin_sidebar(true)
             .show_sidebar(starts_shown(shown, VIEWER_DETAILS.get()))
             .min_sidebar_width(260.0)
@@ -37,17 +31,15 @@ impl ViewerDetails {
             .build();
         let button = gtk::ToggleButton::builder()
             .icon_name("dialog-information-symbolic")
-            .tooltip_text(gettextrs::gettext("Details"))
+            .tooltip_text(gettext("Details"))
             .build();
-        button.update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
-            "Details",
-        ))]);
+        button.update_property(&[gtk::accessible::Property::Label(&gettext("Details"))]);
         split
             .bind_property("show-sidebar", &button, "active")
             .bidirectional()
             .sync_create()
             .build();
-        // Only a user change writes the setting. The first state doesn't write it.
+        // Only a user change writes the setting, never the first state.
         button.connect_toggled(|button| VIEWER_DETAILS.set(button.is_active()));
         header.pack_end(&button);
         let holder = adw::BreakpointBin::builder()
@@ -74,7 +66,6 @@ pub(super) fn starts_shown(asked: bool, remembered: bool) -> bool {
     asked || remembered
 }
 
-/// The I key, without Ctrl or Alt.
 pub(super) fn toggles(key: gtk::gdk::Key, state: gtk::gdk::ModifierType) -> bool {
     use gtk::gdk::{Key, ModifierType as M};
     let others = state.intersects(M::CONTROL_MASK | M::ALT_MASK | M::SUPER_MASK);

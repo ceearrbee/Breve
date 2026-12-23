@@ -1,5 +1,3 @@
-//! Lookup of a named `gio::SimpleAction` in an action map.
-
 use adw::prelude::*;
 use gtk::gio;
 

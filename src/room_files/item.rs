@@ -1,8 +1,6 @@
-//! A [`crate::matrix::RoomFile`] as a `GObject` for the gallery, with a lazily fetched thumbnail.
-//! Fetches go through the shared media limiter.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::gdk;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::events::room::MediaSource;
@@ -20,7 +18,6 @@ mod imp {
         pub(crate) file: OnceCell<RoomFile>,
         #[property(get, nullable)]
         pub(crate) thumbnail: RefCell<Option<gdk::Paintable>>,
-        // Set at the first fetch. A cell scrolled out and back in must not refetch.
         pub(crate) thumbnail_requested: Cell<bool>,
         pub(crate) thumbnail_misses: Cell<u8>,
         #[property(get)]
@@ -60,7 +57,6 @@ impl FileObject {
         self.imp().file.get().expect("file is set at construction")
     }
 
-    /// The name as the list shows it, without control characters or line breaks, plus the size.
     pub(crate) fn quote_body(&self) -> String {
         let file = self.file();
         let name = crate::support::chars::visible(&file.file_name);
@@ -83,8 +79,6 @@ impl FileObject {
         parts.join(" · ")
     }
 
-    /// Fetches the thumbnail of an image, a GIF or a video with a poster. Other files keep their
-    /// kind icon. Media the preview settings hide stays unfetched until [`Self::show`].
     pub(crate) fn ensure_thumbnail(&self, room: &matrix_sdk::Room) {
         if self.imp().thumbnail_requested.get() {
             return;
@@ -107,12 +101,10 @@ impl FileObject {
         )
     }
 
-    /// Skips the media preview gate, for a caller that already applied it, such as the viewer.
     pub(crate) fn fetch_thumbnail(&self, room: &matrix_sdk::Room) {
         self.fetch(room, false);
     }
 
-    // With `recheck`, the settings gate the thumbnail again when it arrives.
     fn fetch(&self, room: &matrix_sdk::Room, recheck: bool) {
         if self.imp().thumbnail_requested.get() {
             return;
@@ -135,14 +127,11 @@ impl FileObject {
             .await
             .unwrap_or_default();
             let Some(bytes) = bytes else {
-                // A rate limit or a busy host defers the fetch. Retry a few times, then wait for
-                // the next bind of the cell.
                 if let Some(obj) = weak.upgrade() {
                     obj.thumbnail_missed(&retry_room);
                 }
                 return;
             };
-            // Cap the decode at the cell size. A full-size image holds megabytes per cell.
             let Some(paintable) = crate::models::decode_paintable_capped(bytes, CELL_PX * 2).await
             else {
                 return;
@@ -153,8 +142,7 @@ impl FileObject {
         });
     }
 
-    // The settings can hide the file while its fetch runs. The cell then shows Show, and a later
-    // Show fetches again.
+    // The settings can hide the file while its fetch runs.
     fn land_thumbnail(&self, room: &matrix_sdk::Room, paintable: gdk::Paintable, recheck: bool) {
         if recheck && self.gate(room) == Thumb::Hide {
             self.imp().thumbnail_requested.set(false);
@@ -166,7 +154,6 @@ impl FileObject {
     }
 }
 
-// Empty fetches allowed before the cell stops asking, and the seconds between tries.
 const THUMBNAIL_TRIES: u8 = 3;
 const THUMBNAIL_RETRY_SECS: u32 = 20;
 
@@ -175,7 +162,6 @@ fn asks_again(misses: u8) -> bool {
 }
 
 impl FileObject {
-    // Retries a few times, then leaves it to the next bind of the cell.
     fn thumbnail_missed(&self, room: &matrix_sdk::Room) {
         let imp = self.imp();
         imp.thumbnail_requested.set(false);
@@ -192,7 +178,6 @@ impl FileObject {
         });
     }
 
-    // Re-gates on the media preview settings, which can change during the wait.
     fn retry_thumbnail(&self, room: &matrix_sdk::Room) {
         self.ensure_thumbnail(room);
     }
@@ -203,8 +188,6 @@ impl FileObject {
         self.ensure_thumbnail(room);
     }
 
-    /// Re-gates only a file that a cell gated and the settings hid. A fetched file stays, and a
-    /// file no cell has bound yet gates on its first bind.
     pub(crate) fn follow_policy(&self, room: &matrix_sdk::Room) {
         if regates(self.imp().thumbnail_requested.get(), self.hidden()) {
             self.ensure_thumbnail(room);
@@ -221,20 +204,17 @@ impl FileObject {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Thumb {
     Fetch,
-    /// The settings hide the thumbnail, so the cell shows Show and fetches nothing.
     Hide,
-    /// There is nothing to fetch, so the cell keeps its kind icon.
     Icon,
 }
 
-/// True for a hidden file with no fetch started. A policy change then fetches only files a cell
-/// bound, not every file in the store.
+/// A policy change then fetches only files a cell bound, not every file in the store.
 pub(crate) fn regates(requested: bool, hidden: bool) -> bool {
     hidden && !requested
 }
 
-/// `verdict` is the room's media preview setting for another sender, `None` while unknown (which
-/// hides). Own media and media the user revealed always fetch.
+/// `verdict` is the room's media preview setting for another sender. `None` means unknown and
+/// hides.
 pub(crate) fn thumb_gate(
     file: &RoomFile,
     verdict: Option<bool>,
@@ -250,16 +230,14 @@ pub(crate) fn thumb_gate(
     }
 }
 
-/// `None` for audio and documents, which have no thumbnail to show.
 pub(crate) fn show_label(kind: FileKind) -> Option<String> {
     match kind {
-        FileKind::Video => Some(gettextrs::gettext("Show Video")),
-        FileKind::Image | FileKind::Gif => Some(gettextrs::gettext("Show Image")),
+        FileKind::Video => Some(gettext("Show Video")),
+        FileKind::Image | FileKind::Gif => Some(gettext("Show Image")),
         FileKind::Audio | FileKind::Document => None,
     }
 }
 
-// A video's declared poster, the image or GIF itself, nothing for audio or documents.
 fn thumbnail_source(file: &RoomFile) -> Option<MediaSource> {
     match file.kind {
         FileKind::Image | FileKind::Gif => Some(file.source.clone()),
@@ -268,8 +246,8 @@ fn thumbnail_source(file: &RoomFile) -> Option<MediaSource> {
     }
 }
 
-// A plain source asks the server to scale, which also transcodes to something that decodes. An
-// encrypted source has no thumbnail endpoint and fetches and decrypts the whole file.
+// Server scaling also transcodes to something that decodes. An encrypted source has no thumbnail
+// endpoint.
 fn thumbnail_request(source: MediaSource) -> MediaRequestParameters {
     use matrix_sdk::media::MediaThumbnailSettings;
     use matrix_sdk::ruma::api::client::media::get_content_thumbnail::v3::Method;
@@ -286,7 +264,6 @@ fn thumbnail_request(source: MediaSource) -> MediaRequestParameters {
     MediaRequestParameters { source, format }
 }
 
-// Twice the cell size, for a sharp grid on HiDPI displays.
 const THUMBNAIL_PX: u32 = 256;
 
 pub(crate) const CELL_PX: i32 = 128;
@@ -304,32 +281,19 @@ mod tests {
 
     fn file(kind: FileKind) -> RoomFile {
         RoomFile {
-            event_id: Some("$1:example.org".to_owned()),
-            sender: "Alice".to_owned(),
-            sender_id: "@alice:example.org".to_owned(),
-            timestamp_ms: 1_700_000_000_000,
-            kind,
             file_name: "shot.png".to_owned(),
             mime: Some("image/png".to_owned()),
             size: Some(2048),
-            caption: None,
             source: MediaSource::Plain(matrix_sdk::ruma::OwnedMxcUri::from("mxc://hs/full")),
-            thumbnail_source: None,
-            dimensions: None,
-            duration: None,
-            voice: false,
-            sticker: false,
+            ..crate::test_support::room_file(kind)
         }
     }
 
     #[matrix_sdk_test::async_test]
     async fn test_retry_follows_preview_setting() {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!files:localhost"),
-        )
-        .await;
+        let (_server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!files:localhost"))
+                .await;
         let object = FileObject::new(file(FileKind::Image));
         // With no settings known, another user's media hides.
         object.retry_thumbnail(&room);
@@ -339,12 +303,9 @@ mod tests {
 
     #[matrix_sdk_test::async_test]
     async fn test_late_thumbnail_hidden_until_allowed() {
-        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(
-            &server,
-            matrix_sdk::ruma::room_id!("!files:localhost"),
-        )
-        .await;
+        let (_server, room) =
+            crate::test_support::mock_server_room(matrix_sdk::ruma::room_id!("!files:localhost"))
+                .await;
         let object = FileObject::new(file(FileKind::Image));
         object.imp().thumbnail_requested.set(true);
         // With no settings known, another user's media hides.

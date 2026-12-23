@@ -1,6 +1,5 @@
-//! The examples for the buddy list, its icon column, the user's own name, and Home.
-
 use adw::prelude::*;
+use gettextrs::gettext;
 
 use super::{autoplay, heading, open_menu, padded, sized, text, with_hint};
 use crate::shell::samples;
@@ -40,7 +39,6 @@ pub(crate) fn buddy_list() -> gtk::Widget {
     sized(&samples::buddy_list(&samples::ROOMS))
 }
 
-// One icon-column filter: icon, name, description and the sample conversations it keeps.
 type Filter = (
     &'static str,
     String,
@@ -48,31 +46,30 @@ type Filter = (
     fn(&samples::SampleRoom) -> bool,
 );
 
-/// Icon column beside a small buddy list. Each icon filters it and shows its description below.
 pub(crate) fn icon_strip() -> gtk::Widget {
     let filters: [Filter; 4] = [
         (
             "view-grid-symbolic",
-            gettextrs::gettext("All conversations"),
-            gettextrs::gettext("All conversations"),
+            gettext("All conversations"),
+            gettext("All conversations"),
             |_| true,
         ),
         (
             "system-users-symbolic",
-            gettextrs::gettext("Direct messages"),
-            gettextrs::gettext("Direct messages only"),
+            gettext("Direct messages"),
+            gettext("Direct messages only"),
             |room| room.name == samples::ROOMS[0].name,
         ),
         (
             "starred-symbolic",
-            gettextrs::gettext("Favorites"),
-            gettextrs::gettext("Favorites only"),
+            gettext("Favorites"),
+            gettext("Favorites only"),
             |room| room.name == samples::ROOMS[2].name,
         ),
         (
             "mail-unread-symbolic",
-            gettextrs::gettext("Unread"),
-            gettextrs::gettext("Conversations with unread messages"),
+            gettext("Unread"),
+            gettext("Conversations with unread messages"),
             |room| room.unread > 0,
         ),
     ];
@@ -122,7 +119,7 @@ pub(crate) fn icon_strip() -> gtk::Widget {
         buttons.push(button);
     }
     column.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    for name in [gettextrs::gettext("Book Club"), gettextrs::gettext("Work")] {
+    for name in [gettext("Book Club"), gettext("Work")] {
         let avatar = adw::Avatar::new(28, Some(&name), true);
         avatar.set_halign(gtk::Align::Center);
         column.append(&avatar);
@@ -142,7 +139,7 @@ pub(crate) fn icon_strip() -> gtk::Widget {
     });
     with_hint(
         &frame,
-        &gettextrs::gettext("Try it: select an icon to filter the list."),
+        &gettext("Try it: select an icon to filter the list."),
     )
 }
 
@@ -152,14 +149,14 @@ pub(crate) fn collapse() -> gtk::Widget {
     let names = padded(gtk::Orientation::Vertical, 8);
     for room in &samples::ROOMS {
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let name = gettextrs::gettext(room.name);
+        let name = gettext(room.name);
         line.append(&adw::Avatar::new(24, Some(&name), true));
         line.append(&text(&name, &["caption"]));
         names.append(&line);
     }
     let avatars = padded(gtk::Orientation::Vertical, 8);
     for room in &samples::ROOMS {
-        let name = gettextrs::gettext(room.name);
+        let name = gettext(room.name);
         let avatar = adw::Avatar::new(28, Some(&name), true);
         avatar.set_halign(gtk::Align::Center);
         avatars.append(&avatar);
@@ -176,9 +173,9 @@ pub(crate) fn collapse() -> gtk::Widget {
     }
     let mut frames = Vec::new();
     for (stage, caption) in [
-        (names, gettextrs::gettext("1. Names")),
-        (avatars, gettextrs::gettext("2. Pictures")),
-        (away, gettextrs::gettext("3. Icons only")),
+        (names, gettext("1. Names")),
+        (avatars, gettext("2. Pictures")),
+        (away, gettext("3. Icons only")),
     ] {
         let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
         let frame = samples::framed(&stage);
@@ -201,7 +198,7 @@ pub(crate) fn collapse() -> gtk::Widget {
 pub(crate) fn account() -> gtk::Widget {
     let row = padded(gtk::Orientation::Horizontal, 12);
     row.add_css_class("identity-card");
-    let name = gettextrs::gettext("Alex Morgan");
+    let name = gettext("Alex Morgan");
     let avatar = adw::Avatar::new(48, Some(&name), true);
     avatar.set_valign(gtk::Align::Start);
     row.append(&avatar);
@@ -213,10 +210,10 @@ pub(crate) fn account() -> gtk::Widget {
     dot.add_css_class("online");
     dot.set_valign(gtk::Align::Center);
     state.append(&dot);
-    state.append(&text(&gettextrs::gettext("Available"), &["caption"]));
+    state.append(&text(&gettext("Available"), &["caption"]));
     words.append(&state);
     words.append(&text(
-        &format!("🎧 {}", gettextrs::gettext("In a meeting until three")),
+        &format!("🎧 {}", gettext("In a meeting until three")),
         &["caption", "dimmed"],
     ));
     row.append(&words);
@@ -225,15 +222,11 @@ pub(crate) fn account() -> gtk::Widget {
 
 pub(crate) fn home() -> gtk::Widget {
     let column = padded(gtk::Orientation::Vertical, 8);
-    column.append(&heading(&gettextrs::gettext("2 unread conversations")));
+    column.append(&heading(&gettext("2 unread conversations")));
     let chips = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    for (index, name) in [
-        gettextrs::gettext("All"),
-        gettextrs::gettext("Friends"),
-        gettextrs::gettext("Work"),
-    ]
-    .iter()
-    .enumerate()
+    for (index, name) in [gettext("All"), gettext("Friends"), gettext("Work")]
+        .iter()
+        .enumerate()
     {
         chips.append(
             &gtk::ToggleButton::builder()
@@ -244,9 +237,9 @@ pub(crate) fn home() -> gtk::Widget {
         );
     }
     column.append(&chips);
-    column.append(&heading(&gettextrs::gettext("Direct Messages")));
+    column.append(&heading(&gettext("Direct Messages")));
     column.append(&samples::buddy_list(&samples::ROOMS[..1]));
-    column.append(&heading(&gettextrs::gettext("Rooms")));
+    column.append(&heading(&gettext("Rooms")));
     column.append(&samples::buddy_list(&samples::ROOMS[2..3]));
     sized(&samples::framed(&column))
 }
@@ -254,15 +247,12 @@ pub(crate) fn home() -> gtk::Widget {
 pub(crate) fn start() -> gtk::Widget {
     open_menu(
         "list-add-symbolic",
-        &gettextrs::gettext("New or join"),
+        &gettext("New or join"),
         &[
-            (
-                "avatar-default-symbolic",
-                gettextrs::gettext("New Direct Message…"),
-            ),
-            ("system-users-symbolic", gettextrs::gettext("New Room…")),
-            ("view-grid-symbolic", gettextrs::gettext("New Space…")),
-            ("system-search-symbolic", gettextrs::gettext("Join a Room…")),
+            ("avatar-default-symbolic", gettext("New Direct Message…")),
+            ("system-users-symbolic", gettext("New Room…")),
+            ("view-grid-symbolic", gettext("New Space…")),
+            ("system-search-symbolic", gettext("Join a Room…")),
         ],
     )
 }

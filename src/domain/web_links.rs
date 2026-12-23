@@ -3,7 +3,6 @@ use linkify::{LinkFinder, LinkKind};
 const WEB_SCHEMES: [&str; 2] = ["http", "https"];
 // A schemeless link right after one of these is the server part of an ID or alias.
 const ID_SIGILS: [char; 5] = ['@', ':', '#', '!', '/'];
-// Sentence punctuation that is not part of a URL.
 const TRAILING: [char; 11] = ['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\''];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,8 +58,7 @@ fn tokens(text: &str) -> Vec<(usize, &str)> {
     out
 }
 
-// A `matrix:` or `mailto:` link at the start of `token`, minus trailing punctuation. The
-// link finder does not recognize schemes that lack `//`.
+// The link finder does not recognize schemes that lack `//`.
 fn scheme_link(token: &str) -> Option<&str> {
     let scheme = token.get(..7)?.to_ascii_lowercase();
     let link = token.trim_end_matches(TRAILING);
@@ -72,8 +70,6 @@ fn scheme_link(token: &str) -> Option<&str> {
     valid.then_some(link)
 }
 
-// The URL a found `link` opens, or `None` for a non-web scheme or a host that follows an
-// ID sigil.
 fn href_of(link: &str, kind: &LinkKind, before: Option<char>) -> Option<String> {
     let href = match kind {
         LinkKind::Email => format!("mailto:{link}"),
@@ -106,9 +102,7 @@ fn names_a_host(link: &str) -> bool {
     psl::domain(host.as_bytes()).is_some_and(|domain| domain.suffix().is_known())
 }
 
-/// Web URLs in `text` that the timeline links, once each and in order. Only `http` and
-/// `https`, normalized by the `url` crate. A `matrix.to` link is a mention or permalink and is
-/// left out.
+/// A `matrix.to` link is a mention or permalink and is left out.
 pub(crate) fn web_links(text: &str) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     find_links(text)
@@ -118,8 +112,6 @@ pub(crate) fn web_links(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// `href` as a normalized web URL, or `None` for another scheme, a `matrix.to` link, or a
-/// URL that does not parse.
 pub(crate) fn web_link(href: &str) -> Option<String> {
     let url = url::Url::parse(href.trim()).ok()?;
     let web = matches!(url.scheme(), "http" | "https");
@@ -138,78 +130,65 @@ mod tests {
     }
 
     #[test]
-    fn scheme_web_address_is_link() {
-        assert_eq!(
-            links("see https://a.example/x for more"),
-            [("https://a.example/x", "https://a.example/x".to_owned())]
-        );
-        assert_eq!(
-            links("go to http://a.example."),
-            [("http://a.example", "http://a.example".to_owned())]
-        );
-    }
-
-    #[test]
-    fn schemeless_web_address_opens_https() {
-        assert_eq!(
-            links("try www.example.org today"),
-            [("www.example.org", "https://www.example.org".to_owned())]
-        );
-        assert_eq!(
-            links("example.com/path?q=1, then"),
-            [(
+    fn address_in_text_becomes_link() {
+        for (text, shown, href) in [
+            (
+                "see https://a.example/x for more",
+                "https://a.example/x",
+                "https://a.example/x",
+            ),
+            (
+                "go to http://a.example.",
+                "http://a.example",
+                "http://a.example",
+            ),
+            (
+                "try www.example.org today",
+                "www.example.org",
+                "https://www.example.org",
+            ),
+            (
+                "example.com/path?q=1, then",
                 "example.com/path?q=1",
-                "https://example.com/path?q=1".to_owned()
-            )]
-        );
-    }
-
-    #[test]
-    fn email_address_opens_mail() {
-        assert_eq!(
-            links("write to alice@example.org"),
-            [("alice@example.org", "mailto:alice@example.org".to_owned())]
-        );
-        assert_eq!(
-            links("or mailto:bo@example.org."),
-            [("mailto:bo@example.org", "mailto:bo@example.org".to_owned())]
-        );
-    }
-
-    #[test]
-    fn matrix_address_is_link() {
-        assert_eq!(
-            links("join matrix:r/breve:example.org now"),
-            [(
+                "https://example.com/path?q=1",
+            ),
+            (
+                "write to alice@example.org",
+                "alice@example.org",
+                "mailto:alice@example.org",
+            ),
+            (
+                "or mailto:bo@example.org.",
+                "mailto:bo@example.org",
+                "mailto:bo@example.org",
+            ),
+            (
+                "join matrix:r/breve:example.org now",
                 "matrix:r/breve:example.org",
-                "matrix:r/breve:example.org".to_owned()
-            )]
-        );
-    }
-
-    #[test]
-    fn user_id_alias_not_links() {
-        assert!(links("ask @alice:example.org").is_empty());
-        assert!(links("in #breve:example.org or !abc:example.org").is_empty());
-    }
-
-    #[test]
-    fn number_abbrev_file_not_links() {
-        assert!(links("version 1.5 of e.g. this").is_empty());
-        assert!(links("open notes.txt and photo.jpg").is_empty());
-        assert!(links("javascript:alert(1) and ftp://a.example/x").is_empty());
-        assert!(links("just plain text").is_empty());
-    }
-
-    #[test]
-    fn brackets_trailing_punctuation_stay_out() {
-        assert_eq!(
-            links("(see https://a.example/wiki/A_(b))."),
-            [(
+                "matrix:r/breve:example.org",
+            ),
+            (
+                "(see https://a.example/wiki/A_(b)).",
                 "https://a.example/wiki/A_(b)",
-                "https://a.example/wiki/A_(b)".to_owned()
-            )]
-        );
+                "https://a.example/wiki/A_(b)",
+            ),
+        ] {
+            assert_eq!(links(text), [(shown, href.to_owned())], "{text}");
+        }
+    }
+
+    #[test]
+    fn plain_words_and_ids_not_links() {
+        for text in [
+            "ask @alice:example.org",
+            "in #breve:example.org or !abc:example.org",
+            "version 1.5 of e.g. this",
+            "open notes.txt and photo.jpg",
+            "javascript:alert(1) and ftp://a.example/x",
+            "just plain text",
+        ] {
+            assert!(links(text).is_empty(), "{text}");
+        }
     }
 
     #[test]

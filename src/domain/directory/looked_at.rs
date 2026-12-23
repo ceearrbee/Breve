@@ -1,5 +1,4 @@
-//! The You Looked At section of Join a Room shows rooms whose details the user opened, newest
-//! first, kept on this device. An entry keeps alias and routes. A v12 room ID has no server name.
+//! Kept on this device. An entry keeps alias and routes, as a v12 room ID has no server name.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,8 +16,7 @@ pub(crate) struct Looked {
 }
 
 impl Looked {
-    /// Parses a stored entry, JSON or a bare room ID. Invalid fields are dropped. With no valid
-    /// room ID it gives `None`.
+    /// JSON or a bare room ID.
     pub(crate) fn parse(text: &str) -> Option<Self> {
         let raw = if text.trim_start().starts_with('{') {
             serde_json::from_str::<Self>(text).ok()?
@@ -46,7 +44,6 @@ impl Looked {
         })
     }
 
-    /// A bare room ID if the entry has nothing else.
     pub(crate) fn to_text(&self) -> String {
         if self.alias.is_none() && self.via.is_empty() {
             return self.room_id.clone();
@@ -55,7 +52,6 @@ impl Looked {
     }
 }
 
-/// The valid entries of `kept`, one per room, up to [`KEPT`].
 pub(crate) fn entries(kept: &[String]) -> Vec<Looked> {
     let mut out: Vec<Looked> = Vec::new();
     for entry in kept.iter().filter_map(|text| Looked::parse(text)) {
@@ -67,8 +63,6 @@ pub(crate) fn entries(kept: &[String]) -> Vec<Looked> {
     out
 }
 
-/// `kept` with `entry` first and without any other entry for the same room. An entry with no
-/// valid room ID changes nothing.
 pub(crate) fn remember(kept: &[String], entry: &Looked) -> Vec<String> {
     let Some(entry) = Looked::parse(&entry.to_text()) else {
         return clean(kept);
@@ -83,7 +77,7 @@ pub(crate) fn remember(kept: &[String], entry: &Looked) -> Vec<String> {
     out.iter().map(Looked::to_text).collect()
 }
 
-/// `kept` with only valid stored entries. The settings can be edited by hand.
+/// The settings can be edited by hand.
 pub(crate) fn clean(kept: &[String]) -> Vec<String> {
     entries(kept).iter().map(Looked::to_text).collect()
 }

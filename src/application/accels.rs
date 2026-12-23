@@ -1,5 +1,4 @@
-//! Default accelerators for app, window and room-tab actions.
-//! A test keeps the shortcuts overlay in sync with these tables.
+use gettextrs::gettext;
 
 pub(crate) const ACCELS: [(&str, &[&str]); 33] = [
     ("app.quick-switch", &["<Control>k"]),
@@ -11,7 +10,7 @@ pub(crate) const ACCELS: [(&str, &[&str]); 33] = [
     // This searches all rooms, while Ctrl+F searches one room.
     ("app.search", &["<Control><Shift>f"]),
     ("app.mentions", &["<Alt>m"]),
-    // Browser convention, but Ctrl+T is already the thread browser.
+    // Ctrl+T is already the thread browser.
     ("app.reopen-closed-tab", &["<Control><Shift>t"]),
     ("app.new-dm", &["<Control>n"]),
     ("app.new-room", &["<Control><Shift>n"]),
@@ -22,21 +21,17 @@ pub(crate) const ACCELS: [(&str, &[&str]); 33] = [
     ("app.show-roster", &["<Shift>F9"]),
     // Ctrl+B is bold in the composer.
     ("win.toggle-sidebar", &["<Control><Shift>b"]),
-    // M for message. Some input methods use Ctrl+M.
+    // Some input methods use Ctrl+M, so this adds Shift.
     ("win.focus-composer", &["<Control><Shift>m"]),
-    // Home isn't a tab, so no tab accelerator reaches it.
     ("win.show-home", &["<Alt>Home"]),
-    // F6 moves between the parts of a window in GNOME apps.
     ("win.next-region", &["F6"]),
     ("win.previous-region", &["<Shift>F6"]),
     // GNOME Shell takes Ctrl+Alt+arrow for workspaces, so these use a letter.
     ("win.split-right", &["<Control><Alt>r"]),
     ("win.split-below", &["<Control><Alt>d"]),
     ("win.close-pane", &["<Control><Alt>w"]),
-    // F6 moves to the next part of the window, which can be a pane.
     ("win.next-pane", &["<Control><Alt>Page_Down"]),
     ("win.previous-pane", &["<Control><Alt>Page_Up"]),
-    // The same keys other Matrix clients use for next room and next unread room.
     ("app.next-conversation", &["<Alt>Down"]),
     ("app.previous-conversation", &["<Alt>Up"]),
     ("app.next-unread", &["<Alt><Shift>Down"]),
@@ -48,7 +43,6 @@ pub(crate) const ACCELS: [(&str, &[&str]); 33] = [
     ("app.shortcuts", &["<Control>question", "<Control>F1"]),
 ];
 
-/// Default keys of `action`, or the user's override from the `keyboard-shortcuts` setting.
 pub(crate) fn current_keys(action: &str) -> Vec<String> {
     let chosen = crate::settings::chosen_shortcuts();
     ACCELS
@@ -59,7 +53,6 @@ pub(crate) fn current_keys(action: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Reinstalls the keys whenever the user changes them.
 pub(crate) fn install(app: &impl gtk::prelude::IsA<gtk::Application>) {
     apply(app.as_ref());
     let weak = gtk::prelude::ObjectExt::downgrade(app.as_ref());
@@ -95,24 +88,19 @@ fn apply(app: &gtk::Application) {
     }
 }
 
-/// Room-tab keys. The tab's shortcut controller handles them in the capture phase and they work
-/// while the composer has focus. The window captures app keys first. No key is in both tables.
+/// The tab handles these in the capture phase and the window captures app keys first, so no key can
+/// be in both tables.
 pub(crate) const ROOM_KEYS: [(&str, &[&str]); 5] = [
     ("room.search", &["<Control>f"]),
-    // F9 toggles a sidebar in GNOME apps.
     ("room.side-panel", &["F9"]),
-    // Alt+Enter is Properties on buddy-list rows too.
     ("room.settings", &[COMPOSER_ALT_ENTER]),
-    // Find Next in GNOME apps. The action is disabled when there are no results, and the key
-    // then passes through.
+    // The find-result action is disabled without results, so the key passes through.
     ("search.next-result", &["<Control>g"]),
     ("search.previous-result", &["<Control><Shift>g"]),
 ];
 
-// Not user-editable. Buddy-list rows share Alt+Enter, so the overlay lists both in one row.
 const FIXED_ROOM_KEYS: [&str; 1] = ["room.settings"];
 
-/// The actions the shortcut editor lists, with their default keys.
 pub(crate) fn editable() -> impl Iterator<Item = &'static (&'static str, &'static [&'static str])> {
     ACCELS.iter().chain(
         ROOM_KEYS
@@ -121,7 +109,6 @@ pub(crate) fn editable() -> impl Iterator<Item = &'static (&'static str, &'stati
     )
 }
 
-/// Room-tab shortcut controller with the current keys. [`follow_keys`] keeps it up to date.
 pub(crate) fn room_keys() -> gtk::ShortcutController {
     let controller = gtk::ShortcutController::new();
     gtk::prelude::EventControllerExt::set_propagation_phase(
@@ -132,7 +119,6 @@ pub(crate) fn room_keys() -> gtk::ShortcutController {
     controller
 }
 
-/// Runs `apply` whenever the chosen keys change, until `owner` is destroyed.
 pub(crate) fn follow_keys(owner: &impl gtk::prelude::IsA<gtk::Widget>, apply: impl Fn() + 'static) {
     use gtk::prelude::WidgetExt;
     let Some(id) = crate::settings::connect_changed(
@@ -150,7 +136,6 @@ pub(crate) fn follow_keys(owner: &impl gtk::prelude::IsA<gtk::Widget>, apply: im
     });
 }
 
-// `text (Ctrl+T)` with the first of `keys`, or `text` when the key is off.
 pub(crate) fn keyed_tooltip(text: &str, keys: &[String]) -> String {
     let first = keys.iter().find_map(gtk::accelerator_parse);
     match first {
@@ -159,14 +144,13 @@ pub(crate) fn keyed_tooltip(text: &str, keys: &[String]) -> String {
     }
 }
 
-// Keeps `button`'s tooltip as `text` plus the current key of `action`.
 pub(crate) fn show_key_in_tooltip(button: &gtk::Button, text: &'static str, action: &'static str) {
     use gtk::prelude::WidgetExt;
     let set = glib::clone!(
         #[weak]
         button,
         move || {
-            let shown = keyed_tooltip(&gettextrs::gettext(text), &current_keys(action));
+            let shown = keyed_tooltip(&gettext(text), &current_keys(action));
             button.set_tooltip_text(Some(&shown));
         }
     );
@@ -229,7 +213,6 @@ fn same_key(a: &str, b: &str) -> bool {
 // Alt+Enter belongs to the composer, which sends with it.
 const COMPOSER_ALT_ENTER: &str = "<Alt>Return";
 
-// A focused text view keeps the key. Otherwise the key runs `action`.
 fn alt_enter(widget: &gtk::Widget, action: &str) -> glib::Propagation {
     use gtk::prelude::*;
     let focus = widget.root().and_then(|root| root.focus());

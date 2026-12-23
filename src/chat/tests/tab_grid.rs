@@ -109,10 +109,7 @@ fn hidden_tab_recolors_when_shown() {
         .await;
         crate::test_support::items_with_events(&timeline, 1).await
     }));
-    let app = crate::application::MatrixClientApplication::new(
-        "io.github.ceearrbee.Breve.Test",
-        gtk::gio::ApplicationFlags::NON_UNIQUE,
-    );
+    let app = crate::test_support::breve_app();
     app.set_default();
     let view = ChatView::default();
     view.watch_identities();

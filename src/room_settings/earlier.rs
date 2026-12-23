@@ -1,6 +1,3 @@
-//! Row that links an upgraded room back to its predecessor, which holds the pre-upgrade history.
-//! The tombstone banner only points forward. `crate::dialogs::earlier_room` opens the predecessor.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 

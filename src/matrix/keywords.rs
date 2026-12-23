@@ -1,6 +1,3 @@
-//! Notification keyword rules (words that highlight besides the user's name), as thin wrappers
-//! over `notification_rules::settings`.
-
 use matrix_sdk::notification_settings::NotificationSettings;
 use matrix_sdk::Client;
 
@@ -14,8 +11,8 @@ async fn sorted(settings: &NotificationSettings) -> Vec<String> {
     keywords
 }
 
-/// Adds or re-enables a keyword. The store learns of the change at the next sync, and the returned
-/// list comes from the settings that wrote it.
+/// The store learns of the change at the next sync, so the returned list comes from the settings
+/// that wrote it.
 pub(crate) async fn add_keyword(client: &Client, keyword: String) -> Result<Vec<String>, String> {
     let settings = super::notification_rules::settings(client).await;
     settings
@@ -63,8 +60,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_keyword_round_trips() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         rule_writes_answer(&server, 200).await;
 
         let after = add_keyword(&client, "deploy".to_owned())
@@ -75,8 +71,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_refused_keyword_is_error() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         rule_writes_answer(&server, 403).await;
 
         assert!(add_keyword(&client, "deploy".to_owned()).await.is_err());
@@ -84,8 +79,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_removed_keyword_leaves_list() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         crate::matrix::set_session_active(true);
         rule_writes_answer(&server, 200).await;
         Mock::given(method("DELETE"))

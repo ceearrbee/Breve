@@ -52,6 +52,7 @@
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/breve-send-symbolic.svg</file>
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/breve-threads-symbolic.svg</file>
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/call-start-symbolic.svg</file>
+    <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/channel-insecure-symbolic.svg</file>
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/channel-secure-symbolic.svg</file>
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/chat-message-new-symbolic.svg</file>
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/checkbox-checked-symbolic.svg</file>
@@ -159,6 +160,7 @@
     <file>brand/giphy/powered-by-giphy-dark.png</file>
     <file alias="help/figures/appearance.png">figures/appearance.png</file>
     <file alias="help/figures/buddy-list.png">figures/buddy-list.png</file>
+    <file alias="help/figures/marks.png">figures/marks.png</file>
     <file alias="help/figures/composer.png">figures/composer.png</file>
     <file alias="help/figures/encryption.png">figures/encryption.png</file>
     <file alias="help/figures/expression.png">figures/expression.png</file>
@@ -181,6 +183,7 @@
     <file alias="help/figures/window.png">figures/window.png</file>
     <file alias="help/figures/dark/appearance.png">figures/dark/appearance.png</file>
     <file alias="help/figures/dark/buddy-list.png">figures/dark/buddy-list.png</file>
+    <file alias="help/figures/dark/marks.png">figures/dark/marks.png</file>
     <file alias="help/figures/dark/composer.png">figures/dark/composer.png</file>
     <file alias="help/figures/dark/encryption.png">figures/dark/encryption.png</file>
     <file alias="help/figures/dark/expression.png">figures/dark/expression.png</file>

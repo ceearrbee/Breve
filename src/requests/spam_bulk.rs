@@ -1,7 +1,5 @@
-//! Decline All on the Possible Spam row: one question, with the option to block each sender, then
-//! the declines one at a time (`crate::matrix::invite_bulk`).
-
 use adw::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::{Client, Room};
 
 pub(super) fn question(count: usize) -> (String, String) {
@@ -13,13 +11,12 @@ pub(super) fn question(count: usize) -> (String, String) {
             n,
         )
         .replace("{n}", &count.to_string()),
-        gettextrs::gettext(
+        gettext(
             "Breve declines each invite. Decline and Block also blocks each person who sent one, so their messages are hidden.",
         ),
     )
 }
 
-/// `None` if all succeeded.
 pub(super) fn outcome(declined: crate::matrix::Declined) -> Option<String> {
     let mut parts = Vec::new();
     if declined.failed > 0 {
@@ -34,7 +31,7 @@ pub(super) fn outcome(declined: crate::matrix::Declined) -> Option<String> {
         );
     }
     if declined.block_failed {
-        parts.push(gettextrs::gettext("Couldn't block the senders."));
+        parts.push(gettext("Couldn't block the senders."));
     } else if declined.sender_unknown > 0 {
         let n = u32::try_from(declined.sender_unknown).unwrap_or(u32::MAX);
         parts.push(
@@ -51,7 +48,7 @@ pub(super) fn outcome(declined: crate::matrix::Declined) -> Option<String> {
 
 pub(super) fn attach(row: &adw::ExpanderRow, client: &Client, suspects: &[Room]) {
     let button = gtk::Button::builder()
-        .label(gettextrs::gettext("Decline All…"))
+        .label(gettext("Decline All…"))
         .valign(gtk::Align::Center)
         .build();
     button.add_css_class("destructive-action");
@@ -65,9 +62,9 @@ pub(super) fn attach(row: &adw::ExpanderRow, client: &Client, suspects: &[Room])
             Some(&heading),
             Some(&body),
             &[
-                ("cancel", &gettextrs::gettext("Cancel")),
-                ("decline", &gettextrs::gettext("Decline All")),
-                ("block", &gettextrs::gettext("Decline and Block")),
+                ("cancel", &gettext("Cancel")),
+                ("decline", &gettext("Decline All")),
+                ("block", &gettext("Decline and Block")),
             ],
         );
         dialog.set_response_appearance("decline", adw::ResponseAppearance::Destructive);
@@ -89,7 +86,6 @@ pub(super) fn attach(row: &adw::ExpanderRow, client: &Client, suspects: &[Room])
     });
 }
 
-// Hides the row if every invite was declined.
 fn run(
     button: &gtk::Button,
     client: &Client,

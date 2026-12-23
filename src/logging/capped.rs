@@ -1,14 +1,11 @@
-//! Caps the size of one run's log. Past the cap only warnings and errors go in, and warnings
-//! stop sooner to keep room for a panic line. A dropped line isn't a writer error.
+//! A dropped line isn't a writer error.
 
 use std::io::Write;
 
 pub(super) const RUN_BYTES: u64 = 10 * 1024 * 1024;
 
-// Bytes past the limit that a full log still takes, warnings and errors together.
 const ERROR_BYTES: u64 = 1024 * 1024;
 
-// Warnings may use this share of `ERROR_BYTES`, and errors get the rest.
 const WARN_BYTES: u64 = ERROR_BYTES / 2;
 
 const NOTICE: &[u8] = b"This run's log is full. Only warning and error lines follow.\n";
@@ -35,7 +32,6 @@ fn has_level(buf: &[u8], level: &[u8]) -> bool {
     buf.windows(level.len()).any(|word| word == level)
 }
 
-// The bytes past the limit that this line may use, or `None` if a full log drops it.
 fn extra_allowed(buf: &[u8]) -> Option<u64> {
     if has_level(buf, b" ERROR ") {
         Some(ERROR_BYTES)

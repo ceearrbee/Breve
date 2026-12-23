@@ -1,5 +1,5 @@
-//! Row order is pinned widgets first, in layout order, then the others by name. Element shows at
-//! most [`MAX_PINNED`] at the top and moves the rest to the side, and this list does the same.
+//! Element shows at most [`MAX_PINNED`] at the top and moves the rest to the side, and this list
+//! does the same.
 
 use crate::matrix::{RoomWidget, WidgetLayout};
 
@@ -9,7 +9,6 @@ pub(super) fn can_pin_more(pinned: usize) -> bool {
     pinned < MAX_PINNED
 }
 
-/// Each with whether it is pinned. Only the first [`MAX_PINNED`] by index count as pinned.
 pub(super) fn ordered(widgets: &[RoomWidget], layout: &WidgetLayout) -> Vec<(RoomWidget, bool)> {
     let top = layout.top();
     let mut pinned: Vec<(usize, RoomWidget)> = Vec::new();

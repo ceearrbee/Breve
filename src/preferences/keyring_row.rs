@@ -1,13 +1,11 @@
-//! Keyring row of Diagnostics: whether Breve found a keyring, with the steps to take if it didn't.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::Preferences;
 
 impl Preferences {
     pub(super) fn add_keyring_row(&self) {
-        // The steps are for a Secret Service, which these systems don't use.
         if cfg!(any(target_os = "macos", windows)) {
             return;
         }
@@ -36,17 +34,15 @@ impl Preferences {
 
 fn keyring_row() -> (adw::ActionRow, gtk::Button) {
     let button = gtk::Button::builder()
-        .label(gettextrs::gettext("Set Up a Keyring…"))
+        .label(gettext("Set Up a Keyring…"))
         .valign(gtk::Align::Center)
         .action_name("app.keyring-setup")
         .visible(false)
         .css_classes(["flat"])
         .build();
     let row = adw::ActionRow::builder()
-        .title(gettextrs::gettext("Keyring"))
-        .subtitle(gettextrs::gettext(
-            "Stores your session in the system keyring",
-        ))
+        .title(gettext("Keyring"))
+        .subtitle(gettext("Stores your session in the system keyring"))
         .build();
     row.add_suffix(&button);
     (row, button)

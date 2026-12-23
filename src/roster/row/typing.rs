@@ -1,6 +1,3 @@
-//! The typing dots of a buddy row sit after the name, or on the avatar in the avatars-only
-//! stage. Reduced motion stops their animation.
-
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
@@ -10,7 +7,11 @@ use crate::models::RoomObject;
 
 impl RoomRow {
     pub(super) fn apply_typing(&self, room: &RoomObject) {
-        let typing = crate::models::typing::store().is_typing(&room.room_id());
+        self.show_typing(crate::models::typing::store().is_typing(&room.room_id()));
+    }
+
+    pub(crate) fn show_typing(&self, typing: bool) {
+        let typing = typing && crate::settings::ROSTER_TYPING_DOTS.get();
         let icons = stage() == RowStage::Icons;
         let imp = self.imp();
         imp.typing_dots.set_visible(typing && !icons);

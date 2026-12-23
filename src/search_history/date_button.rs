@@ -1,3 +1,4 @@
+use gettextrs::gettext;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -17,7 +18,6 @@ pub(super) struct DateButton {
 }
 
 impl DateButton {
-    /// `name` labels it for screen readers, `empty` is the no-day label, `clearable` adds Clear.
     pub(super) fn new(name: &str, empty: &str, clearable: bool) -> Self {
         let calendar = gtk::Calendar::new();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -38,7 +38,7 @@ impl DateButton {
             changed: Rc::default(),
         };
         if clearable {
-            let clear = gtk::Button::with_label(&gettextrs::gettext("Clear"));
+            let clear = gtk::Button::with_label(&gettext("Clear"));
             clear.add_css_class("flat");
             let (weak, popover) = (this.downgrade(), popover.downgrade());
             clear.connect_clicked(move |_| {
@@ -75,12 +75,10 @@ impl DateButton {
         self.day.get()
     }
 
-    /// Sets `day` without notifying the handler.
     pub(super) fn set_day(&self, day: Option<Day>) {
         self.day.set(day);
         let label = day.map_or_else(|| self.empty.clone(), shown);
         self.button.set_label(&label);
-        // The calendar already shows the day after a click.
         let Some(day) = day.filter(|day| *day != Day::of(&self.calendar.date())) else {
             return;
         };
@@ -133,7 +131,6 @@ impl WeakDateButton {
     }
 }
 
-/// In the locale's date format.
 pub(super) fn shown(day: Day) -> String {
     glib::DateTime::from_local(day.year, day.month, day.day, 12, 0, 0.0)
         .and_then(|time| time.format("%x"))

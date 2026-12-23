@@ -1,8 +1,6 @@
-//! Runs slash-command actions off-thread and toasts the outcome. `/whois`, `/verify`, `/help`
-//! and the two irreversible room changes need a widget or dialog and run before [`dispatch`].
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use matrix_sdk::ruma::api::client::room::Visibility;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule;
@@ -24,8 +22,8 @@ const ROOM_AVATAR_NEEDS_A_FILE: &str = crate::support::i18n::N_(
 const BAD_MXC: &str =
     crate::support::i18n::N_("This mxc: address is not valid. Use the form mxc://server/media.");
 
-// Mirrors the refusals in [`dispatch_avatar`] to keep a dialog from asking about a change that
-// would be refused. Returns a message ID, or `None` if the command can run.
+// Must mirror the refusals in [`dispatch_avatar`]. Returns a message ID, or `None` if the command
+// can run.
 fn avatar_refusal(scope: AvatarScope, source: Option<&str>) -> Option<&'static str> {
     match (scope, source) {
         (AvatarScope::RoomMember, None) => None,
@@ -48,6 +46,17 @@ impl ChatView {
         let Some(room_obj) = self.imp().room.borrow().clone() else {
             return;
         };
+        let known_dm = matches!(&action, SlashAction::Msg { user, .. }
+        if room_obj.room().is_some_and(|room| {
+            crate::new_conversation::has_dm(&room.client(), user)
+        }));
+        if let Some(limit) = action.parental_limit().filter(|_| !known_dm) {
+            let held = action.clone();
+            let again = weak!(self as view, move || view.execute_slash_action(held));
+            if crate::support::parent_prompt::refuses(Some(self.upcast_ref()), limit, again) {
+                return;
+            }
+        }
         match action {
             SlashAction::Help => super::present_command_reference(self),
             SlashAction::Whois(user) => self.open_member_info(&user),
@@ -100,10 +109,9 @@ impl ChatView {
         }
     }
 
-    // Opens a room the account already holds, but any other room shows the join sheet first.
     fn join_command(&self, words: &str) {
         let Some((target, via)) = crate::domain::matrix_uri::join_args(words) else {
-            self.toast(&gettextrs::gettext(
+            self.toast(&gettext(
                 "Enter a room address, such as /join #room:example.org.",
             ));
             return;
@@ -114,7 +122,6 @@ impl ChatView {
     fn confirm_profile_action(&self, room_obj: &RoomObject, action: SlashAction) {
         use crate::domain::profile_scope::ProfileChange;
 
-        // No source opens a file chooser, and choosing a file is the confirmation.
         if matches!(
             action,
             SlashAction::Avatar {
@@ -127,7 +134,7 @@ impl ChatView {
         }
         if let SlashAction::Avatar { scope, source } = &action {
             if let Some(refusal) = avatar_refusal(*scope, source.as_deref()) {
-                self.toast(&gettextrs::gettext(refusal));
+                self.toast(&gettext(refusal));
                 return;
             }
         }
@@ -182,7 +189,6 @@ impl ChatView {
         );
     }
 
-    // After a new account avatar, writes the avatars in `kept` back to their rooms.
     fn run_profile_action(
         &self,
         room_obj: &RoomObject,
@@ -229,14 +235,13 @@ impl ChatView {
         };
         crate::support::files::ask_one(
             self.root().and_downcast::<gtk::Window>().as_ref(),
-            &gettextrs::gettext("Select your picture"),
+            &gettext("Select your picture"),
             &crate::support::files::Kinds::images(),
             weak!(self as view, move |chosen| {
-                // Chosen documents may lack a local file, so this copies to the cache first.
                 let (view, room_obj) = (view.downgrade(), room_obj);
                 glib::spawn_future_local(async move {
                     let path = chosen.readable_path().await;
-                    // Tabs can close during the copy, so this skips the dialog then.
+                    // The tab can close during the copy.
                     let Some(view) = view.upgrade().filter(crate::support::widgets::shown) else {
                         return;
                     };
@@ -260,7 +265,6 @@ impl ChatView {
         );
     }
 
-    // Suggested response style: changing a name loses nothing.
     fn confirm_profile_change(
         &self,
         change: &crate::domain::profile_scope::ProfileChange,
@@ -279,9 +283,7 @@ impl ChatView {
             move |view, outcome| {
                 let message = match outcome {
                     Ok(msg) => msg,
-                    Err(error) => {
-                        gettextrs::gettext("The command failed: {error}").replace("{error}", &error)
-                    }
+                    Err(error) => gettext("The command failed: {error}").replace("{error}", &error),
                 };
                 if !message.is_empty() {
                     toasts.add_toast(crate::support::widgets::plain_toast(&message));
@@ -333,7 +335,7 @@ impl ChatView {
 
     fn command_target(&self, user: &str) -> Option<crate::moderation::Target> {
         let Ok(user_id) = uid(user) else {
-            self.toast(&gettextrs::gettext("That is not a valid user ID."));
+            self.toast(&gettext("That is not a valid user ID."));
             return None;
         };
         let name = crate::matrix::user_display_name(user).unwrap_or_else(|| user.to_owned());
@@ -386,7 +388,6 @@ impl ChatView {
         view: glib::WeakRef<Self>,
     ) {
         let person = client.user_id() != Some(&*user_id);
-        // The dialog opens even if the tab closed during the request.
         glib::spawn_future_local(async move {
             let result = crate::support::runtime::spawn_tokio_try(async move {
                 crate::matrix::start_user_verification(client, user_id).await
@@ -407,7 +408,7 @@ impl ChatView {
                 Err(error) => {
                     tracing::warn!(%error, "verification did not start");
                     if let Some(view) = view.upgrade() {
-                        view.toast(&gettextrs::gettext(
+                        view.toast(&gettext(
                             "The verification did not start. Try again, or verify from the member list.",
                         ));
                     }
@@ -416,14 +417,13 @@ impl ChatView {
         });
     }
 
-    // Encryption can't be turned off again.
     fn confirm_enable_encryption(&self, room_obj: &RoomObject) {
         self.confirm_destructive(
             room_obj,
             SlashAction::EnableEncryption,
-            &gettextrs::gettext("Encrypt This Room?"),
-            &gettextrs::gettext("You can't turn off encryption after you turn it on."),
-            &gettextrs::gettext("Encrypt"),
+            &gettext("Encrypt This Room?"),
+            &gettext("You can't turn off encryption after you turn it on."),
+            &gettext("Encrypt"),
         );
     }
 
@@ -431,11 +431,11 @@ impl ChatView {
         self.confirm_destructive(
             room_obj,
             SlashAction::UpgradeRoom(version),
-            &gettextrs::gettext("Upgrade This Room?"),
-            &gettextrs::gettext(
+            &gettext("Upgrade This Room?"),
+            &gettext(
                 "The homeserver makes a new room and closes this one. Members see a link to the new room, and each member joins it on their own. You can't undo an upgrade.",
             ),
-            &gettextrs::gettext("Upgrade"),
+            &gettext("Upgrade"),
         );
     }
 
@@ -467,10 +467,10 @@ impl ChatView {
 
 const MISROUTED: &str = crate::support::i18n::N_("Breve can't run this command.");
 
-// Reaching the wrong dispatcher is an app bug, so this returns an error instead of panicking.
+// An app bug, so return an error instead of panicking.
 fn misrouted() -> Result<String, String> {
     tracing::error!("slash action reached dispatcher that does not run it");
-    Err(gettextrs::gettext(MISROUTED))
+    Err(gettext(MISROUTED))
 }
 
 fn refused(error: impl std::error::Error + 'static) -> String {
@@ -499,7 +499,7 @@ async fn dispatch(room: Room, client: Client, action: SlashAction) -> Result<Str
 
 fn uid(s: &str) -> Result<OwnedUserId, String> {
     s.parse::<OwnedUserId>()
-        .map_err(|_| gettextrs::gettext("That is not a valid user ID."))
+        .map_err(|_| gettext("That is not a valid user ID."))
 }
 
 async fn dispatch_user_action(
@@ -512,17 +512,16 @@ async fn dispatch_user_action(
         SlashAction::Invite { invite_args } => invite_users(room, client, invite_args).await,
         SlashAction::Ignore { user } => {
             if mx::set_ignored(client, &user, true).await {
-                Ok(gettextrs::gettext("Breve now hides messages from {user}.")
-                    .replace("{user}", &user))
+                Ok(gettext("Breve now hides messages from {user}.").replace("{user}", &user))
             } else {
-                Err(gettextrs::gettext("Breve can't ignore that person."))
+                Err(gettext("Breve can't ignore that person."))
             }
         }
         SlashAction::Unignore { user } => {
             if mx::set_ignored(client, &user, false).await {
-                Ok(gettextrs::gettext("Unignored {user}.").replace("{user}", &user))
+                Ok(gettext("Unignored {user}.").replace("{user}", &user))
             } else {
-                Err(gettextrs::gettext("Couldn't unignore that person."))
+                Err(gettext("Couldn't unignore that person."))
             }
         }
         _ => misrouted(),
@@ -548,12 +547,12 @@ async fn invite_users(
         let user = match user {
             Ok(user) => user,
             Err(NoUserMatch::Nobody) => {
-                failed.push(gettextrs::gettext("No member named {name}.").replace("{name}", &word));
+                failed.push(gettext("No member named {name}.").replace("{name}", &word));
                 continue;
             }
             Err(NoUserMatch::Near(person)) => {
                 failed.push(
-                    gettextrs::gettext(
+                    gettext(
                         "No member named {name}. Did you mean {person}? Enter a user ID instead.",
                     )
                     .replace("{name}", &word)
@@ -563,7 +562,7 @@ async fn invite_users(
             }
             Err(NoUserMatch::Several) => {
                 failed.push(
-                    gettextrs::gettext("Several people match {name}. Enter the user ID instead.")
+                    gettext("Several people match {name}. Enter the user ID instead.")
                         .replace("{name}", &word),
                 );
                 continue;
@@ -595,13 +594,13 @@ async fn dispatch_msg(
 ) -> Result<String, String> {
     let dm = crate::matrix::open_or_create_dm(client, &user)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(refused)?;
     if let Some(body) = text {
         dm.send(RoomMessageEventContent::text_markdown(body))
             .await
             .map_err(refused)?;
     }
-    Ok(gettextrs::gettext("Opened direct message with {user}.").replace("{user}", &user))
+    Ok(gettext("Opened direct message with {user}.").replace("{user}", &user))
 }
 
 async fn dispatch_room(
@@ -641,58 +640,56 @@ async fn dispatch_room_basic(
     match action {
         A::Part => {
             mx::leave_room(room).await.map_err(refused)?;
-            Ok(gettextrs::gettext("You left the room."))
+            Ok(gettext("You left the room."))
         }
         A::Topic(None) => Ok(mx::formatted_topic(room)
             .await
-            .unwrap_or_else(|| gettextrs::gettext("This room has no topic."))),
+            .unwrap_or_else(|| gettext("This room has no topic."))),
         A::Topic(Some(text)) => {
             mx::set_room_topic(room, &text).await.map_err(refused)?;
-            Ok(gettextrs::gettext("Topic updated."))
+            Ok(gettext("Topic updated."))
         }
         A::RoomName(name) => {
             mx::set_room_name(room, name).await.map_err(refused)?;
-            Ok(gettextrs::gettext("Room name updated."))
+            Ok(gettext("Room name updated."))
         }
-        A::ConvertToDm(true) if room.active_members_count() > 2 => Err(gettextrs::gettext(
+        A::ConvertToDm(true) if room.active_members_count() > 2 => Err(gettext(
             "Only a room with two members can be a direct message.",
         )),
         A::ConvertToDm(is_dm) => {
             mx::set_is_direct(room, is_dm).await.map_err(refused)?;
             Ok(if is_dm {
-                gettextrs::gettext("Marked as a direct message.")
+                gettext("Marked as a direct message.")
             } else {
-                gettextrs::gettext("Marked as a room.")
+                gettext("Marked as a room.")
             })
         }
         A::Forget => {
             mx::forget_room(room).await.map_err(refused)?;
-            Ok(gettextrs::gettext("Room forgotten."))
+            Ok(gettext("Room forgotten."))
         }
         A::AddWidget { url, name } => add_widget(room, &url, &name).await,
         A::Knock(target) => {
             mx::knock_room(client, &target, None)
                 .await
                 .map_err(refused)?;
-            Ok(gettextrs::gettext("Requested to join {target}.").replace("{target}", &target))
+            Ok(gettext("Requested to join {target}.").replace("{target}", &target))
         }
         A::EnableEncryption => {
             mx::enable_room_encryption(room).await.map_err(refused)?;
-            Ok(gettextrs::gettext("Encryption enabled."))
+            Ok(gettext("Encryption enabled."))
         }
         _ => misrouted(),
     }
 }
 
-// Checks the URL here too. The command writes the same state event as the widget panel.
 async fn add_widget(room: &Room, url: &str, name: &str) -> Result<String, String> {
     use crate::matrix as mx;
     let fields = mx::TemplateFields::default();
-    let filled =
-        mx::template_url(url, &fields).map_err(|problem| gettextrs::gettext(problem.message()))?;
-    mx::normalize_url(&filled).map_err(|problem| gettextrs::gettext(problem.message()))?;
+    let filled = mx::template_url(url, &fields).map_err(|problem| gettext(problem.message()))?;
+    mx::normalize_url(&filled).map_err(|problem| gettext(problem.message()))?;
     let state_key = glib::uuid_string_random().to_string();
-    let fallback = gettextrs::gettext("Widget");
+    let fallback = gettext("Widget");
     let title = if name.is_empty() {
         fallback.as_str()
     } else {
@@ -702,9 +699,9 @@ async fn add_widget(room: &Room, url: &str, name: &str) -> Result<String, String
         .await
         .map_err(|failure| {
             tracing::warn!(%failure, "slash command failed");
-            failure.after(&gettextrs::gettext("Breve couldn't add the widget"))
+            failure.after(&gettext("Breve couldn't add the widget"))
         })?;
-    Ok(gettextrs::gettext("Added widget {title}.").replace("{title}", title))
+    Ok(gettext("Added widget {title}.").replace("{title}", title))
 }
 
 async fn dispatch_room_admin(
@@ -717,29 +714,28 @@ async fn dispatch_room_admin(
     match action {
         A::Alias(alias) => {
             mx::set_room_alias(room, &alias).await.map_err(refused)?;
-            Ok(gettextrs::gettext("Room address updated."))
+            Ok(gettext("Room address updated."))
         }
         A::JoinRule(rule) => {
             mx::set_join_rule(room, parse_join_rule(&rule)?)
                 .await
                 .map_err(refused)?;
-            Ok(gettextrs::gettext("Join rule updated."))
+            Ok(gettext("Join rule updated."))
         }
         A::HistoryVisibility(v) => {
             mx::set_history_visibility(room, parse_history(&v)?)
                 .await
                 .map_err(refused)?;
-            Ok(gettextrs::gettext("History visibility updated."))
+            Ok(gettext("History visibility updated."))
         }
         A::DirectoryVisibility(v) => {
             mx::set_directory_visibility(room, parse_directory(&v)?)
                 .await
                 .map_err(refused)?;
-            Ok(gettextrs::gettext("Directory visibility updated."))
+            Ok(gettext("Directory visibility updated."))
         }
         A::Nick(name) => {
             mx::set_display_name(client, &name).await.map_err(refused)?;
-            // `profile_scope` words the result, including where the change applies.
             Ok(String::new())
         }
         A::MyRoomNick(name) if name.is_empty() => {
@@ -752,7 +748,7 @@ async fn dispatch_room_admin(
         }
         A::DiscardSession => {
             mx::discard_room_session(room).await.map_err(refused)?;
-            Ok(gettextrs::gettext(
+            Ok(gettext(
                 "Discarded the encryption session. A new one will start with your next message.",
             ))
         }
@@ -760,7 +756,7 @@ async fn dispatch_room_admin(
             mx::upgrade_room_version(room, &version)
                 .await
                 .map_err(refused)?;
-            Ok(gettextrs::gettext("Room upgraded."))
+            Ok(gettext("Room upgraded."))
         }
         _ => misrouted(),
     }
@@ -772,7 +768,7 @@ pub(super) fn parse_join_rule(s: &str) -> Result<JoinRule, String> {
         "public" => Ok(JoinRule::Public),
         "invite" => Ok(JoinRule::Invite),
         "knock" => Ok(JoinRule::Knock),
-        _ => Err(gettextrs::gettext("Unknown join rule: {value}.").replace("{value}", s)),
+        _ => Err(gettext("Unknown join rule: {value}.").replace("{value}", s)),
     }
 }
 
@@ -782,7 +778,7 @@ pub(super) fn parse_history(s: &str) -> Result<HistoryVisibility, String> {
         "invited" => Ok(HistoryVisibility::Invited),
         "joined" => Ok(HistoryVisibility::Joined),
         "world_readable" => Ok(HistoryVisibility::WorldReadable),
-        _ => Err(gettextrs::gettext("Unknown history visibility: {value}.").replace("{value}", s)),
+        _ => Err(gettext("Unknown history visibility: {value}.").replace("{value}", s)),
     }
 }
 
@@ -790,15 +786,12 @@ pub(super) fn parse_directory(s: &str) -> Result<Visibility, String> {
     match s.to_ascii_lowercase().as_str() {
         "public" => Ok(Visibility::Public),
         "private" => Ok(Visibility::Private),
-        _ => {
-            Err(gettextrs::gettext("Unknown directory visibility: {value}.").replace("{value}", s))
-        }
+        _ => Err(gettext("Unknown directory visibility: {value}.").replace("{value}", s)),
     }
 }
 
-// `source` is an `mxc:` URL or a file path (uploaded first). The `Room` scope has no `mxc:`
-// setter and refuses one. With no source, `RoomMember` clears the user's room avatar and the
-// other scopes refuse.
+// `source` is an `mxc:` URL or a file path. With no source, `RoomMember` clears the user's room
+// avatar and the other scopes refuse.
 async fn dispatch_avatar(
     room: Room,
     client: Client,
@@ -808,33 +801,32 @@ async fn dispatch_avatar(
     use crate::matrix as mx;
 
     let Some(source) = source else {
-        // Account avatars with no source never get here, as the chooser handles them first.
         return match scope {
             AvatarScope::RoomMember => {
                 mx::clear_room_member_avatar(&room).await.map_err(refused)?;
                 Ok(String::new())
             }
-            _ => Err(gettextrs::gettext(NO_SOURCE)),
+            _ => Err(gettext(NO_SOURCE)),
         };
     };
 
     if source.starts_with("mxc://") {
         let mxc: OwnedMxcUri = source.as_str().into();
         if !mxc.is_valid() {
-            return Err(gettextrs::gettext(BAD_MXC));
+            return Err(gettext(BAD_MXC));
         }
         return match scope {
             AvatarScope::Global => {
                 mx::set_avatar_mxc(&client, &mxc).await.map_err(refused)?;
-                Ok(gettextrs::gettext("Profile picture updated."))
+                Ok(gettext("Profile picture updated."))
             }
             AvatarScope::RoomMember => {
                 mx::set_room_member_avatar(&room, &mxc)
                     .await
                     .map_err(refused)?;
-                Ok(gettextrs::gettext("Room profile picture updated."))
+                Ok(gettext("Room profile picture updated."))
             }
-            AvatarScope::Room => Err(gettextrs::gettext(ROOM_AVATAR_NEEDS_A_FILE)),
+            AvatarScope::Room => Err(gettext(ROOM_AVATAR_NEEDS_A_FILE)),
         };
     }
 
@@ -845,7 +837,7 @@ async fn dispatch_avatar(
                 .await
                 .map_err(refused)?;
             mx::set_avatar_mxc(&client, &mxc).await.map_err(refused)?;
-            Ok(gettextrs::gettext("Profile picture updated."))
+            Ok(gettext("Profile picture updated."))
         }
         AvatarScope::RoomMember => {
             let mxc = mx::upload_avatar_file(&client, &path)
@@ -854,14 +846,14 @@ async fn dispatch_avatar(
             mx::set_room_member_avatar(&room, &mxc)
                 .await
                 .map_err(refused)?;
-            Ok(gettextrs::gettext("Room profile picture updated."))
+            Ok(gettext("Room profile picture updated."))
         }
         AvatarScope::Room => {
             let (mime, data) = mx::read_avatar_file(&path).await.map_err(refused)?;
             mx::set_room_avatar(&room, &mime, data)
                 .await
                 .map_err(refused)?;
-            Ok(gettextrs::gettext("Room picture updated."))
+            Ok(gettext("Room picture updated."))
         }
     }
 }
@@ -884,7 +876,7 @@ pub(crate) fn confirm_profile_change_on(
     .present(Some(parent));
 }
 
-mod widen;
+pub(super) mod widen;
 
 #[cfg(test)]
 mod tests;

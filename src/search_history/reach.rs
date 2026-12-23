@@ -1,50 +1,42 @@
-//! Text for how far a read has gone: "searched back to May 3 · 240 events".
+use gettextrs::gettext;
 
 use crate::matrix::search_progress::Reach;
 use crate::support::i18n::fill;
 
 pub(super) fn status_words(reach: &Reach, now: Option<&glib::DateTime>) -> String {
     let count = crate::support::i18n::ngettext("{n} event", "{n} events", reach.events);
-    // The homeserver gives no older event. The history this account can read ends there, which
-    // isn't always the start of the room.
+    // The end of visible history isn't always the start of the room.
     if reach.at_start {
         // Translators: part of the Search and History status line.
         return fill(
-            &gettextrs::gettext("searched back to the earliest visible message · {count}"),
+            &gettext("searched back to the earliest visible message · {count}"),
             &[("{count}", &count)],
         );
     }
     match day(reach, now) {
         // Translators: part of the Search and History status line.
         Some(day) => fill(
-            &gettextrs::gettext("searched back to {day} · {count}"),
+            &gettext("searched back to {day} · {count}"),
             &[("{day}", &day), ("{count}", &count)],
         ),
-        None => fill(
-            &gettextrs::gettext("searched {count}"),
-            &[("{count}", &count)],
-        ),
+        None => fill(&gettext("searched {count}"), &[("{count}", &count)]),
     }
 }
 
 pub(super) fn loading_words(reach: Option<&Reach>, now: Option<&glib::DateTime>) -> String {
     let Some(reach) = reach else {
-        return gettextrs::gettext("Searching…");
+        return gettext("Searching…");
     };
     let count = crate::support::i18n::ngettext("{n} event", "{n} events", reach.events);
     match day(reach, now) {
         Some(day) => fill(
-            &gettextrs::gettext("Searching… back to {day} · {count}"),
+            &gettext("Searching… back to {day} · {count}"),
             &[("{day}", &day), ("{count}", &count)],
         ),
-        None => fill(
-            &gettextrs::gettext("Searching… {count}"),
-            &[("{count}", &count)],
-        ),
+        None => fill(&gettext("Searching… {count}"), &[("{count}", &count)]),
     }
 }
 
-/// Markup for a status page description. The name another user chose is escaped.
 pub(super) fn no_membership_words(
     name: &str,
     reach: Option<&Reach>,
@@ -54,18 +46,18 @@ pub(super) fn no_membership_words(
     let name = name.as_str();
     let template = match reach {
         Some(reach) if reach.at_start => {
-            gettextrs::gettext("No join or leave events for {name} in readable history")
+            gettext("No join or leave events for {name} in readable history")
         }
         Some(reach) => match day(reach, now) {
             Some(day) => {
                 return fill(
-                    &gettextrs::gettext("No join or leave events for {name} since {day}"),
+                    &gettext("No join or leave events for {name} since {day}"),
                     &[("{name}", name), ("{day}", &day)],
                 )
             }
-            None => gettextrs::gettext("No join or leave events for {name} in loaded history"),
+            None => gettext("No join or leave events for {name} in loaded history"),
         },
-        None => gettextrs::gettext("No join or leave events for {name} in loaded history"),
+        None => gettext("No join or leave events for {name} in loaded history"),
     };
     fill(&template, &[("{name}", name)])
 }

@@ -1,5 +1,4 @@
-//! GIF search through KLIPY or GIPHY (see [`provider`]). A chosen GIF is downloaded and sent as a
-//! normal `m.image`. API keys are never committed. [`key`] and [`baked`] say where they come from.
+//! API keys are never committed. [`key`] and [`baked`] say where they come from.
 
 mod baked;
 mod giphy;
@@ -15,12 +14,12 @@ use provider::Provider;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Gif {
-    /// The provider's own id, which a GIPHY saved list keeps. Blank for KLIPY.
+    /// Blank for KLIPY. A GIPHY saved list keeps this id.
     pub id: String,
     pub title: String,
     pub preview_url: String,
     pub full_url: String,
-    /// Who made it, which the GIPHY terms ask the grid to show.
+    /// The GIPHY terms ask the grid to show the creator.
     pub creator: Option<String>,
 }
 
@@ -31,8 +30,6 @@ pub(crate) enum KeyCheck {
     NoAnswer,
 }
 
-// The result for an HTTP status, or for no response. A rejected request means the key was
-// rejected. A rate limit or a server error gives no answer.
 fn key_check_of(status: Option<u16>) -> KeyCheck {
     match status {
         Some(200..=299) => KeyCheck::Works,
@@ -47,8 +44,7 @@ pub(crate) fn active() -> &'static Provider {
     })
 }
 
-/// Searches `provider` for `query`, or for the trending GIFs if blank. The key goes in the request
-/// and is never logged. The system's language and country go along for regional results.
+/// The key is never logged.
 pub(crate) async fn search(
     provider: &Provider,
     key: &str,
@@ -63,18 +59,12 @@ pub(crate) async fn search(
 
 pub(crate) fn has_consent(provider: &Provider) -> bool {
     consented(
-        &crate::settings::gif_consents(),
+        &crate::settings::GIF_CONSENTS.get(),
         crate::settings::GIF_CONSENT.get(),
         provider.id,
     )
 }
 
-pub(crate) fn give_consent(provider: &Provider) {
-    crate::settings::add_gif_consent(provider.id);
-}
-
-// Whether the consents in `list` include the provider `id`. The older `legacy` switch
-// counts as consent to KLIPY, and nothing is written on first start.
 fn consented(list: &[String], legacy: bool, id: &str) -> bool {
     list.iter().any(|kept| kept == id) || (legacy && id == provider::KLIPY.id)
 }
@@ -83,8 +73,6 @@ pub(crate) use giphy::by_ids as giphy_gifs;
 
 const UPLOAD_NAME_MAX: usize = 80;
 
-/// The file name stem for uploading `gif`: its title without path separators, control
-/// characters or hidden characters, or `None` for a blank title.
 pub(crate) fn upload_name(gif: &Gif) -> Option<String> {
     let dashed: String = gif
         .title
@@ -98,7 +86,6 @@ pub(crate) fn upload_name(gif: &Gif) -> Option<String> {
             }
         })
         .collect();
-    // Cut after cleaning, so a hidden character then takes no space.
     let stem: String = crate::support::chars::visible(&dashed)
         .chars()
         .take(UPLOAD_NAME_MAX)
@@ -114,8 +101,7 @@ pub(crate) async fn check_key(provider: &Provider, key: &str) -> KeyCheck {
     }
 }
 
-/// The language (ISO 639-1) and country (ISO 3166-1, lower case) of the first locale name with a
-/// language, such as `en_US.UTF-8`. `C` and `POSIX` give neither.
+/// `(language, country)`: ISO 639-1 and lower-case ISO 3166-1. `C` and `POSIX` give neither.
 pub(crate) fn locale_parts(names: &[impl AsRef<str>]) -> (Option<String>, Option<String>) {
     let two_letters = |part: &str| {
         (part.len() == 2 && part.bytes().all(|b| b.is_ascii_alphabetic()))

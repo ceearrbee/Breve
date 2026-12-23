@@ -1,6 +1,3 @@
-//! A session expiry closes the tabs. A voice message on a bar (stopped or recording) is
-//! copied to the kept folder and restored when its conversation opens after Sign In Again.
-
 use adw::subclass::prelude::*;
 use glib::prelude::ObjectExt;
 
@@ -11,8 +8,8 @@ use super::{delete_file, kept};
 use crate::chat::ChatView;
 
 thread_local! {
-    // The view that shows each restored recording. A second tab of the room leaves it on the
-    // first, so the recording can't go out twice.
+    // A second tab of the room leaves the restored recording on the first, so it can't go out
+    // twice.
     static SHOWN: std::cell::RefCell<std::collections::HashMap<String, glib::WeakRef<ChatView>>> =
         std::cell::RefCell::default();
 }
@@ -42,11 +39,8 @@ pub(super) fn mark_shown(key: &str, view: &ChatView) {
 }
 
 impl ChatView {
-    /// Keeps the bar's recording for its conversation: a live microphone stops and the finished
-    /// file is kept, while a recording kept earlier and not yet restored stays. Returns the file
-    /// the microphone still writes, which the expiry's sweep must spare.
+    /// Returns the file the microphone still writes, which the expiry's sweep must spare.
     pub(crate) fn keep_recording_across_expiry(&self) -> Option<std::path::PathBuf> {
-        // A voice message that waits for the live timeline is in the cache the sweep empties.
         self.keep_held_posts();
         let key = self.draft_key()?;
         let phase = self.imp().voice.borrow().phase;
@@ -65,7 +59,6 @@ impl ChatView {
                 });
                 Some(file)
             }
-            // The stop already runs and keeps the file when it ends.
             Phase::Finishing => {
                 let mut voice = self.imp().voice.borrow_mut();
                 voice.keep_as = Some(key);
@@ -77,8 +70,6 @@ impl ChatView {
 }
 
 impl ChatView {
-    /// Keeps a stopped bar recording for its conversation. A quit by a signal can't ask.
-    /// A restored recording is already in the kept folder. A failed stash is logged there.
     pub(crate) fn keep_stopped_recording(&self) {
         let Some(key) = self.draft_key() else {
             return;
@@ -93,8 +84,6 @@ impl ChatView {
     }
 }
 
-/// Keeps a recording that finished after an expiry, after any kept earlier for `key`,
-/// unless it is too short. The voice cache file goes once kept or too short.
 pub(super) fn keep_finished(key: &str, finished: Result<Recording, String>) {
     let recording = match finished {
         Ok(recording) => recording,

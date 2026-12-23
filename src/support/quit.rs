@@ -1,5 +1,5 @@
-//! Work that a quit waits for. The main loop stops at quit, then runs on briefly
-//! so futures started by a close or an edit can finish.
+//! The main loop stops at quit, then runs on briefly so futures started by a close or an edit can
+//! finish.
 
 use std::cell::Cell;
 use std::marker::PhantomData;
@@ -9,7 +9,7 @@ thread_local! {
     static HELD: Cell<usize> = const { Cell::new(0) };
 }
 
-/// Makes a quit wait while it lives. GTK thread only.
+/// GTK thread only.
 #[must_use]
 pub(crate) struct Hold(PhantomData<*const ()>);
 
@@ -28,11 +28,8 @@ pub(crate) fn held() -> usize {
     HELD.with(Cell::get)
 }
 
-// Upper bound on passes over ready sources, so a busy loop can't hold the quit.
 const READY_PASSES: usize = 64;
 
-/// Runs `ctx` at quit: first the ready sources (such as saves a close queues on idle),
-/// then until no hold lives or `limit` elapses. Returns the holds still alive.
 pub(crate) fn drain(ctx: &glib::MainContext, limit: Duration) -> usize {
     for _ in 0..READY_PASSES {
         if !ctx.iteration(false) {

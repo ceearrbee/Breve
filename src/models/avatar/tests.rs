@@ -474,12 +474,10 @@ fn fetch_stops_loaded_or_spent() {
 #[tokio::test]
 async fn uncached_member_asks_profile() {
     use matrix_sdk::ruma::{room_id, user_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
 
     use super::{member_avatar_synced_outcome, ImageFetch};
 
-    let server = MatrixMockServer::new().await;
-    let room = crate::test_support::mock_joined_room(&server, room_id!("!pic:localhost")).await;
+    let (server, room) = crate::test_support::mock_server_room(room_id!("!pic:localhost")).await;
     server.mock_get_members().error500().expect(0).mount().await;
     // The profile avatar cache needs a live session.
     crate::matrix::set_session_active(true);

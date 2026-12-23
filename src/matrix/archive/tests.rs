@@ -29,12 +29,11 @@ fn listed(events: &[Raw<AnySyncTimelineEvent>]) -> Vec<ArchiveEntry> {
 async fn test_archive_lists_edited_message_once() {
     use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation as Content;
     use matrix_sdk::ruma::{event_id, room_id, user_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::JoinedRoomBuilder;
 
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
+    let (server, client) = crate::test_support::mock_client().await;
     let id = room_id!("!archive:localhost");
     let f = EventFactory::new()
         .room(id)

@@ -1,6 +1,3 @@
-//! Pages one room's `/messages` backward for Search and History with no search word. Loads are
-//! bounded for the rate limit, and member-search loads pause between requests.
-
 use std::collections::HashSet;
 
 use matrix_sdk::deserialized_responses::TimelineEvent;
@@ -20,17 +17,14 @@ const WANTED: usize = 50;
 
 const MAX_REQUESTS: u16 = 4;
 
-// Request cap for a member-event search load. The homeserver returns only member events, which
-// makes each request read far back. The next load starts on its own
-// (`search_history::session`), and Stop keeps earlier loads.
+// Request cap for a member-event search load. The homeserver returns only member events, so each
+// request reads far back.
 const MEMBER_MAX_REQUESTS: u16 = 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Who {
     Anyone,
     Sender(OwnedUserId),
-    /// Messages the user sent plus each room event about them, whoever sent it (such as a
-    /// moderator's removal). `members_only` limits it to member events.
     Involving {
         user: OwnedUserId,
         members_only: bool,
@@ -65,7 +59,6 @@ fn stops_at_wanted(who: &Who) -> bool {
     )
 }
 
-/// A message and its edit can arrive in separate requests, so each load collapses everything again.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct BrowseRead {
     listed: Vec<Listed>,
@@ -84,7 +77,7 @@ impl BrowseRead {
         self.keep_for(&who, chunk);
     }
 
-    // Reruns the sender filter, which a homeserver may ignore.
+    // A homeserver may ignore the sender filter.
     fn keep_for(&mut self, who: &Who, chunk: &[TimelineEvent]) {
         let user = who.user();
         let of_sender = |id: &str| user.is_none_or(|user| user == id);
@@ -114,7 +107,6 @@ impl BrowseRead {
 
 #[derive(Debug, Default)]
 pub(crate) struct BrowsePage {
-    /// Every message loaded so far. Each load replaces it. A later request can bring an edit.
     pub entries: Vec<ArchiveEntry>,
     pub events: Vec<RoomEventEntry>,
     pub next: Option<String>,
@@ -123,10 +115,8 @@ pub(crate) struct BrowsePage {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DateStart {
-    /// Token before the first event at or after the date; `None` means the newest.
+    /// Token before the first event at or after the date. `None` means the newest.
     pub token: Option<String>,
-    /// The homeserver couldn't find the date (no endpoint, or the request failed). The load
-    /// starts at the newest.
     pub missed: bool,
 }
 
@@ -144,7 +134,7 @@ pub(crate) async fn token_before(room: &Room, until_ms: u64) -> DateStart {
         return missed;
     };
     let context = room
-        // Lazy-load members. Only the token is needed.
+        // Lazy-load members, as only the token is needed.
         .event_with_context(&id, true, matrix_sdk::ruma::UInt::MIN, None)
         .await;
     match context {
@@ -160,8 +150,8 @@ pub(crate) async fn token_before(room: &Room, until_ms: u64) -> DateStart {
     }
 }
 
-// Whether the newest event of `chunk` is older than `since_ms`, which means the load is past
-// the From date. `/messages` is in graph order, so one old-dated event doesn't end it.
+// Whether the newest event of `chunk` is older than `since_ms`. `/messages` is in graph order, so
+// one old-dated event doesn't end the load.
 fn reaches_before(chunk: &[TimelineEvent], since_ms: u64) -> bool {
     chunk
         .iter()
@@ -176,8 +166,6 @@ fn reaches_before(chunk: &[TimelineEvent], since_ms: u64) -> bool {
         .is_some_and(|newest| newest < since_ms)
 }
 
-/// Loads history of `room` older than token `from` (the newest if none), filtered by `who`,
-/// stopping at `since_ms`. Runs on the SDK runtime.
 pub(crate) async fn browse(
     room: &Room,
     who: Who,
@@ -191,7 +179,6 @@ pub(crate) async fn browse(
     for request in 0..request_cap(&who) {
         let history = match page_back(room, next.clone(), REQUEST_LIMIT, filter_of(&who)).await {
             Ok(history) => history,
-            // Requests already loaded stay, and the next load retries from the failed token.
             Err(error) if request > 0 => {
                 tracing::warn!(%error, "failed to load history page");
                 break;
@@ -249,7 +236,7 @@ fn filter(sender: Option<&OwnedUserId>) -> RoomEventFilter {
     filter_of(&sender.map_or(Who::Anyone, |sender| Who::Sender(sender.clone())))
 }
 
-// A removal's sender is the moderator, and a search about a user sets no sender filter.
+// A removal's sender is the moderator, so a search about a user sets no sender filter.
 fn filter_of(who: &Who) -> RoomEventFilter {
     let mut filter = RoomEventFilter::default();
     match who {
@@ -268,7 +255,7 @@ fn filter_of(who: &Who) -> RoomEventFilter {
 mod tests {
     use crate::support::test_users::{ALICE, BOB};
     use matrix_sdk::ruma::room_id;
-    use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomMessagesResponseTemplate};
+    use matrix_sdk::test_utils::mocks::RoomMessagesResponseTemplate;
     use matrix_sdk_test::async_test;
     use matrix_sdk_test::event_factory::EventFactory;
 
@@ -391,8 +378,7 @@ mod tests {
     async fn test_load_starts_at_to_date() {
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id!("!to:localhost")).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id!("!to:localhost")).await;
         Mock::given(method("GET"))
             .and(path_regex(r"/timestamp_to_event$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -420,9 +406,8 @@ mod tests {
     async fn start_when(status: u16, errcode: &str) -> DateStart {
         use wiremock::matchers::{method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!none:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!none:localhost")).await;
         Mock::given(method("GET"))
             .and(path_regex(r"/timestamp_to_event$"))
             .respond_with(
@@ -480,8 +465,7 @@ mod tests {
     #[async_test]
     async fn test_browse_filters_to_sender() {
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id);
         let chunk = vec![
             f.text_msg("of bob").sender(*BOB).into_raw_timeline(),
@@ -511,8 +495,7 @@ mod tests {
     #[async_test]
     async fn test_load_records_progress() {
         let room_id = room_id!("!far:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id);
         let at = |ts: u64| {
             f.text_msg("x")
@@ -540,8 +523,7 @@ mod tests {
     #[async_test]
     async fn test_failed_request_returns_loaded_page() {
         let room_id = room_id!("!room:localhost");
-        let server = MatrixMockServer::new().await;
-        let room = crate::test_support::mock_joined_room(&server, room_id).await;
+        let (server, room) = crate::test_support::mock_server_room(room_id).await;
         let f = EventFactory::new().room(room_id);
         server
             .mock_room_messages()

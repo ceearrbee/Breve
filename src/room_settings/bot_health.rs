@@ -1,6 +1,4 @@
-//! Whether the moderation bot has the power to ban, redact and change the server ACL. A bot that
-//! lacks one stops that work and only says so in its own room, so this group surfaces it.
-
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -15,22 +13,20 @@ pub(super) struct Health {
     shown: RefCell<Option<OwnedUserId>>,
     room: RefCell<Option<matrix_sdk::Room>>,
     generation: Rc<crate::support::generation::Generation>,
-    // The viewer can ban, which shows the moderation groups.
     permitted: Rc<Cell<bool>>,
-    // A bot account is watched and its power levels are read.
     ready: Rc<Cell<bool>>,
 }
 
 impl Health {
     pub(super) fn new() -> Self {
         let group = adw::PreferencesGroup::builder()
-            .title(gettextrs::gettext("What the bot can do here"))
+            .title(gettext("What the bot can do here"))
             .visible(false)
             .build();
         let rows = [
-            gettextrs::gettext("Ban people"),
-            gettextrs::gettext("Delete other people's messages"),
-            gettextrs::gettext("Change the server access list"),
+            gettext("Ban people"),
+            gettext("Delete other people's messages"),
+            gettext("Change the server access list"),
         ]
         .map(|title| {
             let row = adw::ActionRow::builder().title(title).build();
@@ -50,20 +46,11 @@ impl Health {
         }
     }
 
-    /// Shows the group only to a viewer who can ban. Call after any other change of its
-    /// visibility.
     pub(super) fn permit(&self, on: bool) {
         self.permitted.set(on);
         follow(&self.group, &self.permitted, &self.ready);
     }
 
-    /// Rereads the levels and keeps the group visible. Hiding it unmaps it, and the next map would
-    /// read again.
-    pub(super) fn again(&self) {
-        self.read();
-    }
-
-    /// Hides the group until the levels of a new account are read, and when there is none.
     pub(super) fn show(&self, room: Option<matrix_sdk::Room>, account: Option<OwnedUserId>) {
         if *self.shown.borrow() == account {
             return;
@@ -75,7 +62,9 @@ impl Health {
         self.read();
     }
 
-    fn read(&self) {
+    /// Rereads the levels and keeps the group visible. Hiding it unmaps it, and the next map would
+    /// read again.
+    pub(super) fn read(&self) {
         let stamp = self.generation.bump();
         let room = self.room.borrow().clone();
         let account = self.shown.borrow().clone();
@@ -106,9 +95,9 @@ impl Health {
             group.set_description(Some(&level_line(account.as_str(), level)));
             for ((_, mark), can) in rows.iter().zip(marks(needs)) {
                 let (sign, classes, words): (&str, &[&str], String) = match can {
-                    Some(true) => ("✓", &["success"], gettextrs::gettext("Permitted")),
-                    Some(false) => ("✗", &["error"], gettextrs::gettext("The bot can't do this")),
-                    None => ("?", &["dimmed"], gettextrs::gettext("Unknown")),
+                    Some(true) => ("✓", &["success"], gettext("Permitted")),
+                    Some(false) => ("✗", &["error"], gettext("The bot can't do this")),
+                    None => ("?", &["dimmed"], gettext("Unknown")),
                 };
                 mark.set_label(sign);
                 mark.set_css_classes(classes);
@@ -132,14 +121,14 @@ fn marks(needs: Option<BotNeeds>) -> [Option<bool>; 3] {
 
 fn level_line(account: &str, level: Option<i64>) -> String {
     let Some(level) = level else {
-        return gettextrs::gettext("Breve couldn't read the power levels of this room.");
+        return gettext("Breve couldn't read the power levels of this room.");
     };
     let level = if level == i64::MAX {
         "∞".to_owned()
     } else {
         level.to_string()
     };
-    gettextrs::gettext("{bot} has power level {level} in this room.")
+    gettext("{bot} has power level {level} in this room.")
         .replace("{bot}", &glib::markup_escape_text(account))
         .replace("{level}", &level)
 }
@@ -177,7 +166,7 @@ mod tests {
         health.room.replace(Some(room));
         health.ready.set(true);
         follow(&health.group, &health.permitted, &health.ready);
-        health.again();
+        health.read();
         assert!(health.group.is_visible());
     }
 
@@ -261,7 +250,7 @@ mod tests {
             first,
             "same account: no reread"
         );
-        health.again();
+        health.read();
         assert_eq!(health.generation.current(), first + 1, "show again rereads");
     }
 }

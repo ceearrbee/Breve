@@ -236,3 +236,62 @@ async fn integration_idle_session_in_budget() {
         IDLE.as_secs()
     );
 }
+
+// Bob invites Alice to a new room. `None` when the homeserver refused the invite.
+async fn invite_from(bob: &Client, alice: &Client) -> Option<Room> {
+    let mut request = CreateRoom::new();
+    request.invite = vec![alice.user_id().expect("signed in").to_owned()];
+    let room = bob.create_room(request).await.ok()?;
+    alice
+        .sync_once(matrix_sdk::config::SyncSettings::default())
+        .await
+        .expect("a sync");
+    alice
+        .get_room(room.room_id())
+        .filter(|room| room.state() == matrix_sdk::RoomState::Invited)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_blocked_invite_never_arrives() {
+    use crate::domain::parental::Settings;
+    let Some(url) = homeserver() else { return };
+    let (alice, bob) = (account(&url, "alice").await, account(&url, "bob").await);
+    super::invite_permission::apply(&alice, Some(&Settings::default()))
+        .await
+        .expect("the invite rules");
+    assert!(invite_from(&bob, &alice).await.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_listed_inviter_gets_through() {
+    use crate::domain::parental::Settings;
+    let Some(url) = homeserver() else { return };
+    let (alice, bob) = (account(&url, "alice").await, account(&url, "bob").await);
+    let carol = account(&url, "carol").await;
+    let settings = Settings {
+        allow: Some(vec![bob.user_id().expect("signed in").to_string()]),
+        ..Settings::default()
+    };
+    super::invite_permission::apply(&alice, Some(&settings))
+        .await
+        .expect("the invite rules");
+    assert!(invite_from(&bob, &alice).await.is_some(), "Bob is listed");
+    assert!(invite_from(&carol, &alice).await.is_none(), "Carol isn't");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_held_invite_declined() {
+    use crate::domain::parental::Settings;
+    let Some(url) = homeserver() else { return };
+    let (alice, bob) = (account(&url, "alice").await, account(&url, "bob").await);
+    let room = invite_from(&bob, &alice)
+        .await
+        .expect("an invite before the limit");
+    let screened = super::invite_permission::decline_if_refused(&room, &Settings::default()).await;
+    assert_eq!(screened, super::invite_permission::Screened::Declined);
+    alice
+        .sync_once(matrix_sdk::config::SyncSettings::default())
+        .await
+        .expect("a sync");
+    assert_eq!(room.state(), matrix_sdk::RoomState::Left);
+}

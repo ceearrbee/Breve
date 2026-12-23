@@ -1,42 +1,36 @@
-//! Per-room event visibility on the Reading page, stored on this device.
-//! Choices go through [`crate::settings::set_room_event_choice`] and the open room follows changes.
-
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 
 use super::RoomSettingsWindow;
 use crate::models::{RoomEventChoices, RoomObject};
 use crate::settings::{RoomEventChoice, StoredChoice};
 
-// Must match the text on the Conversations page of Settings.
 fn row_text(at: usize) -> (String, String) {
     match at {
-        0 => (gettextrs::gettext("Joins"), String::new()),
+        0 => (gettext("Joins"), String::new()),
         1 => (
-            gettextrs::gettext("Departures"),
-            gettextrs::gettext("Someone left or was removed"),
+            gettext("Departures"),
+            gettext("Someone left or was removed"),
         ),
         2 => (
-            gettextrs::gettext("Invites"),
-            gettextrs::gettext("An invite or a request to join"),
+            gettext("Invites"),
+            gettext("An invite or a request to join"),
         ),
-        3 => (gettextrs::gettext("Bans"), String::new()),
-        4 => (
-            gettextrs::gettext("Name and picture changes"),
-            String::new(),
-        ),
+        3 => (gettext("Bans"), String::new()),
+        4 => (gettext("Name and picture changes"), String::new()),
         _ => (
-            gettextrs::gettext("Other room events"),
-            gettextrs::gettext("A change to the room topic, name or widgets"),
+            gettext("Other room events"),
+            gettext("A change to the room topic, name or widgets"),
         ),
     }
 }
 
 fn choice_label(choice: RoomEventChoice) -> String {
     match choice {
-        RoomEventChoice::Default => gettextrs::gettext("Default"),
-        RoomEventChoice::Show => gettextrs::gettext("Show"),
-        RoomEventChoice::Hide => gettextrs::gettext("Hide"),
+        RoomEventChoice::Default => gettext("Default"),
+        RoomEventChoice::Show => gettext("Show"),
+        RoomEventChoice::Hide => gettext("Hide"),
     }
 }
 
@@ -48,8 +42,8 @@ impl RoomSettingsWindow {
     pub(super) fn build_event_rows(&self) {
         let imp = self.imp();
         let open = adw::SwitchRow::builder()
-            .title(gettextrs::gettext("Show each room event in full"))
-            .subtitle(gettextrs::gettext(
+            .title(gettext("Show each room event in full"))
+            .subtitle(gettext(
                 "Use the arrow above room events in the timeline to hide them",
             ))
             .build();
@@ -103,7 +97,6 @@ impl RoomSettingsWindow {
         imp.populating.set(was);
     }
 
-    // Choices have no effect while the switch shows every event, so the rows are disabled.
     fn sync_choice_rows(&self, open: bool) {
         for (_, row) in self.imp().event_rows.borrow().iter() {
             row.set_sensitive(!open);

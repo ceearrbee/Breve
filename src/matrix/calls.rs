@@ -1,6 +1,3 @@
-//! Who is in a room's call, from the SDK's `MatrixRTC` membership state (MSC3401). It makes no
-//! request. The room list syncs that state. Breve reads calls and can't join one.
-
 use matrix_sdk::ruma::OwnedUserId;
 use matrix_sdk::Room;
 
@@ -19,7 +16,7 @@ pub(crate) fn call_facts(room: &Room) -> CallFacts {
     }
 }
 
-// The SDK lists an account once per device in the call, so keep the first.
+// The SDK lists an account once per device in the call.
 fn one_for_each_account(mut users: Vec<OwnedUserId>) -> Vec<OwnedUserId> {
     let mut seen = std::collections::HashSet::new();
     users.retain(|user| seen.insert(user.clone()));
@@ -29,7 +26,7 @@ fn one_for_each_account(mut users: Vec<OwnedUserId>) -> Vec<OwnedUserId> {
 #[cfg(test)]
 mod tests {
     use matrix_sdk::ruma::{owned_user_id, room_id, OwnedUserId};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::event_factory::EventFactory;
     use matrix_sdk_test::{async_test, JoinedRoomBuilder};
 
@@ -40,8 +37,7 @@ mod tests {
         let room_id = room_id!("!room:localhost");
         let alice: OwnedUserId = owned_user_id!("@alice:localhost");
         let bob: OwnedUserId = owned_user_id!("@bob:localhost");
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let own = client.user_id().expect("signed in").to_owned();
         let room = server.sync_joined_room(&client, room_id).await;
         assert!(call_participants(&room).is_empty());

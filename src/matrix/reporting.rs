@@ -1,6 +1,3 @@
-//! Reports rooms (Matrix 1.13) and users (Matrix 1.14) to the homeserver's moderators.
-//! Message reports are a timeline command.
-
 use matrix_sdk::ruma::api::client::reporting::report_user;
 use matrix_sdk::ruma::api::client::room::report_room as report_room_api;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
@@ -21,7 +18,6 @@ pub(crate) enum ReportError {
     Http(#[from] matrix_sdk::HttpError),
 }
 
-/// For a room the user hasn't joined (MSC4151).
 pub(crate) async fn report_room_by_id(
     client: &Client,
     room_id: OwnedRoomId,
@@ -61,7 +57,7 @@ pub(crate) async fn report_user(
 #[cfg(test)]
 mod sdk_tests {
     use matrix_sdk::ruma::owned_room_id;
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
     use serde_json::json;
     use wiremock::matchers::{body_partial_json, method, path_regex};
@@ -71,8 +67,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_report_goes_with_its_reason() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("POST"))
             .and(path_regex(r"/rooms/.*/report$"))
             .and(body_partial_json(json!({"reason": "spam"})))
@@ -87,8 +82,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_missing_report_route_asked_once() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("POST"))
             .and(path_regex(r"/report$"))
             .respond_with(
@@ -107,8 +101,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_refusal_is_error_not_kept() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         Mock::given(method("POST"))
             .and(path_regex(r"/report$"))
             .respond_with(

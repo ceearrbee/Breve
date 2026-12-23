@@ -1,5 +1,3 @@
-//! Picks the profile that opens a Matrix link (`matrix:` or matrix.to), by matching servers.
-
 use matrix_sdk::ruma::OwnedServerName;
 
 use super::matrix_uri::Target;
@@ -8,7 +6,6 @@ use super::matrix_uri::Target;
 pub(crate) struct Known<K> {
     pub(crate) key: K,
     pub(crate) server: String,
-    /// True for this process's own profile.
     pub(crate) this: bool,
 }
 
@@ -16,18 +13,16 @@ pub(crate) struct Known<K> {
 pub(crate) enum LinkProfile<K> {
     Here,
     Forward(K),
-    /// Several other profiles match and this one does not.
     Ask(Vec<K>),
 }
 
-/// Servers `uri` names, from its alias, room ID or user ID. A v12 room ID has no server part, so
-/// its `via` servers count. A URI that does not parse names none.
+/// A v12 room ID has no server part, so its `via` servers count.
 pub(crate) fn servers_of(uri: &str) -> Vec<OwnedServerName> {
     let Some(target) = super::matrix_uri::parse(uri) else {
         return Vec::new();
     };
     let own = match &target {
-        Target::Room(id) => id.server_name().map(ToOwned::to_owned),
+        Target::Room(id) | Target::Event(id, _) => id.server_name().map(ToOwned::to_owned),
         Target::Alias(alias) => Some(alias.server_name().to_owned()),
         Target::User(user) => Some(user.server_name().to_owned()),
     };
@@ -39,8 +34,6 @@ pub(crate) fn servers_of(uri: &str) -> Vec<OwnedServerName> {
     }
 }
 
-/// `Here` if our server matches, nothing matches, or the link has no server. One other match
-/// gets `Forward`, more than one gets `Ask`.
 pub(crate) fn profile_for_link<K: Clone>(uri: &str, profiles: &[Known<K>]) -> LinkProfile<K> {
     let servers = servers_of(uri);
     let matches = |known: &&Known<K>| {

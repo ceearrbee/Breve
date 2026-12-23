@@ -1,6 +1,3 @@
-//! Room access settings and whether the user may change each one.
-//! Writes go through the SDK privacy settings.
-
 use matrix_sdk::ruma::api::client::room::Visibility;
 use matrix_sdk::ruma::events::room::guest_access::{GuestAccess, RoomGuestAccessEventContent};
 use matrix_sdk::ruma::events::room::history_visibility::{
@@ -31,8 +28,8 @@ fn join_kind_of(rule: Option<&JoinRule>) -> JoinKind {
     }
 }
 
-/// Join rules the room version allows, in menu order. A non-numeric version (a draft) or a
-/// missing one gets the three rules every room has. The current rule is always listed.
+/// Menu order. A non-numeric (draft) or missing version gets the three rules every room has. The
+/// current rule is always listed.
 pub(crate) fn offered_joins(version: Option<&str>, current: JoinKind) -> Vec<JoinKind> {
     let all = [
         JoinKind::Invite,
@@ -54,7 +51,6 @@ pub(crate) fn offered_joins(version: Option<&str>, current: JoinKind) -> Vec<Joi
         .collect()
 }
 
-/// `None` for a space rule with no spaces, which would let nobody in.
 pub(crate) fn join_rule_for(kind: JoinKind, spaces: &[OwnedRoomId]) -> Option<JoinRule> {
     let allow = || {
         Restricted::new(
@@ -75,8 +71,7 @@ pub(crate) fn join_rule_for(kind: JoinKind, spaces: &[OwnedRoomId]) -> Option<Jo
     }
 }
 
-// Only `m.room_membership` entries count. The spec defines no other kind, and a write drops
-// them.
+// The spec defines only `m.room_membership` allow entries, and a write drops other kinds.
 fn allowed_spaces(rule: Option<&JoinRule>) -> Vec<OwnedRoomId> {
     let Some(JoinRule::Restricted(restricted) | JoinRule::KnockRestricted(restricted)) = rule
     else {
@@ -100,7 +95,6 @@ pub(crate) struct SpaceOption {
     pub allowed: bool,
 }
 
-/// Same order as [`join_rule::space_choices`].
 pub(crate) fn space_options(
     joined: &[(OwnedRoomId, String, bool)],
     allow: &[OwnedRoomId],
@@ -127,7 +121,6 @@ pub(crate) fn space_options(
         .collect()
 }
 
-/// Allowed spaces, else the spaces that hold the room. It is the starting set for a new space rule.
 pub(crate) fn first_spaces(options: &[SpaceOption]) -> Vec<OwnedRoomId> {
     let allowed: Vec<OwnedRoomId> = options
         .iter()
@@ -144,7 +137,6 @@ pub(crate) fn first_spaces(options: &[SpaceOption]) -> Vec<OwnedRoomId> {
         .collect()
 }
 
-/// `None` if toggling would leave no space.
 pub(crate) fn toggled_spaces(
     options: &[SpaceOption],
     id: &OwnedRoomId,
@@ -158,8 +150,6 @@ pub(crate) fn toggled_spaces(
     (!out.is_empty()).then_some(out)
 }
 
-/// Toggles `id` in the homeserver's current allow list, keeping changes made since the page loaded.
-/// `BadInput` if it would leave no space.
 pub(crate) async fn set_join_space(
     room: &Room,
     choice: JoinKind,
@@ -171,7 +161,7 @@ pub(crate) async fn set_join_space(
         Fetched::Absent => return Err(RoomSettingsError::Changed),
         Fetched::Unknown => return Err(RoomSettingsError::NotRead),
     };
-    // Leave the rule alone if its kind changed or another admin emptied the list.
+    // Leave the rule alone if another admin changed its kind or emptied the list.
     if join_kind_of(Some(&held)) != choice {
         return Err(RoomSettingsError::Changed);
     }
@@ -185,7 +175,7 @@ pub(crate) async fn set_join_space(
 }
 
 // Writes `rule` only while the server still holds the kind the page showed. The widening prompt
-// compared against that kind, so a change by another admin since then must be re-asked.
+// compared against that kind, so a change by another admin must be re-asked.
 pub(crate) async fn set_join_rule_from(
     room: &Room,
     shown: JoinKind,
@@ -222,16 +212,12 @@ pub(crate) fn history_index(visibility: &HistoryVisibility) -> u32 {
 pub(crate) struct Access {
     pub join: JoinKind,
     pub offered: Vec<JoinKind>,
-    /// Joined spaces, plus any space the current rule lists.
     pub spaces: Vec<SpaceOption>,
     pub history: HistoryVisibility,
-    /// `None` when the homeserver didn't say.
     pub published: Option<bool>,
     pub guests: bool,
-    /// `None` when the state didn't load.
     pub encrypted: Option<bool>,
     pub version: Option<String>,
-    /// The room version the homeserver uses for new rooms.
     pub recommended: Option<String>,
     pub can_join_rule: bool,
     pub can_history: bool,
@@ -258,7 +244,7 @@ pub(crate) async fn access(room: &Room) -> Access {
         .await
         .ok()
         .map(|versions| versions.default.to_string());
-    // Sliding sync doesn't have guest access. The store never has it.
+    // Sliding sync doesn't send guest access, so the store never has it.
     let (guests, rule, history) = tokio::join!(
         fetch::<RoomGuestAccessEventContent>(room),
         fetch::<RoomJoinRulesEventContent>(room),
@@ -269,7 +255,7 @@ pub(crate) async fn access(room: &Room) -> Access {
         Fetched::Absent => Some(false),
         Fetched::Unknown => None,
     };
-    // The store gets a write back only with a later sync, and the page reloads before that.
+    // A write reaches the store only with a later sync, after the page reload.
     let rule = match rule {
         Fetched::Present(content) => Some(content.join_rule),
         Fetched::Absent | Fetched::Unknown => room.join_rule(),
@@ -299,8 +285,6 @@ pub(crate) async fn access(room: &Room) -> Access {
         can_history: can(StateEventType::RoomHistoryVisibility),
         can_guests: guests.is_some() && can(StateEventType::RoomGuestAccess),
         can_encrypt: can(StateEventType::RoomEncryption),
-        // The homeserver enforces its own directory rule. Alias permission is the closest local
-        // check.
         can_publish: can(StateEventType::RoomCanonicalAlias),
         can_upgrade: can(StateEventType::RoomTombstone),
     }
@@ -483,15 +467,14 @@ mod sdk_tests {
     use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
     use matrix_sdk::ruma::events::room::join_rules::JoinRule;
     use matrix_sdk::ruma::{owned_room_id, room_id};
-    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
     use matrix_sdk_test::async_test;
 
     // The store gets a write back only with a later sync.
     #[async_test]
     async fn test_access_read_from_homeserver() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         let state = |kind: &str, content: serde_json::Value| {
             wiremock::Mock::given(wiremock::matchers::method("GET"))
                 .and(wiremock::matchers::path_regex(format!(
@@ -517,9 +500,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_space_switch_includes_new_space() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         let entry = |id: &str| serde_json::json!({"type": "m.room_membership", "room_id": id});
         wiremock::Mock::given(wiremock::matchers::method("GET"))
             .and(wiremock::matchers::path_regex(
@@ -554,9 +536,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_rule_change_refuses_stale() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         wiremock::Mock::given(wiremock::matchers::method("GET"))
             .and(wiremock::matchers::path_regex(
                 r"/rooms/.*/state/m\.room\.join_rules",
@@ -583,9 +564,8 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_space_switch_skips_other_kind() {
-        let server = MatrixMockServer::new().await;
-        let room =
-            crate::test_support::mock_joined_room(&server, room_id!("!here:localhost")).await;
+        let (server, room) =
+            crate::test_support::mock_server_room(room_id!("!here:localhost")).await;
         wiremock::Mock::given(wiremock::matchers::method("GET"))
             .and(wiremock::matchers::path_regex(
                 r"/rooms/.*/state/m\.room\.join_rules",

@@ -1,7 +1,6 @@
 use matrix_sdk::ruma::{OwnedServerName, RoomId, ServerName};
 
 const FROM_ROOMS: usize = 5;
-/// Maximum number of servers the user added.
 pub(crate) const RECENT: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,14 +8,12 @@ pub(crate) struct Listing {
     pub server: &'static str,
     pub title: &'static str,
     pub about: &'static str,
-    /// True if the server hosts the rooms it lists. A join can then go through it. A search
-    /// service only indexes rooms.
+    /// False for a search service, which only indexes rooms. A join can't go through it.
     pub routes: bool,
 }
 
-/// The listings, in the order of [`crate::config::FEATURED_DIRECTORIES`]. Each one answers
-/// the spec's room directory request over federation. The user's homeserver sends that
-/// request, and only for a search the user starts.
+/// In the order of [`crate::config::FEATURED_DIRECTORIES`]. The user's homeserver sends each search
+/// over federation, and only when the user starts one.
 pub(crate) fn listings() -> Vec<Listing> {
     let words = [
         (
@@ -44,8 +41,7 @@ pub(crate) fn listings() -> Vec<Listing> {
         .collect()
 }
 
-/// `choices` without the listings the user turned off. The user's own homeserver is listed
-/// first and always stays.
+/// The user's own homeserver always stays.
 pub(crate) fn offered(choices: Vec<String>, off: &[String]) -> Vec<String> {
     choices
         .into_iter()
@@ -55,7 +51,6 @@ pub(crate) fn offered(choices: Vec<String>, off: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// A search service can't route joins.
 pub(crate) fn routes_joins(server: &str) -> bool {
     !listings()
         .iter()
@@ -70,7 +65,6 @@ pub(crate) fn featured_on(off: &[String]) -> Vec<&'static str> {
         .collect()
 }
 
-/// `off` after the switch for `server` changes to `on`, without duplicates.
 pub(crate) fn set_listing(off: &[String], server: &str, on: bool) -> Vec<String> {
     let mut out: Vec<String> = off.iter().filter(|seen| *seen != server).cloned().collect();
     if !on {
@@ -79,9 +73,8 @@ pub(crate) fn set_listing(off: &[String], server: &str, on: bool) -> Vec<String>
     out
 }
 
-/// The servers to offer, without duplicates: the user's homeserver first, then the featured
-/// servers, then the servers of the user's rooms (most rooms first), then the servers the
-/// user added.
+/// Order: the user's homeserver, the featured servers, the servers of the user's rooms (most rooms
+/// first), then the added ones.
 pub(crate) fn choices(
     own: &str,
     featured: &[&str],
@@ -114,7 +107,6 @@ pub(crate) fn choices(
     out
 }
 
-/// `recent` with `server` first, without duplicates, up to [`RECENT`] entries.
 pub(crate) fn remember(recent: &[String], server: &str) -> Vec<String> {
     let mut out = vec![server.to_owned()];
     out.extend(recent.iter().filter(|seen| *seen != server).cloned());
@@ -122,8 +114,7 @@ pub(crate) fn remember(recent: &[String], server: &str) -> Vec<String> {
     out
 }
 
-/// True if the user added `server` and no other source offers it. `fixed` is [`choices`] without
-/// the recent servers.
+/// `fixed` is [`choices`] without the recent servers.
 pub(crate) fn forgettable(server: &str, recent: &[String], fixed: &[String]) -> bool {
     recent.iter().any(|seen| seen == server) && !fixed.iter().any(|seen| seen == server)
 }
@@ -136,7 +127,6 @@ pub(crate) fn forget(recent: &[String], server: &str) -> Vec<String> {
         .collect()
 }
 
-/// Accepts text with a scheme or path, such as a pasted URL, and returns the server name.
 pub(crate) fn parse_server(text: &str) -> Option<OwnedServerName> {
     let text = text.trim();
     let host = text
@@ -147,7 +137,6 @@ pub(crate) fn parse_server(text: &str) -> Option<OwnedServerName> {
     OwnedServerName::try_from(host.to_ascii_lowercase()).ok()
 }
 
-/// The server whose directory listed the room comes first, then the server in the room ID.
 pub(crate) fn join_via(room_id: &RoomId, browsed: Option<&ServerName>) -> Vec<OwnedServerName> {
     let mut via: Vec<OwnedServerName> = browsed.map(ServerName::to_owned).into_iter().collect();
     if let Some(own) = room_id.server_name() {

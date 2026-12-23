@@ -1,23 +1,16 @@
-//! One window per key: opening a key again raises the existing window. Keys are `settings`,
-//! `about`, `join-room`, `manage-rooms`, `requests` and `profile:<user ID>:<room ID or none>`.
-
 use std::cell::RefCell;
 
-use gtk::prelude::*;
+use adw::prelude::*;
 
 thread_local! {
     static OPEN: RefCell<Vec<(String, glib::WeakRef<gtk::Window>)>> =
         const { RefCell::new(Vec::new()) };
 }
 
-/// Key of the profile window of `user_id`, opened from `room_id` or from no room. A profile
-/// opened from a room has that room's pages, and one from another room is a separate window.
 pub(crate) fn profile_key(user_id: &str, room_id: Option<&str>) -> String {
     format!("profile:{user_id}:{}", room_id.unwrap_or("none"))
 }
 
-// Position of the first entry of `key` for which `alive` holds. An empty key
-// matches nothing.
 fn position<T>(entries: &[(String, T)], key: &str, alive: impl Fn(&T) -> bool) -> Option<usize> {
     if key.is_empty() {
         return None;
@@ -27,7 +20,6 @@ fn position<T>(entries: &[(String, T)], key: &str, alive: impl Fn(&T) -> bool) -
         .position(|(entry, value)| entry == key && alive(value))
 }
 
-/// The open window for `key`, as `W`. A closed window doesn't count.
 pub(crate) fn find<W: IsA<gtk::Window>>(key: &str) -> Option<W> {
     OPEN.with(|open| {
         let mut open = open.borrow_mut();
@@ -37,7 +29,6 @@ pub(crate) fn find<W: IsA<gtk::Window>>(key: &str) -> Option<W> {
     })
 }
 
-/// `None` if no window is open for `key`.
 pub(crate) fn raise<W: IsA<gtk::Window>>(key: &str) -> Option<W> {
     let window = find::<W>(key)?;
     window.present();
@@ -56,10 +47,32 @@ pub(crate) fn remember(key: &str, window: &impl IsA<gtk::Window>) {
     });
 }
 
-// Whether the window of `key` shows one account's data. Settings closes its own
-// account pages, and Join a Room closes itself.
 fn of_session(key: &str) -> bool {
-    key == "requests" || key == "manage-rooms" || key.starts_with("profile:")
+    key == "requests"
+        || key == "manage-rooms"
+        || key.starts_with("profile:")
+        || key.starts_with("viewer:")
+}
+
+/// libadwaita answers a close by closing only the open dialog, so the dialogs go first. A recovery
+/// key nobody saved yet stays, and its window with it.
+pub(crate) fn close_with_dialogs(window: &impl IsA<gtk::Window>) {
+    let window = window.upcast_ref::<gtk::Window>();
+    let dialogs = if let Some(window) = window.downcast_ref::<adw::Window>() {
+        Some(window.dialogs())
+    } else {
+        window
+            .downcast_ref::<adw::ApplicationWindow>()
+            .map(AdwApplicationWindowExt::dialogs)
+    };
+    let open: Vec<adw::Dialog> = dialogs
+        .iter()
+        .flat_map(crate::support::list_model::items)
+        .collect();
+    for dialog in open.iter().filter(|dialog| dialog.can_close()) {
+        dialog.force_close();
+    }
+    window.close();
 }
 
 pub(crate) fn close_of_session() {
@@ -74,9 +87,9 @@ pub(crate) fn close_of_session() {
             .filter_map(|(_, weak): (String, glib::WeakRef<gtk::Window>)| weak.upgrade())
             .collect()
     });
-    // After the borrow ends: a close handler can open or find another window.
+    // Close after the borrow ends: a close handler can open or find another window.
     for window in windows {
-        window.close();
+        close_with_dialogs(&window);
     }
 }
 

@@ -25,7 +25,6 @@ mod imp {
         pub updated: RefCell<String>,
         #[property(get, set)]
         pub reply_count: Cell<u32>,
-        /// Delivered separately from [`ThreadInfo`]. A new row starts at zero.
         #[property(get, set)]
         pub unread_count: Cell<u32>,
         #[property(get, set)]
@@ -69,7 +68,6 @@ impl ThreadObject {
     }
 }
 
-/// Badge text of a thread row, or empty when nothing is unread.
 pub(crate) fn unread_badge(unread: u32) -> String {
     crate::domain::unread::badge(unread).unwrap_or_default()
 }

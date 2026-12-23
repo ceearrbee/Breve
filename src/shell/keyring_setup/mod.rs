@@ -1,37 +1,30 @@
-//! Keyring Steps dialog: the steps this host needs to get a keyring. Check Again probes it again.
-
 mod probe;
 
 pub(crate) use probe::running_package;
 
+use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-// A probe that takes longer than this, such as on a bus whose daemon doesn't answer, is treated as
-// finding nothing.
 const PROBE_LIMIT: Duration = Duration::from_secs(12);
 
 thread_local! {
-    // The result of the last probe. True until a probe answers.
     static LAST_READY: Cell<bool> = const { Cell::new(true) };
     static OPEN: RefCell<glib::WeakRef<adw::Dialog>> = RefCell::default();
-    // True while a dialog waits for its probe and a second request opens no second dialog.
     static PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Probes the host, within [`PROBE_LIMIT`], and stores the result for [`last_ready`].
 pub(crate) async fn probe() -> Facts {
     if let Ok(facts) = glib::future_with_timeout(PROBE_LIMIT, probe::probe()).await {
         LAST_READY.set(keyring_setup::ready(facts));
         facts
     } else {
-        // A probe that timed out tells nothing about the keyring and the notice keeps its state.
+        // A probe that timed out tells nothing about the keyring, so the notice keeps its state.
         tracing::warn!("keyring probe timed out");
         probe::fallback()
     }
 }
 
-/// Whether the last probe found a keyring Breve can use. It is true before any probe.
 pub(crate) fn last_ready() -> bool {
     LAST_READY.get()
 }
@@ -52,7 +45,6 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>) {
     glib::spawn_future_local(async move {
         let facts = probe().await;
         PENDING.set(false);
-        // The window that asked may have closed during the probe.
         if let Some(parent) = parent.upgrade().filter(crate::support::widgets::shown) {
             show(&parent, facts);
         }
@@ -61,11 +53,11 @@ pub(crate) fn present(parent: &impl IsA<gtk::Widget>) {
 
 fn show(parent: &gtk::Widget, facts: Facts) {
     let form = crate::support::dialog::Form::new(
-        &gettextrs::gettext("Keyring Steps"),
-        &gettextrs::gettext("Your session is stored in the system keyring"),
-        &gettextrs::gettext("_Check Again"),
+        &gettext("Keyring Steps"),
+        &gettext("Your session is stored in the system keyring"),
+        &gettext("_Check Again"),
     );
-    form.cancel.set_label(&gettextrs::gettext("Cl_ose"));
+    form.cancel.set_label(&gettext("Cl_ose"));
     form.action.set_sensitive(true);
     form.set_body(&body(facts));
     let toolbar = form.toolbar.downgrade();
@@ -89,8 +81,8 @@ fn body(facts: Facts) -> gtk::Widget {
     if steps.is_empty() {
         return adw::StatusPage::builder()
             .icon_name("checkbox-checked-symbolic")
-            .title(gettextrs::gettext("Keyring Found"))
-            .description(gettextrs::gettext("Sign in again or restart Breve."))
+            .title(gettext("Keyring Found"))
+            .description(gettext("Sign in again or restart Breve."))
             .build()
             .upcast();
     }
@@ -122,9 +114,9 @@ fn body(facts: Facts) -> gtk::Widget {
 
 pub(crate) fn status_line(facts: Facts) -> String {
     if keyring_setup::ready(facts) {
-        gettextrs::gettext("Found")
+        gettext("Found")
     } else {
-        gettextrs::gettext("Not found")
+        gettext("Not found")
     }
 }
 

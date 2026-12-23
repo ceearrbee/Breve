@@ -1,5 +1,5 @@
-//! Keyring items of a profile. A named profile adds a `profile` attribute. The default adds none.
-//! Searches filter on it, as a keyring search matches an attribute subset.
+//! A named profile adds a `profile` attribute and the default adds none. A keyring search matches
+//! an attribute subset, so searches filter on it.
 
 #[cfg(windows)]
 use crate::support::windows_keyring as oo7;
@@ -38,7 +38,6 @@ pub(crate) fn attributes<'a>(
     base
 }
 
-/// True when `attributes` carry the `profile` value `tag`, or none where `tag` is `None`.
 pub(crate) fn belongs(tag: Option<&str>, attributes: &HashMap<String, String>) -> bool {
     attributes.get(ATTRIBUTE).map(String::as_str) == tag
 }
@@ -76,7 +75,6 @@ pub(crate) async fn store(
     .await
 }
 
-// Keyring file of a debug build, for a run with no system keyring.
 const TEST_FILE: &str = "BREVE_KEYRING_FILE";
 
 // Fixed password, so the file's contents are effectively plain text.
@@ -103,9 +101,8 @@ pub(crate) fn was_set_aside() -> bool {
     source().path().is_some_and(|path| aside_of(&path).exists())
 }
 
-// A file that `secret` can't open stays unreadable: a reset login keychain or Windows password
-// takes the key along. It is kept under another name, and the next sign-in starts a new file. A
-// second lost key replaces the one kept.
+// A reset login keychain or Windows password takes the key along. The unreadable file is kept under
+// another name, and a second lost key replaces the one kept.
 #[cfg(any(target_os = "macos", windows, test))]
 async fn open_or_set_aside(path: &std::path::Path, secret: &[u8]) -> oo7::Result<oo7::Keyring> {
     match open_with(path, secret).await {
@@ -136,7 +133,6 @@ fn is_foreign(error: &oo7::Error) -> bool {
     matches!(error, oo7::Error::Foreign(_))
 }
 
-// Breve's own keyring file, where the system has no Secret Service.
 #[cfg(any(target_os = "macos", windows))]
 fn own_path() -> std::path::PathBuf {
     crate::support::paths::data_root()
@@ -151,8 +147,8 @@ static FILE: tokio::sync::Mutex<Slot> = tokio::sync::Mutex::const_new(Slot {
     writing: false,
 });
 
-// `handed` is every live copy `open` gave out, so a stale or failed one is swapped on next use.
-// `writing` stays set when a write's future is dropped mid-write, so `open` loads again.
+// `handed` is every live copy `open` gave out. `writing` stays set when a write's future is dropped
+// mid-write, so `open` loads again.
 struct Slot {
     held: Option<Held>,
     handed: Vec<std::sync::Weak<oo7::file::Keyring>>,
@@ -174,19 +170,16 @@ impl Slot {
     }
 }
 
-// Modified time, length and inode. oo7 writes by rename, so a same-length write in the same
-// time tick still changes the inode.
+// `(mtime, length, inode)`. oo7 writes by rename, so a same-length write in the same time tick
+// still changes the inode.
 type Stamp = Option<(std::time::SystemTime, u64, u64)>;
 
-// `stamp` is the file's stamp as `file` knows it.
 struct Held {
     source: Source,
     file: std::sync::Arc<oo7::file::Keyring>,
     stamp: Stamp,
 }
 
-// Where the file keyring loads from: the test file, or the system's (a file in Flatpak, on macOS
-// and on Windows).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Source {
     Test(std::path::PathBuf),
@@ -221,8 +214,7 @@ impl Source {
     }
 }
 
-// oo7's file in a sandbox: `keyrings/default.keyring` in its data directory. oo7 exports the
-// path only behind its `unstable` feature.
+// oo7 exports this path only behind its `unstable` feature.
 #[cfg(not(any(target_os = "macos", windows)))]
 fn oo7_default_path() -> Option<std::path::PathBuf> {
     let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
@@ -233,21 +225,20 @@ fn oo7_default_path() -> Option<std::path::PathBuf> {
     Some(data.join("keyrings/default.keyring"))
 }
 
-/// The keyring every item goes through. In a debug build with `BREVE_KEYRING_FILE`, that file.
 pub(crate) async fn open() -> oo7::Result<oo7::Keyring> {
     Box::pin(shared_file(&FILE, source())).await
 }
 
 fn source() -> Source {
     match file_keyring_path(std::env::var_os(TEST_FILE).as_deref()) {
-        // Its password is fixed, so a published build never reads it.
+        // The test keyring's password is fixed, so a published build never reads it.
         Some(path) if cfg!(debug_assertions) => Source::Test(path),
         _ => Source::Default,
     }
 }
 
-// Profile processes of one app share its file keyring. A write holds an OS lock on
-// `<file>.lock`, so another process can't write between its read and its rename.
+// A write holds an OS lock on `<file>.lock`, so another profile process can't write between its
+// read and its rename.
 async fn other_processes(keyring: &oo7::Keyring) -> oo7::Result<Option<std::fs::File>> {
     let oo7::Keyring::File(file) = keyring else {
         return Ok(None);
@@ -261,7 +252,6 @@ async fn other_processes(keyring: &oo7::Keyring) -> oo7::Result<Option<std::fs::
     }
 }
 
-// Holds `<path>.lock`. `None` on a file system with no locks.
 async fn lock_beside(path: &std::path::Path) -> oo7::Result<Option<std::fs::File>> {
     let name = path.with_added_extension("lock");
     if let Some(dir) = name.parent() {
@@ -277,8 +267,8 @@ async fn lock_beside(path: &std::path::Path) -> oo7::Result<Option<std::fs::File
     Ok(held.then_some(lock))
 }
 
-// False on a filesystem with no locks, where the write goes on without one. Polled: a blocking
-// wait outlives a timed-out write and holds a runtime thread.
+// False on a filesystem with no locks. Polled, as a blocking wait outlives a timed-out write
+// and holds a runtime thread.
 async fn wait_for_lock(try_lock: impl Fn() -> Result<(), std::fs::TryLockError>) -> bool {
     loop {
         match try_lock() {
@@ -357,7 +347,6 @@ async fn shared_file(slot: &tokio::sync::Mutex<Slot>, source: Source) -> oo7::Re
     }
 }
 
-// A copy `open` gave out is swapped for the current one, while another keyring is kept (`None`).
 async fn fresh_handle(keyring: &oo7::Keyring) -> oo7::Result<Option<oo7::Keyring>> {
     let oo7::Keyring::File(file) = keyring else {
         return Ok(None);
@@ -368,7 +357,6 @@ async fn fresh_handle(keyring: &oo7::Keyring) -> oo7::Result<Option<oo7::Keyring
     Box::pin(open()).await.map(Some)
 }
 
-// Another process wrote the file since this instance loaded it.
 #[cfg(not(windows))]
 fn is_stale<T>(result: &oo7::Result<T>) -> bool {
     matches!(
@@ -382,9 +370,8 @@ fn is_stale<T>(result: &oo7::Result<T>) -> bool {
     matches!(result, Err(oo7::Error::Changed))
 }
 
-// oo7 changes its copy before it writes, so after any failure the copy may differ from the file,
-// and the next `open` reloads it. A write through the held copy moves its stamp, so it stays held.
-// A keyring `open` didn't give out leaves the slot alone.
+// oo7 changes its copy before it writes, so after any failure the next `open` reloads. A write
+// through the held copy moves its stamp, so it stays held.
 async fn write(keyring: &oo7::Keyring, change: &Change<'_>, tag: Option<&str>) -> oo7::Result<()> {
     let shared = match keyring {
         oo7::Keyring::File(file) => {
@@ -411,9 +398,8 @@ async fn write(keyring: &oo7::Keyring, change: &Change<'_>, tag: Option<&str>) -
     result
 }
 
-// Each write and delete runs alone, and so does a file read. An overlapping write misses the
-// item the other adds, the file backend deletes by a position the other can shift, and a read
-// mid-write would load a copy the writer then makes stale.
+// Writes, deletes and file reads run alone: overlapping writes lose items or delete by a shifted
+// position, and a mid-write read loads a stale copy.
 static WRITES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 enum Change<'a> {
@@ -423,7 +409,6 @@ enum Change<'a> {
         secret: oo7::Secret,
     },
     Delete(HashMap<&'a str, &'a str>),
-    // Every item of the profile.
     Forget(&'a str),
 }
 
@@ -437,7 +422,6 @@ async fn change(keyring: &oo7::Keyring, change: &Change<'_>, tag: Option<&str>) 
     if !is_stale(&first) {
         return first;
     }
-    // Only a writer that takes no lock gets here: one outside Breve, or any where locks fail.
     let again = Box::pin(open()).await?;
     write(&again, change, tag).await
 }
@@ -499,7 +483,6 @@ fn owned_attributes(item: &oo7::file::Item) -> HashMap<String, String> {
         .collect()
 }
 
-/// Items of `base` for `tag`, newest first.
 // A stop between the write and the delete of a replace leaves two items, so readers take the first.
 pub(crate) async fn search_for(
     keyring: &oo7::Keyring,
@@ -525,17 +508,16 @@ async fn search_in(
             kept.push((age_of(&item).await, item));
         }
     }
-    // The file backend adds a new item at the end and counts whole seconds. Among equal ages the
-    // later position is the newer one.
+    // The file backend appends new items and counts whole seconds, so among equal ages the later
+    // position is newer.
     if matches!(keyring, oo7::Keyring::File(_)) {
         kept.reverse();
     }
     Ok(newest_first(kept))
 }
 
-// An item's recency: modified time, then created time. An unreadable time is `None` and sorts
-// before every time. The D-Bus service lists equal times in no fixed order. The object path breaks
-// the tie (shorter first, then text order, as its counter grows).
+// `None` for an unreadable time, which sorts first. D-Bus lists equal times in no fixed order, so
+// the object path breaks the tie.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Age {
     modified: Option<std::time::Duration>,
@@ -555,7 +537,6 @@ async fn age_of(item: &oo7::Item) -> Age {
     }
 }
 
-// Items of the same age keep their order.
 fn newest_first<T>(mut items: Vec<(Age, T)>) -> Vec<T> {
     items.sort_by(|a, b| b.0.cmp(&a.0));
     items.into_iter().map(|(_, item)| item).collect()
@@ -591,8 +572,8 @@ pub(crate) async fn delete_for(
     change(keyring, &Change::Delete(base), tag).await
 }
 
-// The file backend deletes by a subset match of attributes, which would also delete other
-// profiles' items. This deletes by position instead.
+// The file backend deletes by a subset match of attributes, which would also delete other profiles'
+// items, so this deletes by position.
 async fn delete_in(
     keyring: &oo7::Keyring,
     base: &HashMap<&str, &str>,
@@ -613,9 +594,8 @@ async fn delete_in(
     Ok(())
 }
 
-/// Writes the item of `base` for `tag`, then deletes the items it replaces. A stop between the two
-/// steps leaves an item and never none. The keyring's own replace would take every item whose
-/// attributes contain `base`.
+/// Writes, then deletes the replaced items, so a stop between leaves an item. The keyring's own
+/// replace would take every item whose attributes contain `base`.
 pub(crate) async fn store_for(
     keyring: &oo7::Keyring,
     label: &str,
@@ -647,7 +627,7 @@ async fn store_in(
     match keyring {
         oo7::Keyring::File(file) => {
             let old = file_places(file, base, tag).await?;
-            // The new item goes to the end and keeps the old positions valid.
+            // The new item goes to the end, so the old positions stay valid.
             file.create_item(label, &full, secret, false).await?;
             for place in old.into_iter().rev() {
                 file.delete_item_index(place).await?;

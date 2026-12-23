@@ -1,5 +1,3 @@
-//! Probes this host for a keyring. [`crate::domain::keyring_setup`] turns the facts into steps.
-
 use std::path::Path;
 
 use gtk::{gio, glib, prelude::*};
@@ -11,8 +9,6 @@ const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const PORTAL_SECRET: &str = "org.freedesktop.portal.Secret";
 
-// Time limit in milliseconds for one bus call. The portal may start during the call and gets
-// more time.
 const CALL_MS: i32 = 2000;
 const PORTAL_MS: i32 = 5000;
 
@@ -25,8 +21,8 @@ pub(super) async fn probe() -> Facts {
         return facts;
     };
     facts.bus = true;
-    // The sandbox hides the Secret Service and a Flatpak asks only the portal. It also hides the
-    // host's systemd. On WSL the session bus comes from systemd.
+    // The sandbox hides the Secret Service and the host's systemd, so a Flatpak asks only the
+    // portal. On WSL the session bus comes from systemd.
     if facts.package == Package::Flatpak {
         facts.systemd = true;
         facts.portal_secret = portal_has_secret(&bus).await;
@@ -36,21 +32,19 @@ pub(super) async fn probe() -> Facts {
     facts
 }
 
-/// The facts that need no bus. Assumes no bus and no keyring.
 pub(super) fn fallback() -> Facts {
     let package = running_package();
     let sandboxed = package == Package::Flatpak;
     Facts {
         wsl: crate::support::wsl::is_wsl(),
         package,
-        // The sandbox hides the host's systemd. `probe` decides it from the bus.
         systemd: !sandboxed && Path::new("/run/systemd/system").is_dir(),
         distro: distro_from_os_release(&host_os_release(sandboxed)),
         ..Facts::default()
     }
 }
 
-// The host's os-release. A Flatpak sees the runtime's at `/etc` and the host's under `/run/host`.
+// A Flatpak sees the runtime's os-release at `/etc` and the host's under `/run/host`.
 fn host_os_release(sandboxed: bool) -> String {
     let paths: &[&str] = if sandboxed {
         &["/run/host/os-release", "/run/host/etc/os-release"]
@@ -70,7 +64,7 @@ pub(crate) fn running_package() -> Package {
     )
 }
 
-// Checks Flatpak first: its runtime can also set an `APPIMAGE` variable.
+// Check Flatpak first: its runtime can also set an `APPIMAGE` variable.
 fn package_from(flatpak: bool, appimage: bool) -> Package {
     if flatpak {
         Package::Flatpak
@@ -111,7 +105,6 @@ async fn call(
     .ok()
 }
 
-// Whether something owns `name` or the bus can start it.
 async fn name_available(bus: &gio::DBusConnection, name: &str) -> bool {
     let dbus = (
         "org.freedesktop.DBus",

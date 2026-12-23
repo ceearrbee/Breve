@@ -1,5 +1,5 @@
-//! The app's single media upload path, which returns the `mxc://` URI. Uploads obey the shared
-//! cooldown and report a trip (the server limits per account) but take no permit or pacing slot.
+//! Uploads obey the shared cooldown and report a trip (the server limits per account) but take no
+//! permit or pacing slot.
 
 use std::time::Duration;
 
@@ -32,9 +32,7 @@ pub(crate) async fn upload_bytes(
         .map_err(|error| crate::domain::error_text::Failure::from(error).to_string())
 }
 
-/// Like [`upload_bytes`] but returns the whole SDK response, for callers that keep the typed error
-/// or read the blurhash. Every upload goes through it. Each waits for the cooldown, and a rate
-/// limit stops all.
+/// Every upload goes through this. Each waits for the cooldown, and a rate limit stops all.
 pub(crate) async fn upload_media(
     client: &Client,
     mime: &mime::Mime,
@@ -70,7 +68,7 @@ pub(crate) async fn upload_media(
 }
 
 /// A certain byte match wins: GIO lets a name outrank weak magic (a PDF named `.png` stays a PDF).
-/// Otherwise the name counts too, and unknown files get `application/octet-stream`.
+/// Otherwise the name counts too.
 pub(crate) fn mime_of(path: &std::path::Path, data: &[u8]) -> String {
     let (sniffed, uncertain) = gtk::gio::content_type_guess(None::<&std::path::Path>, data);
     let content_type = if uncertain || data.is_empty() {
@@ -191,8 +189,7 @@ mod sdk_tests {
 
     #[async_test]
     async fn test_unknown_upload_limit_is_none() {
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         server
             .mock_authenticated_media_config()
             .error500()

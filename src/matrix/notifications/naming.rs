@@ -1,16 +1,12 @@
-//! Names the room, space, sender and avatar of a notification the way the roster does.
-//! A contact nickname wins, then the cleaned name, then the user ID.
-
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::GlobalAccountDataEventType;
 use matrix_sdk::{Client, Room};
 
-// Account data type of `crate::contacts`, read as JSON so this layer needs no UI module, and a
-// test keeps the two equal.
+// Account data type of `crate::contacts`, read as JSON so this layer needs no UI module. A test
+// keeps the two equal.
 const CONTACTS_EVENT: &str = "io.github.ceearrbee.contacts";
 
-/// Contact nicknames by user ID, from the local store. Empty when none loaded.
 pub(super) async fn nicknames(client: &Client) -> serde_json::Value {
     client
         .account()
@@ -22,7 +18,6 @@ pub(super) async fn nicknames(client: &Client) -> serde_json::Value {
         .unwrap_or_default()
 }
 
-/// Trimmed, or `None` when unset.
 pub(super) fn nickname_in(cards: &serde_json::Value, user_id: &str) -> Option<String> {
     cards
         .get("cards")?
@@ -35,7 +30,6 @@ pub(super) fn nickname_in(cards: &serde_json::Value, user_id: &str) -> Option<St
         .filter(|name| !name.trim().is_empty())
 }
 
-/// Nickname, else name (with the user ID if ambiguous), else the user ID.
 pub(super) fn user_name_in(
     cards: &serde_json::Value,
     user: &matrix_sdk::ruma::UserId,
@@ -59,7 +53,6 @@ fn user_name_for(
         .unwrap_or_else(|| super::super::name_or_id_marked(display_name, ambiguous, user.as_str()))
 }
 
-/// A DM takes the nickname of the other user.
 pub(super) fn room_name(room: &Room, cards: &serde_json::Value) -> String {
     let server = super::super::room_label(room);
     if !room.is_dm() {
@@ -70,7 +63,7 @@ pub(super) fn room_name(room: &Room, cards: &serde_json::Value) -> String {
         .unwrap_or(server)
 }
 
-/// The space follows its switch. `layout` must already be [`super::layout::about_the_room`].
+/// `layout` must already be [`super::layout::about_the_room`].
 pub(super) async fn room_heading(
     room: &Room,
     cards: &serde_json::Value,
@@ -87,8 +80,6 @@ pub(super) async fn room_heading(
     (title, name)
 }
 
-/// A DM with no room avatar takes the other user's, like the roster. The room summary names the
-/// newest.
 pub(super) async fn room_or_partner_avatar(
     room: &Room,
     format: MediaFormat,
@@ -130,9 +121,7 @@ pub(super) async fn room_or_partner_avatar(
         .map(Some)
 }
 
-/// A joined space that lists the room as a child: the main space first, then other declared
-/// parents, then any by name. A parent link alone does not count: any room can name any space as
-/// its parent.
+/// A parent link alone does not count, as any room can name any space as its parent.
 pub(super) async fn space_name(room: &Room) -> Option<String> {
     let client = room.client();
     let mut declared = Vec::new();
@@ -145,7 +134,6 @@ pub(super) async fn space_name(room: &Room) -> Option<String> {
         }
     }
     if declared.is_empty() {
-        // No declared parent holds the room, so read the child lists of every joined space.
         for space in client.joined_rooms() {
             if let Some(name) = holder_name(&space, room).await {
                 declared.push((true, crate::support::casefold::key(&name), name));
@@ -155,8 +143,7 @@ pub(super) async fn space_name(room: &Room) -> Option<String> {
     declared.into_iter().min().map(|(_, _, name)| name)
 }
 
-// Only an explicit name counts. A computed one ("Empty Room", hero names, the ID) says nothing
-// about the space.
+// A computed name ("Empty Room", heroes, ID) says nothing about the space.
 async fn holder_name(space: &Room, room: &Room) -> Option<String> {
     if !space.is_space() || space.state() != matrix_sdk::RoomState::Joined {
         return None;

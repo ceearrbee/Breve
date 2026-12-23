@@ -1,4 +1,3 @@
-//! Reads `io.element.widgets.layout` room state (empty state key): where each widget shows.
 //! Entries parse untyped and bad ones are skipped, as the content is attacker-controlled.
 
 use std::collections::BTreeMap;
@@ -15,7 +14,6 @@ use super::state::LAYOUT_TYPE;
 pub(crate) enum Container {
     Top,
     Right,
-    /// The main area, in place of the timeline.
     Center,
 }
 
@@ -42,9 +40,8 @@ impl Container {
 pub(crate) struct Placement {
     pub container: Option<Container>,
     pub index: Option<u32>,
-    /// Share of the top container's width, in percent.
+    /// Width in percent of the top container.
     pub width: Option<u32>,
-    /// Height of the top container, in percent of the room view.
     pub height: Option<u32>,
 }
 
@@ -68,8 +65,6 @@ impl Layout {
         Self { widgets }
     }
 
-    /// IDs in the top container, in index order. An entry with no index goes last, and equal
-    /// indexes keep ID order.
     pub(crate) fn top(&self) -> Vec<&str> {
         let mut top: Vec<(&str, u32)> = self
             .widgets
@@ -102,7 +97,7 @@ fn placement(entry: &Value) -> Option<Placement> {
     })
 }
 
-// A non-negative whole number. Other clients can write a float.
+// Other clients can write a float.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -121,7 +116,6 @@ fn percent(value: Option<&Value>) -> Option<u32> {
     number(value).filter(|n| (1..=100).contains(n))
 }
 
-// Only that widget's entry changes, and only its container and index. Other keys and widgets stay.
 fn place(raw: Value, widget_id: &str, container: Container, index: u32) -> Value {
     let mut root = match raw {
         Value::Object(map) => map,
@@ -168,10 +162,8 @@ pub(crate) fn next_top_index(layout: &Layout) -> u32 {
         .map_or(0, |index| index.saturating_add(1))
 }
 
-/// Pins `widget_id` after the other pinned widgets, or moves it to the side panel, for every
-/// member. One write per room at a time. It reads the layout from the homeserver, takes the
-/// index from that read and patches the raw JSON. State has no compare-and-swap, and reading the
-/// store could undo a newer change.
+/// Reads the layout from the homeserver and patches the raw JSON. State has no compare-and-swap,
+/// and reading the store could undo a newer change.
 pub(crate) async fn set_pinned(
     room: &Room,
     widget_id: &str,
@@ -337,20 +329,12 @@ mod tests {
 
     #[test]
     fn low_power_cannot_write_layout() {
-        use matrix_sdk::ruma::events::room::power_levels::{
-            RoomPowerLevelsEventContent, RoomPowerLevelsSource,
-        };
+        use crate::test_support::levels_of as levels;
+        use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
         use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
         use matrix_sdk::ruma::{int, user_id};
 
         let alice = user_id!("@alice:localhost");
-        let levels = |content| {
-            RoomPowerLevels::new(
-                RoomPowerLevelsSource::Original(content),
-                &AuthorizationRules::V11,
-                Vec::new(),
-            )
-        };
         let content = RoomPowerLevelsEventContent::new(&AuthorizationRules::V11);
         assert!(!can_send_layout(&levels(content), alice));
 
@@ -367,12 +351,10 @@ mod tests {
         written: Option<Value>,
         pin: bool,
     ) -> Result<(), crate::domain::error_text::Failure> {
-        use matrix_sdk::test_utils::mocks::MatrixMockServer;
         use wiremock::matchers::{body_json, method, path_regex};
         use wiremock::{Mock, ResponseTemplate};
 
-        let server = MatrixMockServer::new().await;
-        let client = server.client_builder().build().await;
+        let (server, client) = crate::test_support::mock_client().await;
         let room_id = matrix_sdk::ruma::RoomId::parse(room_id).expect("a room id");
         let room = server.sync_joined_room(&client, &room_id).await;
         let path = r"/rooms/[^/]+/state/io\.element\.widgets\.layout/?$";

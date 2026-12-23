@@ -1,6 +1,3 @@
-//! Link-preview card of the composer. Matrix has no opt-out flag on an event, so closing the
-//! card only hides it locally. The data comes from the homeserver's `preview_url`.
-
 use super::*;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -27,8 +24,7 @@ pub(super) fn preview_action(
     }
 }
 
-// Needs a dotted host. A half-typed link (`https://e`) then costs no request and no
-// preview miss.
+// A dotted host keeps a half-typed link (`https://e`) from costing a request.
 fn previewable(url: &str) -> bool {
     url::Url::parse(url)
         .ok()
@@ -36,7 +32,6 @@ fn previewable(url: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// A well-known site's name, else the host without `www.`. Not translated.
 pub(super) fn site_label(url: &str) -> String {
     let host = url::Url::parse(url)
         .ok()
@@ -52,7 +47,6 @@ pub(super) fn site_label(url: &str) -> String {
     }
 }
 
-// Quiet time before a fetch, so a typed URL costs one request.
 const SETTLE_MS: u64 = 700;
 
 impl super::ChatView {
@@ -91,7 +85,7 @@ impl super::ChatView {
         }
     }
 
-    // Hides the card and forgets the close, so pasting the same URL again shows a preview.
+    // Forgets the close, so pasting the same URL again shows a preview.
     fn hide_link_preview(&self) {
         let imp = self.imp();
         imp.composer.preview_generation.bump();
@@ -100,7 +94,6 @@ impl super::ChatView {
         imp.composer_preview_revealer.set_reveal_child(false);
     }
 
-    // Shows the host now, then title and thumbnail from `OpenGraph`. Empty data keeps the host.
     fn fetch_link_preview(&self, url: String) {
         let Some(room) = self.imp().room.borrow().as_ref().and_then(RoomObject::room) else {
             return;
@@ -141,7 +134,6 @@ impl super::ChatView {
         );
     }
 
-    /// The thumbnail decodes on a worker, and a newer link can take the card meanwhile.
     pub(super) fn apply_link_preview(&self, preview: &crate::models::PreviewData, generation: u64) {
         let imp = self.imp();
         if !preview.title.is_empty() {
@@ -171,7 +163,6 @@ impl super::ChatView {
         );
     }
 
-    /// Stays hidden until the link changes.
     pub(super) fn dismiss_link_preview(&self) {
         let imp = self.imp();
         imp.composer.preview_generation.bump();
@@ -182,18 +173,18 @@ impl super::ChatView {
     }
 }
 
-/// The homeserver fetches the page, which gives an encrypted room its own setting, and room
-/// account data can turn previews off. The fetch rechecks with [`crate::matrix::previews_off_loaded`],
-/// since this copy can be empty.
+/// The homeserver fetches the page, so encrypted rooms have their own setting. The fetch rechecks
+/// with [`crate::matrix::previews_off_loaded`], as this copy can be empty.
 pub(crate) fn previews_allowed(room: &matrix_sdk::Room) -> bool {
-    allows(
-        switched_on(
-            crate::settings::URL_PREVIEW_ENABLED.get(),
-            crate::matrix::previews_off(room.room_id()),
-        ),
-        may_be_encrypted(&room.encryption_state()),
-        crate::settings::URL_PREVIEW_ENCRYPTED.get(),
-    )
+    !crate::support::parent_lock::blocks(crate::domain::parental::Limit::LinkPreviews)
+        && allows(
+            switched_on(
+                crate::settings::URL_PREVIEW_ENABLED.get(),
+                crate::matrix::previews_off(room.room_id()),
+            ),
+            may_be_encrypted(&room.encryption_state()),
+            crate::settings::URL_PREVIEW_ENCRYPTED.get(),
+        )
 }
 
 // An unsynced state may be encrypted (`is_encrypted` is false for it), so the URL must not go out.

@@ -1,7 +1,5 @@
-//! Pill over the timeline while a page of history loads. It doesn't shift the timeline,
-//! appears only after a delay, and stays long enough to read.
-
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::prelude::*;
 
 use super::ChatView;
@@ -16,7 +14,6 @@ pub(super) const HOLD_MS: u64 = 400;
 pub(super) enum Step {
     Show,
     Hide,
-    /// Call `tick` again after this many milliseconds.
     Wait(u64),
 }
 
@@ -81,7 +78,6 @@ impl PillClock {
 pub(crate) struct BackfillState {
     clock: std::cell::Cell<PillClock>,
     timer: std::cell::RefCell<Option<glib::SourceId>>,
-    // The load on screen fetches newer messages.
     forward: std::cell::Cell<bool>,
 }
 
@@ -108,15 +104,15 @@ impl BackfillState {
     }
 }
 
-/// Older-history loads name the day reached. `oldest_ms` is 0 when no message is loaded.
+/// `oldest_ms` is 0 when no message is loaded.
 pub(super) fn words(forward: bool, oldest_ms: u64, now: Option<&glib::DateTime>) -> String {
     if forward {
-        return gettextrs::gettext("Getting newer messages");
+        return gettext("Getting newer messages");
     }
     match (now, crate::support::time::datetime_from_ms(oldest_ms)) {
-        (Some(now), Some(oldest)) => gettextrs::gettext("Getting earlier messages · back to {day}")
+        (Some(now), Some(oldest)) => gettext("Getting earlier messages · back to {day}")
             .replace("{day}", &crate::support::time::reach_day(now, &oldest)),
-        _ => gettextrs::gettext("Getting earlier messages"),
+        _ => gettext("Getting earlier messages"),
     }
 }
 

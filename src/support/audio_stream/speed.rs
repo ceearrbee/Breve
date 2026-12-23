@@ -1,5 +1,3 @@
-//! Voice message playback speeds and when a rate change needs a seek.
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Speed {
     #[default]
@@ -9,7 +7,6 @@ pub(crate) enum Speed {
 }
 
 impl Speed {
-    /// Wraps back to 1x after the last speed.
     pub(crate) fn next(self) -> Self {
         match self {
             Self::Normal => Self::OneAndHalf,
@@ -26,7 +23,6 @@ impl Speed {
         }
     }
 
-    /// The label stays untranslated: it is a number and a letter.
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Normal => "1x",
@@ -38,14 +34,12 @@ impl Speed {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RateChange {
-    /// Position to seek from, in microseconds.
     SeekNow(i64),
-    /// The next play or seek applies the rate.
     Wait,
 }
 
-/// A seek applies a new rate. Wait when the stream isn't prepared (no position yet) or has
-/// ended (the next seek to 0 applies it). Otherwise redo an unfinished GTK seek at its own target.
+/// Wait when the stream isn't prepared (no position yet) or has ended (the next seek to 0 applies
+/// the rate).
 pub(crate) fn rate_change(
     prepared: bool,
     ended: bool,
@@ -69,8 +63,8 @@ pub(crate) fn micros_of(nanoseconds: u64) -> i64 {
     i64::try_from(nanoseconds / 1000).unwrap_or(i64::MAX)
 }
 
-/// Negative input gives 0. `u64::MAX` is `GST_CLOCK_TIME_NONE`, which
-/// `ClockTime::from_nseconds` refuses, so huge input clamps one below it.
+/// `u64::MAX` is `GST_CLOCK_TIME_NONE`, which `ClockTime::from_nseconds` refuses, so huge input
+/// clamps one below it.
 pub(crate) fn nanos_of(microseconds: i64) -> u64 {
     u64::try_from(microseconds)
         .unwrap_or_default()
